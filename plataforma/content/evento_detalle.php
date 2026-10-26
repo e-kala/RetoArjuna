@@ -191,6 +191,7 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
 ?>
 <div class="container" style="margin-top: 143px; margin-bottom: 60px;">
   <?php $pfTipoRuta='evento'; $pfContenidoRutaId=$eventoId; $pfUsuarioRuta=$usuario; include __DIR__.'/_ruta_contexto.php'; ?>
+  <?php $pfTipoQuiz='evento'; $pfContenidoQuizId=$eventoId; include __DIR__.'/_quiz_dinamico_contexto.php'; ?>
   <a href="?action=eventos" class="d-inline-block mb-3">&larr; Volver a eventos</a>
   <?php if ((int) $evento['activo'] !== 1): ?>
     <div class="alert alert-warning">Estás viendo este evento como oculto — no aparece en el catálogo ni pueden verlo los alumnos.</div>

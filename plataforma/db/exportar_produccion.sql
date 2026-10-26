@@ -442,6 +442,40 @@ CREATE TABLE IF NOT EXISTS `notificaciones` (
   CONSTRAINT `fk_notificaciones_dest_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Dispositivos Android registrados para notificaciones push. El token FCM se
+-- reasigna al usuario que tenga la sesión activa más reciente en ese dispositivo.
+CREATE TABLE IF NOT EXISTS `push_dispositivos` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `usuario_id` int(10) unsigned NOT NULL,
+  `token` varchar(512) NOT NULL,
+  `plataforma` enum('android') NOT NULL DEFAULT 'android',
+  `app_version` varchar(30) NOT NULL DEFAULT '',
+  `activo` tinyint(1) NOT NULL DEFAULT 1,
+  `ultimo_uso` datetime NOT NULL DEFAULT current_timestamp(),
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_push_token` (`token`),
+  KEY `idx_push_usuario_activo` (`usuario_id`,`activo`),
+  CONSTRAINT `fk_push_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Tokens efímeros para devolver a la app una sesión iniciada con Google en el
+-- navegador del sistema. Se guardan solo como hash, caducan en cinco minutos y
+-- se consumen exactamente una vez.
+CREATE TABLE IF NOT EXISTS `app_session_handoffs` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `usuario_id` int(10) unsigned NOT NULL,
+  `token_hash` char(64) NOT NULL,
+  `expira_at` datetime NOT NULL,
+  `usado_at` datetime DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_app_handoff_hash` (`token_hash`),
+  KEY `idx_app_handoff_expira` (`expira_at`),
+  CONSTRAINT `fk_app_handoff_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Instalación vieja que ya tenía `notificaciones` antes de difusion_id/aviso_admin.
 ALTER TABLE notificaciones MODIFY COLUMN tipo enum('respuesta','mencion','nuevo_curso','nuevo_evento','nuevo_producto','nueva_noticia','aviso_admin') NOT NULL;
 
@@ -856,6 +890,21 @@ CREATE TABLE IF NOT EXISTS `landing_pages` (
   KEY `fk_landing_pages_creado_por` (`creado_por`),
   CONSTRAINT `fk_landing_pages_creado_por` FOREIGN KEY (`creado_por`) REFERENCES `usuarios_perfil` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Editor de landings dinámicas. Las landings HTML existentes conservan
+-- modo=html y siguen sirviéndose sin migración manual de contenido.
+ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS modo ENUM('html','dinamica') NOT NULL DEFAULT 'html' AFTER slug;
+ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS item_tipo ENUM('curso','evento','producto') NULL AFTER modo;
+ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS item_id INT UNSIGNED NULL AFTER item_tipo;
+ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS contenido_json MEDIUMTEXT NULL AFTER contenido_html;
+ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS css_personalizado MEDIUMTEXT NULL AFTER contenido_json;
+ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS seo_descripcion VARCHAR(320) NULL AFTER css_personalizado;
+ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS seo_imagen VARCHAR(500) NULL AFTER seo_descripcion;
+ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS contenido_secundario MEDIUMTEXT NULL AFTER contenido_json;
+ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS secundario_condicion ENUM('ninguna','fecha','inicio_evento','fin_evento','inicio_promocion','fin_promocion') NOT NULL DEFAULT 'ninguna' AFTER contenido_secundario;
+ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS secundario_fecha DATETIME NULL AFTER secundario_condicion;
+ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS editor_version TINYINT UNSIGNED NOT NULL DEFAULT 1 AFTER modo;
+ALTER TABLE landing_pages ADD KEY IF NOT EXISTS idx_landing_item (item_tipo, item_id);
 
 -- Flujo de venta: un curso/evento puede enlazar la landing comercial a la
 -- que se redirige a un visitante sin acceso (ver curso_detalle.php/
@@ -2036,3 +2085,121 @@ CREATE TABLE IF NOT EXISTS `contenido_sugerencias` (
   `destino_tipo` enum('curso','evento') NOT NULL, `destino_id` int unsigned NOT NULL,
   PRIMARY KEY (`id`), UNIQUE KEY `uq_sugerencia_origen` (`origen_tipo`,`origen_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Quiz dinámico: cuestionario con ramificación real (cualquier opción de
+-- respuesta puede apuntar a cualquier otra pregunta del mismo quiz, no solo
+-- la siguiente en orden). Distinto del sistema `quizzes` existente (ese es
+-- evaluación con puntaje/aprobación, 1-a-1 con una lección) — este es
+-- reflexión/acompañamiento repetible, anexable a varios cursos/eventos.
+CREATE TABLE IF NOT EXISTS `quiz_dinamico` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `titulo` varchar(180) NOT NULL,
+  `descripcion` text DEFAULT NULL,
+  `pregunta_inicial_id` int unsigned DEFAULT NULL,
+  `estado` enum('borrador','publicado') NOT NULL DEFAULT 'borrador',
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `quiz_dinamico_preguntas` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `quiz_id` int unsigned NOT NULL,
+  `tipo` enum('opcion_unica','texto_libre') NOT NULL DEFAULT 'opcion_unica',
+  `enunciado` text NOT NULL,
+  `ayuda` text DEFAULT NULL,
+  `orden` int NOT NULL DEFAULT 0,
+  `siguiente_pregunta_id` int unsigned DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_qdp_quiz` (`quiz_id`),
+  CONSTRAINT `fk_qdp_quiz` FOREIGN KEY (`quiz_id`) REFERENCES `quiz_dinamico` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_qdp_siguiente` FOREIGN KEY (`siguiente_pregunta_id`) REFERENCES `quiz_dinamico_preguntas` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `quiz_dinamico_opciones` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `pregunta_id` int unsigned NOT NULL,
+  `texto` varchar(500) NOT NULL,
+  `orden` int NOT NULL DEFAULT 0,
+  `siguiente_pregunta_id` int unsigned DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_qdo_pregunta` (`pregunta_id`),
+  CONSTRAINT `fk_qdo_pregunta` FOREIGN KEY (`pregunta_id`) REFERENCES `quiz_dinamico_preguntas` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_qdo_siguiente` FOREIGN KEY (`siguiente_pregunta_id`) REFERENCES `quiz_dinamico_preguntas` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `quiz_dinamico_contenidos` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `quiz_id` int unsigned NOT NULL,
+  `tipo_contenido` enum('curso','evento') NOT NULL,
+  `contenido_id` int unsigned NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_qdc` (`quiz_id`,`tipo_contenido`,`contenido_id`),
+  KEY `idx_qdc_contenido` (`tipo_contenido`,`contenido_id`),
+  CONSTRAINT `fk_qdc_quiz` FOREIGN KEY (`quiz_id`) REFERENCES `quiz_dinamico` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- PK propia autoincremental (no compuesta usuario+quiz, a diferencia de
+-- usuario_rutas): un mismo usuario puede tener varias sesiones/intentos del
+-- mismo quiz a lo largo del tiempo, con historial real, no una sola fila
+-- que se sobreescribe.
+CREATE TABLE IF NOT EXISTS `quiz_dinamico_sesiones` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `usuario_id` int unsigned NOT NULL,
+  `quiz_id` int unsigned NOT NULL,
+  `pregunta_actual_id` int unsigned DEFAULT NULL,
+  `estado` enum('en_progreso','completada') NOT NULL DEFAULT 'en_progreso',
+  `iniciada_at` datetime NOT NULL,
+  `completada_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_qds_usuario_quiz` (`usuario_id`,`quiz_id`),
+  CONSTRAINT `fk_qds_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_qds_quiz` FOREIGN KEY (`quiz_id`) REFERENCES `quiz_dinamico` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_qds_pregunta` FOREIGN KEY (`pregunta_actual_id`) REFERENCES `quiz_dinamico_preguntas` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `quiz_dinamico_respuestas` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `sesion_id` int unsigned NOT NULL,
+  `pregunta_id` int unsigned NOT NULL,
+  `opcion_id` int unsigned DEFAULT NULL,
+  `texto_respuesta` text DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_qdr_sesion` (`sesion_id`),
+  CONSTRAINT `fk_qdr_sesion` FOREIGN KEY (`sesion_id`) REFERENCES `quiz_dinamico_sesiones` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_qdr_pregunta` FOREIGN KEY (`pregunta_id`) REFERENCES `quiz_dinamico_preguntas` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_qdr_opcion` FOREIGN KEY (`opcion_id`) REFERENCES `quiz_dinamico_opciones` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Organización virtual de imágenes del administrador. La ruta física nunca se
+-- mueve, para conservar los enlaces ya publicados en cursos/eventos/landings.
+CREATE TABLE IF NOT EXISTS `biblioteca_imagen_carpetas` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `nombre` varchar(100) NOT NULL,
+  `creado_por` int DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_biblioteca_carpeta_nombre` (`nombre`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `biblioteca_imagenes` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `ruta` varchar(500) NOT NULL,
+  `carpeta_id` int unsigned DEFAULT NULL,
+  `titulo` varchar(180) NOT NULL DEFAULT '',
+  `alt_text` varchar(255) NOT NULL DEFAULT '',
+  `etiquetas` varchar(500) NOT NULL DEFAULT '',
+  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_biblioteca_imagen_ruta` (`ruta`),
+  KEY `idx_biblioteca_imagen_carpeta` (`carpeta_id`),
+  CONSTRAINT `fk_biblioteca_imagen_carpeta` FOREIGN KEY (`carpeta_id`) REFERENCES `biblioteca_imagen_carpetas` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- Programa de promotores y comisiones (pagos manuales por SPEI).
+CREATE TABLE IF NOT EXISTS `comision_config` (`id` tinyint unsigned NOT NULL,`activo` tinyint(1) NOT NULL DEFAULT 1,`porcentaje_default` decimal(5,2) NOT NULL DEFAULT 10.00,`dias_atribucion` smallint unsigned NOT NULL DEFAULT 30,`dias_retencion` smallint unsigned NOT NULL DEFAULT 15,`minimo_retiro` decimal(10,2) NOT NULL DEFAULT 500.00,`updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),PRIMARY KEY (`id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+INSERT IGNORE INTO `comision_config` (`id`) VALUES (1);
+CREATE TABLE IF NOT EXISTS `comision_promotores` (`id` int unsigned NOT NULL AUTO_INCREMENT,`usuario_id` int unsigned NOT NULL,`codigo` varchar(40) NOT NULL,`estado` enum('activo','bloqueado') NOT NULL DEFAULT 'activo',`titular` varchar(180) DEFAULT NULL,`banco` varchar(120) DEFAULT NULL,`clabe_cifrada` text DEFAULT NULL,`clabe_ultimos4` char(4) DEFAULT NULL,`datos_validados_at` datetime DEFAULT NULL,`datos_validados_por` int unsigned DEFAULT NULL,`created_at` timestamp NOT NULL DEFAULT current_timestamp(),`updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),PRIMARY KEY (`id`),UNIQUE KEY `uq_comision_promotor_usuario` (`usuario_id`),UNIQUE KEY `uq_comision_promotor_codigo` (`codigo`),CONSTRAINT `fk_comision_promotor_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `comision_reglas` (`id` int unsigned NOT NULL AUTO_INCREMENT,`tipo` enum('curso','evento','producto','membresia') NOT NULL,`item_id` int unsigned NOT NULL,`activo` tinyint(1) NOT NULL DEFAULT 1,`porcentaje` decimal(5,2) DEFAULT NULL,PRIMARY KEY (`id`),UNIQUE KEY `uq_comision_regla_item` (`tipo`,`item_id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `comisiones` (`id` bigint unsigned NOT NULL AUTO_INCREMENT,`promotor_id` int unsigned NOT NULL,`comprador_id` int unsigned NOT NULL,`pago_id` int unsigned DEFAULT NULL,`membresia_suscripcion_id` int unsigned DEFAULT NULL,`tipo` enum('curso','evento','producto','membresia') NOT NULL,`item_id` int unsigned NOT NULL,`monto_base` decimal(10,2) NOT NULL,`porcentaje` decimal(5,2) NOT NULL,`monto_comision` decimal(10,2) NOT NULL,`estado` enum('esperando_pago','pendiente','disponible','solicitada','pagada','cancelada') NOT NULL DEFAULT 'esperando_pago',`disponible_at` datetime DEFAULT NULL,`retiro_id` bigint unsigned DEFAULT NULL,`created_at` timestamp NOT NULL DEFAULT current_timestamp(),`updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),PRIMARY KEY (`id`),UNIQUE KEY `uq_comisiones_pago` (`pago_id`),UNIQUE KEY `uq_comisiones_membresia` (`membresia_suscripcion_id`),KEY `idx_comisiones_promotor_estado` (`promotor_id`,`estado`),CONSTRAINT `fk_comisiones_promotor` FOREIGN KEY (`promotor_id`) REFERENCES `comision_promotores` (`id`) ON DELETE CASCADE,CONSTRAINT `fk_comisiones_comprador` FOREIGN KEY (`comprador_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE,CONSTRAINT `fk_comisiones_pago` FOREIGN KEY (`pago_id`) REFERENCES `pagos` (`id`) ON DELETE SET NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `comision_retiros` (`id` bigint unsigned NOT NULL AUTO_INCREMENT,`promotor_id` int unsigned NOT NULL,`monto` decimal(10,2) NOT NULL,`estado` enum('solicitado','pagado','rechazado') NOT NULL DEFAULT 'solicitado',`referencia` varchar(190) DEFAULT NULL,`comprobante_url` varchar(500) DEFAULT NULL,`nota` text DEFAULT NULL,`solicitado_at` timestamp NOT NULL DEFAULT current_timestamp(),`procesado_at` datetime DEFAULT NULL,`procesado_por` int unsigned DEFAULT NULL,PRIMARY KEY (`id`),KEY `idx_comision_retiros_estado` (`estado`),CONSTRAINT `fk_comision_retiro_promotor` FOREIGN KEY (`promotor_id`) REFERENCES `comision_promotores` (`id`) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

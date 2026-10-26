@@ -1,6 +1,8 @@
 <?php
 require_once __DIR__ . '/backend/auth.php';
 require_once __DIR__ . '/backend/matomo.php';
+require_once __DIR__ . '/backend/comisiones.php';
+comisiones_capturar_referencia($conn);
 // Buffer de salida para todo el router: navbar.php ya imprime HTML antes de
 // llegar al content/*.php de turno, y algunos de esos (curso_detalle.php,
 // evento_detalle.php, producto_detalle.php, leccion.php) necesitan poder
@@ -12,13 +14,13 @@ require_once __DIR__ . '/backend/matomo.php';
 ob_start();
 ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="es">
 
 <head>
   <?php include 'content/head.php'; ?>
 </head>
 
-<body class="pf-body pf-platform-body">
+<body class="pf-body pf-platform-body<?= es_app_android() ? ' pf-app-shell' : '' ?>">
   <div>
     <?php
     $action = $_GET['action'] ?? 'inicio';
@@ -80,8 +82,14 @@ ob_start();
       case 'ruta':
         include 'content/ruta_detalle.php';
         break;
+      case 'quiz_dinamico':
+        include 'content/quiz_dinamico.php';
+        break;
       case 'tienda':
         include 'content/tienda_catalogo.php';
+        break;
+      case 'app':
+        include 'content/app_android.php';
         break;
       case 'producto':
         include 'content/producto_detalle.php';

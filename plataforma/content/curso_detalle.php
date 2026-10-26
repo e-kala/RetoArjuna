@@ -154,6 +154,7 @@ $respuestasCurso = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : [];
 ?>
 <div class="container" style="margin-top: 143px; margin-bottom: 60px;">
   <?php $pfTipoRuta='curso'; $pfContenidoRutaId=$cursoId; $pfUsuarioRuta=$usuario; include __DIR__.'/_ruta_contexto.php'; ?>
+  <?php $pfTipoQuiz='curso'; $pfContenidoQuizId=$cursoId; include __DIR__.'/_quiz_dinamico_contexto.php'; ?>
   <a href="?action=cursos" class="d-inline-block mb-3">&larr; Volver al catálogo</a>
 
   <?php if ((int) $curso['activo'] !== 1): ?>

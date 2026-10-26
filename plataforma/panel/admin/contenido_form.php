@@ -9,6 +9,7 @@ require_once __DIR__ . '/../../backend/auth.php';
 require_once __DIR__ . '/../../backend/uploads.php';
 require_once __DIR__ . '/../../foro/backend/foro_helpers.php';
 require_once __DIR__ . '/_promocion_embebida_helper.php';
+require_once __DIR__ . '/../../backend/quiz_dinamico.php';
 require_role('admin');
 requerir_csrf_form();
 
@@ -71,6 +72,14 @@ $sugerenciaActual = null;
 if ($id) {
     $stmt=$conn->prepare('SELECT destino_tipo,destino_id FROM contenido_sugerencias WHERE origen_tipo=? AND origen_id=?');
     $stmt->bind_param('si',$tipo,$id);$stmt->execute();$sugerenciaActual=$stmt->get_result()->fetch_assoc();$stmt->close();
+}
+
+$quizzesDisponibles = $conn->query("SELECT id, titulo, estado FROM quiz_dinamico ORDER BY titulo")->fetch_all(MYSQLI_ASSOC);
+$quizzesVinculados = [];
+if ($id) {
+    $stmt = $conn->prepare('SELECT quiz_id FROM quiz_dinamico_contenidos WHERE tipo_contenido=? AND contenido_id=?');
+    $stmt->bind_param('si', $tipo, $id); $stmt->execute();
+    $quizzesVinculados = array_map('intval', array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'quiz_id')); $stmt->close();
 }
 
 $error = '';
@@ -138,20 +147,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ];
     }
 
-    // Autoguardado del editor (ver panel/admin/_autosave.js) — actualiza el
-    // registro ya existente sin difundir notificaciones de "nuevo curso/evento"
-    // (el admin todavía está editando) y sin redirigir al listado, para poder
-    // seguir editando. El JS nunca dispara esto para un $id=0 (no crea
-    // contenido nuevo por autoguardado, evita publicar algo a medio llenar).
+    // En contenido nuevo, el primer autoguardado crea un borrador oculto y
+    // devuelve su id al navegador. Los siguientes autoguardados ya actualizan
+    // esa fila; el guardado manual puede publicarla normalmente.
     $esAutosave = ($_POST['accion_autosave'] ?? '') === '1';
-    if ($esAutosave && !$id) {
-        // Defensa por si algo dispara el autoguardado sin id (el JS ya lo
-        // evita) — nunca crear contenido nuevo desde aquí.
-        if ($esAjax) {
-            echo json_encode(['success' => true, 'id' => 0]);
-            exit;
-        }
-    } else {
+    if ($esAutosave) {
+        // Un borrador nuevo permanece oculto en todos sus autoguardados. En
+        // contenido existente se conserva el estado publicado/oculto actual;
+        // solo el botón Guardar aplica el interruptor visible del formulario.
+        $activo = $id
+            ? (int) (($tipo === 'curso' ? $curso : $evento)['activo'] ?? 0)
+            : 0;
+    }
 
     /**
      * Upsert de regalo_configuracion + sus tipos de descuento para el
@@ -222,6 +229,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if(in_array($destTipo,['curso','evento'],true)&&$destId>0&&!($destTipo===$tipoItem&&$destId===$itemId)){$stmt=$conn->prepare('INSERT INTO contenido_sugerencias(origen_tipo,origen_id,destino_tipo,destino_id) VALUES(?,?,?,?)');$stmt->bind_param('sisi',$tipoItem,$itemId,$destTipo,$destId);$stmt->execute();$stmt->close();}
     };
 
+    $guardarQuizzesDinamicos = function (int $itemId, string $tipoItem) use ($conn): void {
+        $seleccionados = array_values(array_unique(array_map('intval', $_POST['quiz_dinamico_ids'] ?? [])));
+        $stmt=$conn->prepare('SELECT quiz_id FROM quiz_dinamico_contenidos WHERE tipo_contenido=? AND contenido_id=?');$stmt->bind_param('si',$tipoItem,$itemId);$stmt->execute();$actuales=array_map('intval',array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC),'quiz_id'));$stmt->close();
+        foreach(array_diff($actuales,$seleccionados) as $qid){$stmt=$conn->prepare('DELETE FROM quiz_dinamico_contenidos WHERE quiz_id=? AND tipo_contenido=? AND contenido_id=?');$stmt->bind_param('isi',$qid,$tipoItem,$itemId);$stmt->execute();$stmt->close();}
+        foreach(array_diff($seleccionados,$actuales) as $qid){$stmt=$conn->prepare('INSERT INTO quiz_dinamico_contenidos(quiz_id,tipo_contenido,contenido_id) VALUES(?,?,?)');$stmt->bind_param('isi',$qid,$tipoItem,$itemId);$stmt->execute();$stmt->close();}
+    };
+
     if ($tipo === 'curso') {
         $nivel = $_POST['nivel'] ?? 'principiante';
         $duracion = $_POST['duracion_horas'] !== '' ? (float) $_POST['duracion_horas'] : null;
@@ -251,6 +265,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 promocion_embebida_guardar($conn, 'curso', $itemId, $_POST, (int) ($promocionEmbebida['id'] ?? 0));
                 $guardarRegaloConfig($itemId, true);
                 $guardarOrientacion($itemId, 'curso');
+                $guardarQuizzesDinamicos($itemId, 'curso');
                 // Tema "ancla" del curso en el foro (ver foro_crear_tema_ancla())
                 // — nace oculto, sin comentarios, para que la pestaña "Preguntas
                 // y respuestas" embebida (content/curso_detalle.php) siempre
@@ -329,6 +344,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 promocion_embebida_guardar($conn, 'evento', $itemId, $_POST, (int) ($promocionEmbebida['id'] ?? 0));
                 $guardarRegaloConfig($itemId, false);
                 $guardarOrientacion($itemId, 'evento');
+                $guardarQuizzesDinamicos($itemId, 'evento');
                 // Evento regular — sincroniza a TODOS los miembros con
                 // membresía activa/gracia actuales, no solo a partir de
                 // ahora. Correr esto de nuevo en cada guardado de un evento
@@ -360,7 +376,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = '¿El slug ya existe? Prueba con otro.';
             $stmt->close();
         }
-    }
     }
     if ($esAjax && $error !== '') {
         echo json_encode(['success' => false, 'mensaje' => $error]);
@@ -458,6 +473,11 @@ include __DIR__ . '/_header.php';
   <details class="col-12 pf-editor-collapsible">
     <summary><strong>🧭 Orientación y rutas</strong><span>Ruta de aprendizaje y siguiente contenido sugerido</span></summary>
     <div class="p-3"><label class="form-label">Este contenido forma parte de</label><div class="row row-cols-1 row-cols-md-3 g-2 mb-3"><?php foreach($rutasDisponibles as $r):?><label class="col"><span class="border rounded p-2 d-block"><input type="checkbox" class="form-check-input me-1" name="ruta_ids[]" value="<?=(int)$r['id']?>" <?=in_array((int)$r['id'],$rutasVinculadas,true)?'checked':''?>> <?=htmlspecialchars($r['titulo'])?> <small class="text-muted">(<?=htmlspecialchars($r['estado'])?>)</small></span></label><?php endforeach;?><?php if(!$rutasDisponibles):?><p class="text-muted">Aún no hay rutas. <a href="ruta_form.php" target="_blank">Crear la primera ruta</a>.</p><?php endif;?></div><div class="d-flex gap-2 mb-3"><a href="ruta_form.php" target="_blank" class="btn btn-sm btn-outline-primary">+ Crear nueva ruta</a><a href="rutas.php" target="_blank" class="btn btn-sm btn-outline-secondary">Administrar orden y contenidos</a></div><label class="form-label">Contenido sugerido siguiente (fuera de una ruta)</label><div class="row g-2"><div class="col-md-3"><select class="form-select" name="sugerido_tipo" id="sugeridoTipo"><option value="">— Ninguno —</option><option value="curso" <?=($sugerenciaActual['destino_tipo']??'')==='curso'?'selected':''?>>Curso</option><option value="evento" <?=($sugerenciaActual['destino_tipo']??'')==='evento'?'selected':''?>>Evento</option></select></div><div class="col-md-9"><select class="form-select" name="sugerido_id" id="sugeridoId"></select></div></div></div>
+  </details>
+
+  <details class="col-12 pf-editor-collapsible">
+    <summary><strong>📝 Quizzes dinámicos</strong><span>Cuestionarios con ramificación anexados a este contenido</span></summary>
+    <div class="p-3"><label class="form-label">Quizzes anexados a este contenido</label><div class="row row-cols-1 row-cols-md-3 g-2 mb-3"><?php foreach($quizzesDisponibles as $q):?><label class="col"><span class="border rounded p-2 d-block"><input type="checkbox" class="form-check-input me-1" name="quiz_dinamico_ids[]" value="<?=(int)$q['id']?>" <?=in_array((int)$q['id'],$quizzesVinculados,true)?'checked':''?>> <?=htmlspecialchars($q['titulo'])?> <small class="text-muted">(<?=htmlspecialchars($q['estado'])?>)</small></span></label><?php endforeach;?><?php if(!$quizzesDisponibles):?><p class="text-muted">Aún no hay quizzes dinámicos. <a href="quiz_dinamico_form.php" target="_blank">Crear el primero</a>.</p><?php endif;?></div><div class="d-flex gap-2"><a href="quiz_dinamico_form.php" target="_blank" class="btn btn-sm btn-outline-primary">+ Crear nuevo quiz</a><a href="quiz_dinamico.php" target="_blank" class="btn btn-sm btn-outline-secondary">Administrar quizzes</a></div></div>
   </details>
 
   <details class="col-12 pf-editor-collapsible">
@@ -712,7 +732,7 @@ include __DIR__ . '/_header.php';
      curso/evento. Reusa procesar_subida_imagen() (uploads.php) para las
      imágenes que se insertan dentro del contenido — mismo subdir
      "contenido" para todas, sin importar si es curso o evento. -->
-<script src="../../assets/pf_editor.js?v=3"></script>
+<script src="../../assets/pf_editor.js?v=4"></script>
 <script>
   const contenidosSugeribles = {curso: <?=json_encode($cursosSugeribles)?>, evento: <?=json_encode($eventosSugeribles)?>};
   const sugeridoInicial = <?=json_encode($sugerenciaActual)?>;
@@ -774,20 +794,24 @@ include __DIR__ . '/_header.php';
 
   // Pequeño retraso para dejar que la asignación inicial de
   // contenidoInicialHtml (arriba) termine de disparar su propio
-  // "text-change" antes de vigilar cambios reales. requiereIdExistente=true
-  // porque este formulario no tiene concepto de borrador — el autoguardado
-  // solo actualiza un curso/evento YA guardado, nunca crea uno nuevo (eso
-  // podría dejarlo visible en el catálogo a medio llenar si "Publicado" ya
-  // viene marcado).
+  // "text-change" antes de vigilar cambios reales. Si aún no existe, el
+  // servidor crea un borrador oculto y devuelve el id para continuar.
   setTimeout(function () {
     PfEditor.conectarAutosaveServidor(editor, {
       formSelector: 'form[data-ajax-form]',
       campoBandera: 'accion_autosave',
       valorBandera: '1',
-      requiereIdExistente: true,
+      requiereIdExistente: false,
       antesDeGuardar: sincronizarDescripcion,
       onGuardadoOk: function (data) {
-        document.querySelector('input[name="id"]').value = data.id;
+        const campoId = document.querySelector('input[name="id"]');
+        const eraNuevo = !Number(campoId.value);
+        campoId.value = data.id;
+        if (eraNuevo && Number(data.id) > 0) {
+          const url = new URL(window.location.href);
+          url.searchParams.set('id', data.id);
+          history.replaceState({}, '', url);
+        }
       },
       verificarSesionUrl: '../../backend/session_check.php',
       quills: editorContenidoEvento ? [editorContenidoEvento.quill] : [],

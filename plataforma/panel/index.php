@@ -61,13 +61,13 @@ if ($esAdmin && $action === 'inicio') {
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Panel admin — Reto Arjuna</title>
   <link rel="icon" href="../digital-creative/img/favicon.ico">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.5/dist/css/bootstrap.min.css" rel="stylesheet"
     integrity="sha384-SgOJa3DmI69IUzQ2PVdRZhwQ+dy64/BUtbMJw1MZ8t5HZApcHrRKUc4W0kG879m7" crossorigin="anonymous">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.12.1/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="../assets/css/platform.css?v=3.8">
+  <link rel="stylesheet" href="../assets/css/platform.css?v=3.11">
   <style>
     /* Los content/*.php reutilizados (mis_compras, perfil) traen alguna clase
        vieja de SB Admin 2 que ya no se carga — se preserva con un valor
@@ -75,7 +75,7 @@ if ($esAdmin && $action === 'inicio') {
     .text-gray-800 { color: #5a5c69; }
   </style>
 </head>
-<body class="pf-body pf-admin-home">
+<body class="pf-body pf-admin-home<?= es_app_android() ? ' pf-app-shell' : '' ?>">
   <?php $navPrefijo = '../../'; $navActivoContiene = ''; include '../content/navbar.php'; ?>
 
   <div class="container pf-panel-shell">
@@ -144,6 +144,7 @@ if ($esAdmin && $action === 'inicio') {
         $herramientas = [
           ['href' => 'admin/cursos.php', 'icono' => 'bi-book', 'titulo' => 'Cursos', 'texto' => 'Lecciones, materiales y quizzes'],
           ['href' => 'admin/eventos.php', 'icono' => 'bi-calendar-event', 'titulo' => 'Eventos', 'texto' => 'Encuentros en línea y presenciales'],
+          ['href' => 'admin/quiz_dinamico.php', 'icono' => 'bi-diagram-3', 'titulo' => 'Quizzes dinámicos', 'texto' => 'Cuestionarios con ramificación para cursos/eventos'],
           ['href' => 'admin/lista_espera_eventos.php', 'icono' => 'bi-envelope-paper', 'titulo' => 'Lista de espera', 'texto' => 'Correos suscritos a próximos eventos'],
           ['href' => 'admin/productos.php', 'icono' => 'bi-shop', 'titulo' => 'Productos', 'texto' => 'Tienda física y digital'],
           ['href' => 'admin/usuarios.php', 'icono' => 'bi-people', 'titulo' => 'Usuarios', 'texto' => 'Cuentas, roles y accesos'],

@@ -5,11 +5,31 @@
 // el mismo navbar/paleta de la plataforma pública (crema/naranja/dorado) para
 // que se sienta como una plataforma educativa, no una consola administrativa.
 require_once __DIR__ . '/../backend/auth.php';
+require_once __DIR__ . '/../backend/comisiones.php';
 require_login('../index.php?action=ingreso');
 
 $usuario = current_user();
 $usuarioPerfilId = (int) $usuario['id'];
 $notificacionesNoLeidas = notificaciones_no_leidas($usuarioPerfilId);
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', ['guardar_datos_comision','solicitar_retiro_comision'], true)) {
+    requerir_csrf_form();$accionComision=$_POST['accion'];$promotor=comisiones_obtener_o_crear_promotor($conn,$usuarioPerfilId);$mensaje='';$errorComision='';
+    try {
+        if ($accionComision === 'guardar_datos_comision') {
+            $titular=trim((string)($_POST['titular']??''));$banco=trim((string)($_POST['banco']??''));$clabe=preg_replace('/\D+/','',(string)($_POST['clabe']??''));
+            if($titular===''||$banco===''||($clabe===''&&empty($promotor['clabe_cifrada']))||($clabe!==''&&strlen($clabe)!==18))throw new RuntimeException('Captura titular, banco y una CLABE de 18 dígitos.');
+            $cifrada=$clabe!==''?comisiones_cifrar($clabe):$promotor['clabe_cifrada'];$ultimos=$clabe!==''?substr($clabe,-4):$promotor['clabe_ultimos4'];$s=$conn->prepare('UPDATE comision_promotores SET titular=?,banco=?,clabe_cifrada=?,clabe_ultimos4=?,datos_validados_at=NULL,datos_validados_por=NULL WHERE id=?');$s->bind_param('ssssi',$titular,$banco,$cifrada,$ultimos,$promotor['id']);$s->execute();$s->close();$mensaje='Datos bancarios guardados de forma segura.';
+        } else {
+            comisiones_liberar_vencidas($conn,(int)$promotor['id']);$cfg=comisiones_config($conn);
+            if(empty($promotor['clabe_cifrada']))throw new RuntimeException('Guarda primero tus datos bancarios.');
+            $s=$conn->prepare("SELECT 1 FROM comision_retiros WHERE promotor_id=? AND estado='solicitado' LIMIT 1");$s->bind_param('i',$promotor['id']);$s->execute();$ya=$s->get_result()->fetch_row();$s->close();if($ya)throw new RuntimeException('Ya tienes una solicitud en revisión.');
+            $s=$conn->prepare("SELECT COALESCE(SUM(monto_comision),0) total FROM comisiones WHERE promotor_id=? AND estado='disponible'");$s->bind_param('i',$promotor['id']);$s->execute();$total=(float)$s->get_result()->fetch_assoc()['total'];$s->close();if($total<(float)$cfg['minimo_retiro'])throw new RuntimeException('Necesitas al menos $'.number_format((float)$cfg['minimo_retiro'],2).' disponibles.');
+            $conn->begin_transaction();$s=$conn->prepare("INSERT INTO comision_retiros(promotor_id,monto) VALUES(?,?)");$s->bind_param('id',$promotor['id'],$total);$s->execute();$retiroId=$s->insert_id;$s->close();$s=$conn->prepare("UPDATE comisiones SET estado='solicitada',retiro_id=? WHERE promotor_id=? AND estado='disponible'");$s->bind_param('ii',$retiroId,$promotor['id']);$s->execute();$s->close();$conn->commit();$mensaje='Solicitud enviada. Administración validará tus datos antes del primer pago.';
+        }
+    } catch(Throwable $e){$conn->rollback();$errorComision=$e->getMessage();}
+    if(es_peticion_ajax()){header('Content-Type: application/json');echo json_encode(['success'=>$errorComision==='','mensaje'=>$errorComision?:$mensaje,'reload'=>true]);exit;}
+    $_SESSION['comision_flash']=$errorComision?:$mensaje;$_SESSION['comision_flash_error']=$errorComision!=='';header('Location: dashboard.php?action=comisiones');exit;
+}
 
 // Igual que en panel/index.php: hay que resolver el POST de eliminar compra
 // antes de imprimir cualquier HTML, porque content/mis_compras.php se incluye
@@ -42,6 +62,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'elimi
 // activo en el catálogo (si no hay nada que comprar, la pestaña no aporta
 // nada y solo confundiría).
 $hayCursosActivos = (bool) $conn->query('SELECT 1 FROM cursos WHERE activo = 1 LIMIT 1')->fetch_row();
+// "Mis quizzes" solo se muestra si el usuario ya tiene al menos una sesión
+// (en progreso o completada) — igual que mis_cursos, no aporta nada mostrar
+// una pestaña vacía a quien nunca ha visto un quiz dinámico.
+$stmtHayQuizzes = $conn->prepare('SELECT 1 FROM quiz_dinamico_sesiones WHERE usuario_id = ? LIMIT 1');
+$stmtHayQuizzes->bind_param('i', $usuarioPerfilId);
+$stmtHayQuizzes->execute();
+$hayQuizzesDelUsuario = (bool) $stmtHayQuizzes->get_result()->fetch_row();
+$stmtHayQuizzes->close();
 $mapaContenidoPestanas = [
     'inicio' => 'content/inicio_aprendizaje.php',
     'mis_eventos' => 'content/mis_eventos.php',
@@ -49,10 +77,14 @@ $mapaContenidoPestanas = [
 if ($hayCursosActivos) {
     $mapaContenidoPestanas['mis_cursos'] = 'content/mis_cursos.php';
 }
+if ($hayQuizzesDelUsuario) {
+    $mapaContenidoPestanas['mis_quizzes'] = 'content/quiz_dinamico_resumen.php';
+}
 $mapaContenidoPestanas += [
     'mis_compras' => 'content/mis_compras.php',
     'reconocimientos' => 'content/reconocimientos.php',
     'mi_membresia' => 'content/mi_membresia.php',
+    'comisiones' => 'content/comisiones.php',
     'perfil' => 'content/perfil.php',
     'foro_actividad' => 'content/foro_actividad.php',
     'notificaciones' => 'content/notificaciones.php',
@@ -76,13 +108,13 @@ if (es_peticion_ajax()) {
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Mi panel — Reto Arjuna</title>
   <link rel="icon" href="../digital-creative/img/favicon.ico">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.5/dist/css/bootstrap.min.css" rel="stylesheet"
     integrity="sha384-SgOJa3DmI69IUzQ2PVdRZhwQ+dy64/BUtbMJw1MZ8t5HZApcHrRKUc4W0kG879m7" crossorigin="anonymous">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.12.1/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="../assets/css/platform.css?v=3.8">
+  <link rel="stylesheet" href="../assets/css/platform.css?v=3.11">
   <style>
     /* Los content/*.php reutilizados (mis_compras, perfil) traen algunas clases
        de sb-admin-2 (panel/index.php) que aquí no se cargan — se preservan con
@@ -92,7 +124,7 @@ if (es_peticion_ajax()) {
     #dashboardTabContent.pf-cargando { opacity: .45; pointer-events: none; transition: opacity .15s; }
   </style>
 </head>
-<body class="pf-body pf-user-dashboard">
+<body class="pf-body pf-user-dashboard<?= es_app_android() ? ' pf-app-shell' : '' ?>">
   <?php $navPrefijo = '../../'; $navActivoContiene = ''; include '../content/navbar.php'; ?>
 
   <div class="container pf-panel-shell">
@@ -114,7 +146,7 @@ if (es_peticion_ajax()) {
       ?>
         <li class="nav-item">
           <a class="btn btn-sm pf-tab-link <?= $action === $accionPestana ? 'pf-tab-activa' : 'btn-outline-secondary' ?>" data-accion="<?= $accionPestana ?>" href="?action=<?= $accionPestana ?>">
-            <?= ['inicio' => 'Empieza aquí', 'mis_eventos' => 'Mis eventos', 'mis_cursos' => 'Mis cursos', 'mis_compras' => 'Mis compras', 'reconocimientos' => 'Mis reconocimientos', 'mi_membresia' => 'Mi membresía', 'perfil' => 'Mi perfil'][$accionPestana] ?>
+            <?= ['inicio' => 'Empieza aquí', 'mis_eventos' => 'Mis eventos', 'mis_cursos' => 'Mis cursos', 'mis_quizzes' => 'Mis quizzes', 'mis_compras' => 'Mis compras', 'reconocimientos' => 'Mis reconocimientos', 'mi_membresia' => 'Mi membresía', 'comisiones' => 'Promueve y gana', 'perfil' => 'Mi perfil'][$accionPestana] ?>
           </a>
         </li>
       <?php endforeach; ?>

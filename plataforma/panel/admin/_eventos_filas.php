@@ -6,7 +6,7 @@ foreach ($eventos as $ev): ?>
   <tr>
     <td><a href="../../index.php?action=evento&slug=<?= urlencode($ev['slug']) ?>" target="_blank"><?= htmlspecialchars($ev['titulo']) ?></a></td>
     <td><?= $ev['tipo'] === 'online' ? 'En línea' : 'Presencial' ?></td>
-    <td><?= htmlspecialchars(date('d/m/Y H:i', strtotime($ev['fecha_inicio']))) ?></td>
+    <td><?= htmlspecialchars(date('d/m/Y H:i', strtotime($ev['fecha_inicio']))) ?><?php if ((int) ($ev['recurrencia_activa'] ?? 0) === 1): ?><br><span class="badge text-bg-info">🔁 <?= htmlspecialchars(evento_recurrencia_frecuencias()[$ev['recurrencia_frecuencia']] ?? 'Recurrente') ?></span><?php endif; ?></td>
     <td><?= htmlspecialchars(date('d/m/Y', strtotime($ev['created_at']))) ?></td>
     <td><?= (int) $ev['gratuito'] === 1 ? 'Gratis' : '$' . number_format((float) $ev['precio'], 2) ?></td>
     <td><a href="evento_inscritos.php?evento_id=<?= (int) $ev['id'] ?>"><?= (int) $ev['total_inscritos'] ?> ver</a></td>

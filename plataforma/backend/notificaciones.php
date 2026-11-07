@@ -76,6 +76,66 @@ function notificacion_difundir_personalizada(string $titulo, ?string $mensaje, s
 }
 
 /**
+ * Difusion de un evento a una audiencia concreta. La segmentacion se aplica
+ * tanto a la bandeja interna como al push; nunca usa el topic general para
+ * miembros, inscritos o usuarios de app.
+ */
+function notificacion_difundir_evento_segmentada(int $eventoId, string $titulo, ?string $mensaje, string $enlace, string $audiencia): int
+{
+    global $conn;
+    $audiencias = ['registrados', 'app', 'miembros', 'inscritos'];
+    if (!in_array($audiencia, $audiencias, true)) $audiencia = 'registrados';
+
+    $stmt = $conn->prepare("SELECT activo FROM notificacion_config WHERE tipo = 'nuevo_evento'");
+    $stmt->execute();
+    $config = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if (!$config || (int) $config['activo'] !== 1) return 0;
+
+    if ($audiencia === 'registrados') {
+        return notificacion_difundir_insertar('nuevo_evento', $titulo, $mensaje, $enlace, null);
+    }
+
+    $select = 'SELECT id FROM usuarios_perfil';
+    if ($audiencia === 'app') {
+        push_asegurar_esquema();
+        $select = 'SELECT DISTINCT u.id FROM usuarios_perfil u JOIN push_dispositivos pd ON pd.usuario_id=u.id AND pd.activo=1';
+    } elseif ($audiencia === 'miembros') {
+        $select = "SELECT DISTINCT u.id FROM usuarios_perfil u JOIN membresia_suscripciones ms ON ms.usuario_id=u.id
+                   WHERE (ms.estado='activa' AND (ms.periodo_actual_fin IS NULL OR ms.periodo_actual_fin >= NOW()))
+                      OR (ms.estado='gracia' AND ms.periodo_actual_fin >= DATE_SUB(NOW(), INTERVAL 2 DAY))";
+    } elseif ($audiencia === 'inscritos') {
+        $select = "SELECT DISTINCT u.id FROM usuarios_perfil u JOIN evento_inscripciones ei ON ei.usuario_id=u.id
+                   WHERE ei.evento_id=" . (int) $eventoId . " AND ei.estado <> 'cancelado'";
+    }
+    $usuarios = array_map('intval', array_column($conn->query($select)->fetch_all(MYSQLI_ASSOC), 'id'));
+    if (!$usuarios) return 0;
+
+    $stmt = $conn->prepare('INSERT INTO notificaciones_difusiones (tipo, titulo, mensaje, enlace, creado_por) VALUES (\'nuevo_evento\', ?, ?, ?, NULL)');
+    $stmt->bind_param('sss', $titulo, $mensaje, $enlace);
+    $stmt->execute();
+    $difusionId = $stmt->insert_id;
+    $stmt->close();
+
+    $stmt = $conn->prepare(
+        "INSERT INTO notificaciones (usuario_id,tipo,titulo,mensaje,enlace,actor_usuario_id,difusion_id,leida,created_at)
+         VALUES (?,'nuevo_evento',?,?,?,NULL,?,0,NOW())"
+    );
+    foreach ($usuarios as $usuarioId) {
+        $stmt->bind_param('isssi', $usuarioId, $titulo, $mensaje, $enlace, $difusionId);
+        $stmt->execute();
+        push_enviar_usuario($usuarioId, $titulo, $mensaje, $enlace);
+    }
+    $stmt->close();
+    $total = count($usuarios);
+    $stmt = $conn->prepare('UPDATE notificaciones_difusiones SET total_destinatarios=? WHERE id=?');
+    $stmt->bind_param('ii', $total, $difusionId);
+    $stmt->execute();
+    $stmt->close();
+    return $total;
+}
+
+/**
  * Compartido por notificacion_difundir() y notificacion_difundir_personalizada():
  * registra la campaña en notificaciones_difusiones y luego un solo
  * INSERT...SELECT hacia `notificaciones` (en vez de un loop en PHP, para no

@@ -1720,6 +1720,8 @@ body.pf-pdf-vista-amplia { overflow: hidden !important; }
 .pf-course-card-description { display: -webkit-box; flex: 1; margin: 0; overflow: hidden; color: var(--pf-muted); font-size: .9rem; line-height: 1.58; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .pf-course-card-footer { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; margin-top: 18px; padding-top: 15px; border-top: 1px solid var(--pf-line); }
 .pf-course-card-lessons { color: var(--pf-muted); font-size: .76rem; white-space: nowrap; }
+.pf-catalog-likes { display: inline-flex; align-items: center; gap: 4px; color: var(--pf-muted); font-size: .76rem; font-weight: 700; white-space: nowrap; }
+.pf-catalog-likes .bi-heart-fill { color: #d93b52; }
 .pf-course-card-footer a { margin-left: auto; color: #171717; font-size: .82rem; font-weight: 800; line-height: 1.3; text-align: right; text-decoration: none; }
 .pf-course-card-footer a span { display: inline-block; margin-left: 3px; transition: transform .18s ease; }
 .pf-course-card:hover .pf-course-card-footer a span { transform: translateX(3px); }

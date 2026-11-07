@@ -4,6 +4,8 @@
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/ofertas.php';
 require_once __DIR__ . '/pagos/stripe_helper.php';
+require_once __DIR__ . '/eventos_recurrentes.php';
+eventos_recurrentes_asegurar_esquema($conn);
 header('Content-Type: application/json');
 requerir_csrf_json();
 
@@ -17,11 +19,12 @@ $usuarioPerfilId = (int) $_SESSION['usuario_perfil_id'];
 $eventoId = (int) ($_POST['evento_id'] ?? 0);
 $codigoCupon = trim((string) ($_POST['codigo_cupon'] ?? '')) ?: null;
 
-$stmt = $conn->prepare('SELECT precio, gratuito, activo, cupo_maximo, solo_miembros, incluido_membresia, descuento_miembro_pct, fecha_inicio FROM eventos WHERE id = ?');
+$stmt = $conn->prepare('SELECT precio, gratuito, activo, cupo_maximo, solo_miembros, incluido_membresia, descuento_miembro_pct, fecha_inicio, fecha_fin, recurrencia_activa, recurrencia_frecuencia FROM eventos WHERE id = ?');
 $stmt->bind_param('i', $eventoId);
 $stmt->execute();
 $evento = $stmt->get_result()->fetch_assoc();
 $stmt->close();
+$evento = $evento ? evento_recurrencia_aplicar_fecha($evento) : null;
 
 if (!$evento || !(int) $evento['activo']) {
     echo json_encode(['success' => false, 'message' => 'Evento no disponible.']);

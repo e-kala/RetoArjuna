@@ -9,12 +9,14 @@ require_once __DIR__ . '/../../backend/auth.php';
 require_once __DIR__ . '/../../backend/uploads.php';
 require_once __DIR__ . '/../../backend/landing_pages.php';
 require_once __DIR__ . '/../../backend/certificados.php';
+require_once __DIR__ . '/../../backend/eventos_recurrentes.php';
 require_once __DIR__ . '/../../foro/backend/foro_helpers.php';
 require_once __DIR__ . '/_promocion_embebida_helper.php';
 require_role('admin');
 requerir_csrf_form();
 landing_asegurar_esquema($conn);
 certificados_asegurar_configuracion($conn);
+eventos_recurrentes_asegurar_esquema($conn);
 
 $id = (int) ($_GET['id'] ?? $_POST['id'] ?? 0);
 $tipo = $_GET['tipo'] ?? $_POST['tipo'] ?? 'curso';
@@ -29,7 +31,9 @@ $evento = ['titulo' => '', 'slug' => '', 'descripcion' => '', 'contenido' => '',
            'fecha_inicio' => '', 'fecha_fin' => '', 'cupo_maximo' => '', 'precio' => 0,
            'imagen_portada' => '', 'foro_url' => '', 'whatsapp_grupo_url' => '', 'whatsapp_grupo_texto' => '',
            'video_grabado_url' => '', 'mostrar_en_cursos' => 0, 'gratuito' => 0,
-           'solo_miembros' => 0, 'incluido_membresia' => 0, 'es_regular' => 0, 'descuento_miembro_pct' => '', 'activo' => 1, 'mostrar_codigo_promocion' => 0];
+           'solo_miembros' => 0, 'incluido_membresia' => 0, 'es_regular' => 0, 'descuento_miembro_pct' => '', 'activo' => 1, 'mostrar_codigo_promocion' => 0,
+           'recurrencia_activa' => 0, 'recurrencia_frecuencia' => 'semanal', 'notificacion_evento_activa' => 1,
+           'notificacion_evento_audiencia' => 'registrados', 'notificacion_evento_enviada_at' => null];
 
 if ($id && $tipo === 'curso') {
     $stmt = $conn->prepare('SELECT * FROM cursos WHERE id = ?');
@@ -345,6 +349,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 promocion_embebida_guardar($conn, 'evento', $itemId, $_POST, (int) ($promocionEmbebida['id'] ?? 0));
                 $guardarRegaloConfig($itemId, false);
                 $guardarOrientacion($itemId, 'evento');
+                evento_recurrencia_guardar($conn, $itemId, $_POST, (bool) $soloMiembros);
                 // Evento regular — sincroniza a TODOS los miembros con
                 // membresía activa/gracia actuales, no solo a partir de
                 // ahora. Correr esto de nuevo en cada guardado de un evento
@@ -360,11 +365,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($esNuevo) {
                     foro_crear_tema_ancla(null, $itemId, null, $titulo, (int) current_user()['id']);
                 }
-                // No se difunde si es exclusivo para miembros — igual que en
-                // el resto de la plataforma (H02/E01), no se usa contenido de
-                // membresía como anzuelo para quien no es miembro.
-                if ($esNuevo && $activo && !$soloMiembros && !$esAutosave) {
-                    notificacion_difundir('nuevo_evento', 'Nuevo evento: ' . $titulo, $descripcion !== '' ? mb_strimwidth(trim(strip_tags($descripcion)), 0, 140, '…') : null, 'index.php?action=evento&slug=' . urlencode($slug));
+                // La audiencia sale del apartado de recurrencia/notificaciones.
+                // En exclusivos se fuerza miembros aunque el POST se manipule,
+                // para no usar contenido privado como anzuelo público.
+                $notificacionYaEnviada = !empty($evento['notificacion_evento_enviada_at']);
+                if ($activo && !$esAutosave && isset($_POST['notificacion_evento_activa']) && !$notificacionYaEnviada) {
+                    $audienciaNotificacion = (string) ($_POST['notificacion_evento_audiencia'] ?? 'registrados');
+                    if ($soloMiembros && in_array($audienciaNotificacion, ['registrados', 'app'], true)) $audienciaNotificacion = 'miembros';
+                    $totalNotificados = notificacion_difundir_evento_segmentada(
+                        $itemId,
+                        'Nuevo evento: ' . $titulo,
+                        $descripcion !== '' ? mb_strimwidth(trim(strip_tags($descripcion)), 0, 140, '…') : null,
+                        'index.php?action=evento&slug=' . urlencode($slug),
+                        $audienciaNotificacion
+                    );
+                    if ($totalNotificados > 0) {
+                        $stmtNotificacion = $conn->prepare('UPDATE eventos SET notificacion_evento_enviada_at=NOW() WHERE id=?');
+                        $stmtNotificacion->bind_param('i', $itemId);
+                        $stmtNotificacion->execute();
+                        $stmtNotificacion->close();
+                    }
                 }
                 if ($esAjax) {
                     echo json_encode($esAutosave ? ['success' => true, 'id' => $itemId] : ['success' => true, 'redirect' => 'eventos.php']);
@@ -622,6 +642,48 @@ include __DIR__ . '/_header.php';
   </div>
   </details>
 
+  <?php if ($tipo === 'evento'): ?>
+  <details class="pf-editor-collapsible" open>
+    <summary><strong>🔁 Evento recurrente y notificaciones</strong><span>Frecuencia y audiencia del aviso</span></summary>
+    <div class="row g-3 p-3 pt-2">
+      <div class="col-12">
+        <div class="form-check form-switch">
+          <input type="checkbox" class="form-check-input" role="switch" name="recurrencia_activa" id="recurrencia_activa" <?= (int) ($evento['recurrencia_activa'] ?? 0) === 1 ? 'checked' : '' ?>>
+          <label class="form-check-label fw-semibold" for="recurrencia_activa">Activar evento recurrente</label>
+        </div>
+        <div class="form-text">La fecha de inicio es la primera ocurrencia. Después, la plataforma muestra automáticamente la siguiente fecha de la serie sin duplicar el evento ni sus inscripciones.</div>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label" for="recurrencia_frecuencia">Se repite</label>
+        <select class="form-select" name="recurrencia_frecuencia" id="recurrencia_frecuencia">
+          <?php foreach (evento_recurrencia_frecuencias() as $valor => $etiqueta): ?>
+            <option value="<?= htmlspecialchars($valor) ?>" <?= ($evento['recurrencia_frecuencia'] ?? 'semanal') === $valor ? 'selected' : '' ?>><?= htmlspecialchars($etiqueta) ?></option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+      <div class="col-12 border-top pt-3 mt-4">
+        <div class="form-check form-switch">
+          <input type="checkbox" class="form-check-input" role="switch" name="notificacion_evento_activa" id="notificacion_evento_activa" <?= (int) ($evento['notificacion_evento_activa'] ?? 1) === 1 ? 'checked' : '' ?>>
+          <label class="form-check-label fw-semibold" for="notificacion_evento_activa">Notificar al publicar este evento</label>
+        </div>
+        <div class="form-text">El aviso se envía una sola vez a la bandeja y, cuando corresponda, como push. Los autoguardados nunca envían avisos.</div>
+      </div>
+      <div class="col-md-7">
+        <label class="form-label" for="notificacion_evento_audiencia">¿A quién se notificará?</label>
+        <select class="form-select" name="notificacion_evento_audiencia" id="notificacion_evento_audiencia">
+          <?php foreach (evento_notificacion_audiencias() as $valor => $etiqueta): ?>
+            <option value="<?= htmlspecialchars($valor) ?>" <?= ($evento['notificacion_evento_audiencia'] ?? 'registrados') === $valor ? 'selected' : '' ?>><?= htmlspecialchars($etiqueta) ?></option>
+          <?php endforeach; ?>
+        </select>
+        <div class="form-text">Si el evento es exclusivo, el servidor limita automáticamente la audiencia a miembros.</div>
+      </div>
+      <?php if (!empty($evento['notificacion_evento_enviada_at'])): ?>
+        <div class="col-12"><span class="badge bg-success-subtle text-success-emphasis">Aviso enviado el <?= htmlspecialchars(date('d/m/Y H:i', strtotime($evento['notificacion_evento_enviada_at']))) ?></span></div>
+      <?php endif; ?>
+    </div>
+  </details>
+  <?php endif; ?>
+
   <?php $promocionTipoItem = $tipo; $promocionPrecioRegular = (float) $item['precio']; include __DIR__ . '/_promocion_embebida.php'; ?>
 
   <details class="col-12 pf-editor-collapsible">
@@ -823,6 +885,22 @@ include __DIR__ . '/_header.php';
       quills: editorContenidoEvento ? [editorContenidoEvento.quill] : [],
     });
   }, 300);
+
+  <?php if ($tipo === 'evento'): ?>
+  (function () {
+    const recurrencia = document.getElementById('recurrencia_activa');
+    const frecuencia = document.getElementById('recurrencia_frecuencia');
+    const notificar = document.getElementById('notificacion_evento_activa');
+    const audiencia = document.getElementById('notificacion_evento_audiencia');
+    function actualizar() {
+      frecuencia.disabled = !recurrencia.checked;
+      audiencia.disabled = !notificar.checked;
+    }
+    recurrencia.addEventListener('change', actualizar);
+    notificar.addEventListener('change', actualizar);
+    actualizar();
+  })();
+  <?php endif; ?>
 
   // El switch "También mostrar en el catálogo de Cursos" solo tiene sentido
   // con un video grabado capturado — se habilita/deshabilita en vivo según

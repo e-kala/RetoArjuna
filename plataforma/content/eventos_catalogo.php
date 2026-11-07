@@ -1,5 +1,8 @@
 <?php
 require_once __DIR__ . '/../backend/ofertas.php';
+require_once __DIR__ . '/../backend/contenido_likes.php';
+require_once __DIR__ . '/../backend/eventos_recurrentes.php';
+eventos_recurrentes_asegurar_esquema($conn);
 $usuarioEventosCatalogo = current_user();
 $esMiembroEventosCatalogo = $usuarioEventosCatalogo && usuario_tiene_membresia_activa($usuarioEventosCatalogo['id']);
 $usuarioIdEventosCatalogo = (int) ($usuarioEventosCatalogo['id'] ?? 0);
@@ -22,23 +25,25 @@ $filtroSoloMiembros = $esMiembroEventosCatalogo ? '' : ' AND solo_miembros = 0';
 $subqueryEstadoInscripcion = "(SELECT ei.estado FROM evento_inscripciones ei WHERE ei.usuario_id = ? AND ei.evento_id = eventos.id AND ei.estado <> 'cancelado' ORDER BY (ei.estado = 'asistio') DESC LIMIT 1) AS estado_inscripcion";
 
 $stmtEventos = $conn->prepare(
-    "SELECT id, titulo, slug, descripcion, tipo, ubicacion, fecha_inicio, cupo_maximo, precio, imagen_portada, gratuito, solo_miembros, incluido_membresia, descuento_miembro_pct, video_grabado_url,
+    "SELECT id, titulo, slug, descripcion, tipo, ubicacion, fecha_inicio, fecha_fin, recurrencia_activa, recurrencia_frecuencia, cupo_maximo, precio, imagen_portada, gratuito, solo_miembros, incluido_membresia, descuento_miembro_pct, video_grabado_url,
             (SELECT COUNT(*) FROM lecciones WHERE evento_id = eventos.id AND estado_publicacion = 'publicado') AS total_lecciones,
             (SELECT COUNT(*) FROM progreso WHERE evento_id = eventos.id AND usuario_id = ? AND completado = 1) AS lecciones_completadas,
             $subqueryEstadoInscripcion
-     FROM eventos WHERE activo = 1 AND fecha_inicio >= NOW()$filtroSoloMiembros ORDER BY fecha_inicio ASC"
+     FROM eventos WHERE activo = 1 AND (fecha_inicio >= NOW() OR recurrencia_activa = 1)$filtroSoloMiembros ORDER BY fecha_inicio ASC"
 );
 $stmtEventos->bind_param('ii', $usuarioIdEventosCatalogo, $usuarioIdEventosCatalogo);
 $stmtEventos->execute();
 $eventos = $stmtEventos->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmtEventos->close();
+$eventos = array_map('evento_recurrencia_aplicar_fecha', $eventos);
+usort($eventos, fn($a, $b) => strtotime($a['fecha_inicio']) <=> strtotime($b['fecha_inicio']));
 
 $stmtEventosPasados = $conn->prepare(
-    "SELECT id, titulo, slug, descripcion, tipo, ubicacion, fecha_inicio, precio, imagen_portada, gratuito, solo_miembros, incluido_membresia, descuento_miembro_pct, video_grabado_url,
+    "SELECT id, titulo, slug, descripcion, tipo, ubicacion, fecha_inicio, fecha_fin, recurrencia_activa, recurrencia_frecuencia, precio, imagen_portada, gratuito, solo_miembros, incluido_membresia, descuento_miembro_pct, video_grabado_url,
             (SELECT COUNT(*) FROM lecciones WHERE evento_id = eventos.id AND estado_publicacion = 'publicado') AS total_lecciones,
             (SELECT COUNT(*) FROM progreso WHERE evento_id = eventos.id AND usuario_id = ? AND completado = 1) AS lecciones_completadas,
             $subqueryEstadoInscripcion
-     FROM eventos WHERE activo = 1 AND fecha_inicio < NOW()$filtroSoloMiembros ORDER BY fecha_inicio DESC"
+     FROM eventos WHERE activo = 1 AND fecha_inicio < NOW() AND recurrencia_activa = 0$filtroSoloMiembros ORDER BY fecha_inicio DESC"
 );
 $stmtEventosPasados->bind_param('ii', $usuarioIdEventosCatalogo, $usuarioIdEventosCatalogo);
 $stmtEventosPasados->execute();
@@ -54,12 +59,21 @@ $stmtEventosPasados->close();
 $eventosTodos = array_merge($eventosPasados, $eventos);
 usort($eventosTodos, fn($a, $b) => strtotime($a['fecha_inicio']) <=> strtotime($b['fecha_inicio']));
 
+// El catalogo muestra personas unicas a las que les gusto el evento o al
+// menos una de sus lecciones. Varios corazones de la misma persona dentro
+// del mismo evento siguen representando un solo Me gusta en la tarjeta.
+$likesEventosCatalogo = contenido_likes_totales_catalogo(
+    $conn,
+    'evento',
+    array_column($eventosTodos, 'id')
+);
+
 // "Todos" es la pestaña que se ve al entrar por default — ?tab=pasados en
 // la URL (ver content/proximo_evento.php: botón "Ver grabaciones pasadas")
 // permite entrar directo a "Pasados / grabados" en vez de "Todos".
 $tabActiva = ($_GET['tab'] ?? 'todos') === 'pasados' ? 'pasados' : 'todos';
 
-function pf_evento_card(mysqli $conn, array $evento, bool $esPasado, ?array $usuario): void
+function pf_evento_card(mysqli $conn, array $evento, bool $esPasado, ?array $usuario, int $totalLikes): void
 {
     $esMiembro = $usuario && usuario_tiene_membresia_activa((int) $usuario['id']);
     $haySesion = $usuario !== null;
@@ -102,6 +116,7 @@ function pf_evento_card(mysqli $conn, array $evento, bool $esPasado, ?array $usu
         </div>
         <div class="card-body d-flex flex-column">
           <div class="d-flex flex-wrap align-items-center gap-1 mb-2">
+            <?php if ((int) ($evento['recurrencia_activa'] ?? 0) === 1): ?><span class="badge text-bg-info">🔁 <?= htmlspecialchars(evento_recurrencia_frecuencias()[$evento['recurrencia_frecuencia']] ?? 'Recurrente') ?></span><?php endif; ?>
             <span class="badge <?= $esPasado ? 'pf-badge-grabado' : 'pf-badge-proximo' ?>"><?= $esPasado ? '🎥 Grabado' : '📅 Próximo evento' ?></span>
             <?php if ((int) $evento['gratuito'] === 1): ?><span class="badge pf-badge-gratis">🎉 Gratis</span><?php endif; ?>
             <?php if ($evento['tipo'] !== 'online'): ?><span class="badge pf-badge-presencial">📍 Presencial</span><?php endif; ?>
@@ -143,6 +158,10 @@ function pf_evento_card(mysqli $conn, array $evento, bool $esPasado, ?array $usu
             </div>
             <p class="small text-muted mb-2"><?= $porcentajeEvento ?>% completado</p>
           <?php endif; ?>
+          <div class="d-flex align-items-end gap-3 mt-2">
+            <span class="pf-catalog-likes me-auto" aria-label="<?= $totalLikes ?> <?= $totalLikes === 1 ? 'persona indicó' : 'personas indicaron' ?> que les gusta">
+              <i class="bi bi-heart-fill" aria-hidden="true"></i> <?= $totalLikes ?>
+            </span>
           <?php if ($esPasado): ?>
             <?php
             // Prioridad: asistió en vivo gana siempre sobre el progreso de la
@@ -165,10 +184,11 @@ function pf_evento_card(mysqli $conn, array $evento, bool $esPasado, ?array $usu
                 $labelCtaEvento = 'Saber más de las grabaciones y los materiales';
             }
             ?>
-            <a href="<?= $hrefEvento ?>" class="small fw-semibold text-decoration-none d-block w-100 text-end mt-2" style="color:#171717;"><?= htmlspecialchars($labelCtaEvento) ?> →</a>
+            <a href="<?= $hrefEvento ?>" class="small fw-semibold text-decoration-none text-end" style="color:#171717;"><?= htmlspecialchars($labelCtaEvento) ?> →</a>
           <?php else: ?>
-            <a href="<?= $hrefEvento ?>" class="small fw-semibold text-decoration-none d-block w-100 text-end mt-2" style="color:#171717;"><?= $tieneAcceso ? 'Ver evento' : ($accesoGratisPorMembresia ? 'Acceder con mi membresía' : ($esPresencialCupoLimitadoConDescuentoMiembro ? 'Apartar lugar' : 'Saber más del evento')) ?> →</a>
+            <a href="<?= $hrefEvento ?>" class="small fw-semibold text-decoration-none text-end" style="color:#171717;"><?= $tieneAcceso ? 'Ver evento' : ($accesoGratisPorMembresia ? 'Acceder con mi membresía' : ($esPresencialCupoLimitadoConDescuentoMiembro ? 'Apartar lugar' : 'Saber más del evento')) ?> →</a>
           <?php endif; ?>
+          </div>
         </div>
       </div>
     </div>
@@ -199,7 +219,7 @@ function pf_evento_card(mysqli $conn, array $evento, bool $esPasado, ?array $usu
       <div class="tab-pane fade <?= $tabActiva === 'pasados' ? 'show active' : '' ?>" id="tab-pasados">
         <div class="row row-cols-1 row-cols-md-3 justify-content-center g-4">
           <?php foreach ($eventosPasados as $evento): ?>
-            <?php pf_evento_card($conn, $evento, true, $usuarioEventosCatalogo); ?>
+            <?php pf_evento_card($conn, $evento, true, $usuarioEventosCatalogo, $likesEventosCatalogo[(int) $evento['id']] ?? 0); ?>
           <?php endforeach; ?>
           <?php if (!$eventosPasados): ?>
             <p class="text-muted text-center">Todavía no hay eventos pasados registrados.</p>
@@ -209,7 +229,7 @@ function pf_evento_card(mysqli $conn, array $evento, bool $esPasado, ?array $usu
       <div class="tab-pane fade <?= $tabActiva === 'todos' ? 'show active' : '' ?>" id="tab-todos">
         <div class="row row-cols-1 row-cols-md-3 justify-content-center g-4">
           <?php foreach ($eventosTodos as $evento): ?>
-            <?php pf_evento_card($conn, $evento, strtotime($evento['fecha_inicio']) < time(), $usuarioEventosCatalogo); ?>
+            <?php pf_evento_card($conn, $evento, strtotime($evento['fecha_inicio']) < time(), $usuarioEventosCatalogo, $likesEventosCatalogo[(int) $evento['id']] ?? 0); ?>
             <?php endforeach; ?>
             <?php if (!$eventosTodos): ?>
               <p class="text-muted text-center">Todavía no hay eventos registrados.</p>
@@ -219,7 +239,7 @@ function pf_evento_card(mysqli $conn, array $evento, bool $esPasado, ?array $usu
           <div class="tab-pane fade <?= $tabActiva === 'proximos' ? 'show active' : '' ?>" id="tab-proximos">
             <div class="row row-cols-1 row-cols-md-3 justify-content-center g-4">
               <?php foreach ($eventos as $evento): ?>
-                <?php pf_evento_card($conn, $evento, false, $usuarioEventosCatalogo); ?>
+                <?php pf_evento_card($conn, $evento, false, $usuarioEventosCatalogo, $likesEventosCatalogo[(int) $evento['id']] ?? 0); ?>
               <?php endforeach; ?>
               <?php if (!$eventos): ?>
                 <div class="text-center py-4">

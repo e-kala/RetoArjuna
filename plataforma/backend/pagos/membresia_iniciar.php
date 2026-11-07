@@ -47,7 +47,7 @@ if (!$membresia['stripe_price_id']) {
 // stripe_helper.php). En modo prueba se usa el price de prueba de esta
 // membresía si ya se configuró uno; si no, se avisa en vez de dejar que
 // Stripe truene con un error críptico de "a similar object exists in test/live
-// mode" (el mismo bug real que ya se vivió en producción, ver CLAUDE.md).
+// mode" (el mismo bug real que ya se vivió en producción, ver contextoIA.md).
 $priceId = $membresia['stripe_price_id'];
 if (stripe_modo_prueba_activo()) {
     if (empty($membresia['stripe_price_id_prueba'])) {

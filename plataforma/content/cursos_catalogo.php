@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../backend/ofertas.php';
+require_once __DIR__ . '/../backend/contenido_likes.php';
 $usuarioCatalogo = current_user();
 $usuarioIdCatalogo = (int) ($usuarioCatalogo['id'] ?? 0);
 
@@ -42,6 +43,16 @@ $stmtEventosComoCursos->close();
 
 $cursos = array_merge($cursos, $eventosComoCursos);
 usort($cursos, fn($a, $b) => [(int) $b['gratuito'], $b['created_at']] <=> [(int) $a['gratuito'], $a['created_at']]);
+
+// Me gusta agregados por producto: cuenta usuarios distintos que dieron like
+// al curso/evento en sí O a cualquiera de sus lecciones (ver
+// contenido_likes_totales_catalogo) — un mismo usuario con like al producto
+// Y a una de sus lecciones cuenta una sola vez. Una sola query por origen
+// (curso/evento) para todo el catálogo, no una por tarjeta.
+$idsCursosLikes = array_column(array_filter($cursos, fn($c) => $c['origen'] === 'curso'), 'id');
+$idsEventosLikes = array_column(array_filter($cursos, fn($c) => $c['origen'] === 'evento'), 'id');
+$likesCursos = contenido_likes_totales_catalogo($conn, 'curso', $idsCursosLikes);
+$likesEventos = contenido_likes_totales_catalogo($conn, 'evento', $idsEventosLikes);
 
 $esMiembroCatalogo = $usuarioCatalogo && usuario_tiene_membresia_activa($usuarioCatalogo['id']);
 ?>
@@ -103,6 +114,7 @@ $esMiembroCatalogo = $usuarioCatalogo && usuario_tiene_membresia_activa($usuario
             ENT_QUOTES | ENT_HTML5,
             'UTF-8'
         ));
+        $totalLikesCurso = ($curso['origen'] === 'curso' ? $likesCursos : $likesEventos)[(int) $curso['id']] ?? 0;
         ?>
         <article class="pf-course-card-wrap pf-item-buscable" data-busqueda="<?=htmlspecialchars($curso['titulo'].' '.$descripcionCursoTexto,ENT_QUOTES)?>">
           <div class="pf-course-card pf-card-clicable" data-href="<?= $hrefCurso ?>">
@@ -132,7 +144,12 @@ $esMiembroCatalogo = $usuarioCatalogo && usuario_tiene_membresia_activa($usuario
               <h3><?= htmlspecialchars($curso['titulo']) ?></h3>
               <p class="pf-course-card-description"><?= htmlspecialchars(mb_strimwidth($descripcionCursoTexto, 0, 155, '…')) ?></p>
               <div class="pf-course-card-footer">
-                <span class="pf-course-card-lessons"><?= $totalLeccionesCurso > 0 ? '<i class="bi bi-collection-play"></i> ' . $totalLeccionesCurso . ' ' . ($totalLeccionesCurso === 1 ? 'lección' : 'lecciones') : '' ?></span>
+                <span class="pf-course-card-lessons d-inline-flex align-items-center gap-2">
+                  <?= $totalLeccionesCurso > 0 ? '<i class="bi bi-collection-play"></i> ' . $totalLeccionesCurso . ' ' . ($totalLeccionesCurso === 1 ? 'lección' : 'lecciones') : '' ?>
+                  <span class="pf-catalog-likes" aria-label="<?= $totalLikesCurso ?> <?= $totalLikesCurso === 1 ? 'persona indicó' : 'personas indicaron' ?> que les gusta">
+                    <i class="bi bi-heart-fill" aria-hidden="true"></i> <?= $totalLikesCurso ?>
+                  </span>
+                </span>
                 <a href="<?= $hrefCurso ?>"><?= htmlspecialchars($labelCtaCurso) ?> <span aria-hidden="true">→</span></a>
               </div>
             </div>

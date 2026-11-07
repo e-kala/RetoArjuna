@@ -1,6 +1,8 @@
 <?php
 require_once __DIR__ . '/../backend/ofertas.php';
 require_once __DIR__ . '/_contenido_like.php';
+require_once __DIR__ . '/../backend/eventos_recurrentes.php';
+eventos_recurrentes_asegurar_esquema($conn);
 $slug = $_GET['slug'] ?? '';
 // Sin filtrar por activo aquí — un admin necesita poder ver un evento
 // oculto (ver el guard de abajo, justo después de saber si es admin).
@@ -9,6 +11,7 @@ $stmt->bind_param('s', $slug);
 $stmt->execute();
 $evento = $stmt->get_result()->fetch_assoc();
 $stmt->close();
+$evento = $evento ? evento_recurrencia_aplicar_fecha($evento) : null;
 
 if (!$evento) {
     echo '<div class="container" style="margin-top:143px;"><p>Evento no encontrado.</p></div>';
@@ -215,6 +218,9 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
     <?php endif; ?>
   </div>
   <div class="d-flex flex-wrap align-items-center gap-1 my-2">
+    <?php if ((int) ($evento['recurrencia_activa'] ?? 0) === 1): ?>
+      <span class="badge text-bg-info">🔁 <?= htmlspecialchars(evento_recurrencia_frecuencias()[$evento['recurrencia_frecuencia']] ?? 'Evento recurrente') ?></span>
+    <?php endif; ?>
     <?php if ($esPasado): ?>
       <span class="badge pf-badge-grabado">Grabado</span>
     <?php endif; ?>

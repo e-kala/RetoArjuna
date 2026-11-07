@@ -310,6 +310,14 @@ ALTER TABLE eventos ADD COLUMN IF NOT EXISTS whatsapp_grupo_texto VARCHAR(255) N
 -- backend/eventos_regulares.php para la sincronización real.
 ALTER TABLE eventos ADD COLUMN IF NOT EXISTS es_regular TINYINT(1) NOT NULL DEFAULT 0 AFTER incluido_membresia;
 
+-- Serie recurrente sobre el mismo evento (misma pagina, inscripciones y
+-- contenido) y configuracion del aviso inicial segmentado.
+ALTER TABLE eventos ADD COLUMN IF NOT EXISTS recurrencia_activa TINYINT(1) NOT NULL DEFAULT 0 AFTER fecha_fin;
+ALTER TABLE eventos ADD COLUMN IF NOT EXISTS recurrencia_frecuencia ENUM('diario','semanal','quincenal','mensual','trimestral','anual') NULL AFTER recurrencia_activa;
+ALTER TABLE eventos ADD COLUMN IF NOT EXISTS notificacion_evento_activa TINYINT(1) NOT NULL DEFAULT 1 AFTER recurrencia_frecuencia;
+ALTER TABLE eventos ADD COLUMN IF NOT EXISTS notificacion_evento_audiencia ENUM('registrados','app','miembros','inscritos') NOT NULL DEFAULT 'registrados' AFTER notificacion_evento_activa;
+ALTER TABLE eventos ADD COLUMN IF NOT EXISTS notificacion_evento_enviada_at DATETIME NULL AFTER notificacion_evento_audiencia;
+
 -- Sin datos aquí — ver nota junto a `cursos`.
 
 --

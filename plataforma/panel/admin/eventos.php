@@ -1,7 +1,9 @@
 <?php
 require_once __DIR__ . '/../../backend/auth.php';
+require_once __DIR__ . '/../../backend/eventos_recurrentes.php';
 require_role('admin');
 requerir_csrf_form();
+eventos_recurrentes_asegurar_esquema($conn);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $esAjax = es_peticion_ajax();

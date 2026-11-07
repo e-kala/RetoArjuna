@@ -659,3 +659,13 @@ que la estructura sea más limpia (sin cambiar el DocumentRoot ni fusionar los d
   placeholder residual. Validado con Playwright (login real, audio+Wizard de prueba, scroll abajo/
   arriba, botón de pausa/play funcional mientras está anclado, cero errores de consola) y desplegado
   primero en pruebas y después en producción con verificación HTTPS 200 en ambos.
+  Corrección el mismo día: el reporte de usuario "le doy play y ya no hace hover" resultó ser un
+  segundo bug, no una regresión del primero. `anclarAudioActivo()` usaba `querySelector()` (solo el
+  primer `<audio>` del DOM) para decidir qué reproductor anclar; en una lección con más de un audio
+  embebido, reproducir cualquiera que no fuera el primero dejaba ese primer `<audio>` "paused" y
+  nunca anclaba nada. Ahora revisa con `querySelectorAll()` todos los `.pf-audio-player audio` de la
+  página y usa el que realmente esté sonando. Validado con Playwright cubriendo: audio no-primero
+  ancla correctamente mientras el primero (pausado) queda intacto; caso de un solo audio sin
+  regresión en ambos órdenes (play→abrir Wizard y abrir Wizard→play); cambiar de audio sonando con
+  el panel abierto limpia por completo el anclaje anterior sin estilos residuales. Desplegado
+  primero en pruebas y después en producción con verificación HTTPS 200 en ambos.

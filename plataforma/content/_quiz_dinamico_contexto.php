@@ -43,7 +43,6 @@ document.addEventListener('DOMContentLoaded', function(){
   if (!panel) return;
   const cuerpo = document.getElementById('pfWizardPanelBody');
   const btnCerrar = document.getElementById('pfWizardCerrar');
-  let audioAnclado = null;
 
   // Ancla el reproductor que esté sonando justo debajo del navbar mientras
   // el panel está abierto, para que se pueda pausar/buscar/cambiar velocidad
@@ -53,41 +52,67 @@ document.addEventListener('DOMContentLoaded', function(){
   // porque un ancestro tiene overflow:hidden) y por tanto sale del flujo del
   // documento — se deja un "hueco" del mismo alto en su lugar original para
   // que el resto del contenido no salte al anclar/desanclar.
+  //
+  // El anclaje solo se activa si el usuario ya hizo scroll hacia abajo más
+  // allá de la posición original del reproductor (igual que haría
+  // position:sticky): si está arriba en la página, en su lugar natural, el
+  // reproductor NO se levanta por encima de ahí — eso es justo el defecto
+  // reportado ("flota por encima de su div de origen" al hacer scroll hacia
+  // arriba). anclarAudioActivo() decide QUÉ audio se podría anclar;
+  // actualizarAnclaje() decide, por scroll, SI ya corresponde anclarlo.
   let huecoAnclaje = null;
+  let audioCandidato = null; // el <audio> sonando, aunque aún no esté anclado por scroll
 
-  function anclarAudioActivo(){
+  function actualizarAnclaje(){
+    if (!audioCandidato) return;
     const navbar = document.getElementById('navbar');
     const altoNavbar = navbar ? navbar.getBoundingClientRect().height : 0;
-    const audioEl = document.querySelector('.pf-audio-player audio');
-    const jugador = audioEl && !audioEl.paused ? audioEl.closest('.pf-audio-player') : null;
-    if (jugador === audioAnclado) return;
-    if (audioAnclado) {
-      audioAnclado.classList.remove('pf-audio-player-anclado');
-      audioAnclado.style.top = '';
-      audioAnclado.style.left = '';
-      audioAnclado.style.transform = '';
-      audioAnclado.style.width = '';
-      if (huecoAnclaje) { huecoAnclaje.remove(); huecoAnclaje = null; }
-    }
-    audioAnclado = jugador;
-    if (audioAnclado) {
-      const alto = audioAnclado.getBoundingClientRect().height;
+    const umbral = altoNavbar + 10;
+    // huecoAnclaje marca el lugar original del reproductor incluso ya anclado;
+    // si todavía no se ancló, el propio reproductor marca ese lugar.
+    const referencia = huecoAnclaje || audioCandidato;
+    const yaPaso = referencia.getBoundingClientRect().top <= umbral;
+    if (yaPaso && !audioCandidato.classList.contains('pf-audio-player-anclado')) {
+      const alto = audioCandidato.getBoundingClientRect().height;
       huecoAnclaje = document.createElement('div');
       huecoAnclaje.style.height = alto + 'px';
-      audioAnclado.before(huecoAnclaje);
-      audioAnclado.classList.add('pf-audio-player-anclado');
-      audioAnclado.style.top = (altoNavbar + 10) + 'px';
+      audioCandidato.before(huecoAnclaje);
+      audioCandidato.classList.add('pf-audio-player-anclado');
+      audioCandidato.style.top = umbral + 'px';
+    } else if (!yaPaso && audioCandidato.classList.contains('pf-audio-player-anclado')) {
+      audioCandidato.classList.remove('pf-audio-player-anclado');
+      audioCandidato.style.top = '';
+      audioCandidato.style.left = '';
+      audioCandidato.style.transform = '';
+      audioCandidato.style.width = '';
+      if (huecoAnclaje) { huecoAnclaje.remove(); huecoAnclaje = null; }
     }
   }
 
+  function anclarAudioActivo(){
+    const audioEl = document.querySelector('.pf-audio-player audio');
+    const jugador = audioEl && !audioEl.paused ? audioEl.closest('.pf-audio-player') : null;
+    if (jugador === audioCandidato) { actualizarAnclaje(); return; }
+    if (audioCandidato && audioCandidato.classList.contains('pf-audio-player-anclado')) {
+      audioCandidato.classList.remove('pf-audio-player-anclado');
+      audioCandidato.style.top = '';
+      audioCandidato.style.left = '';
+      audioCandidato.style.transform = '';
+      audioCandidato.style.width = '';
+      if (huecoAnclaje) { huecoAnclaje.remove(); huecoAnclaje = null; }
+    }
+    audioCandidato = jugador;
+    actualizarAnclaje();
+  }
+
   function soltarAudioAnclado(){
-    if (audioAnclado) {
-      audioAnclado.classList.remove('pf-audio-player-anclado');
-      audioAnclado.style.top = '';
-      audioAnclado.style.left = '';
-      audioAnclado.style.transform = '';
-      audioAnclado.style.width = '';
-      audioAnclado = null;
+    if (audioCandidato) {
+      audioCandidato.classList.remove('pf-audio-player-anclado');
+      audioCandidato.style.top = '';
+      audioCandidato.style.left = '';
+      audioCandidato.style.transform = '';
+      audioCandidato.style.width = '';
+      audioCandidato = null;
     }
     if (huecoAnclaje) { huecoAnclaje.remove(); huecoAnclaje = null; }
   }
@@ -151,6 +176,11 @@ document.addEventListener('DOMContentLoaded', function(){
   // actualiza (se suelta si pausó, se ancla si reanudó otro audio).
   document.addEventListener('play', function(){ if (!panel.classList.contains('d-none')) anclarAudioActivo(); }, true);
   document.addEventListener('pause', function(){ if (!panel.classList.contains('d-none')) anclarAudioActivo(); }, true);
+
+  // El anclaje depende de la posición de scroll (ver actualizarAnclaje): solo
+  // se activa una vez que el usuario ya pasó, hacia abajo, el lugar original
+  // del reproductor — si vuelve a subir por encima de ese punto, se suelta.
+  window.addEventListener('scroll', function(){ actualizarAnclaje(); }, { passive: true });
 });
 </script>
 <?php endif;?>

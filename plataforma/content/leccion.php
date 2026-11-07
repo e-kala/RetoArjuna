@@ -1348,6 +1348,26 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
     padding: 20px 26px;
     margin: 18px 0;
   }
+  /* Mientras el panel del Wizard está abierto (ver _quiz_dinamico_contexto.php),
+     el reproductor que esté sonando se "ancla" justo debajo del navbar en vez
+     de quedarse arriba en la página, para que el usuario pueda pausar/buscar/
+     cambiar velocidad sin tener que cerrar el Wizard. Se activa por JS solo en
+     el .pf-audio-player que corresponde, no en todos — una lección puede
+     tener varios audios embebidos. Usa position:fixed (no sticky) a propósito:
+     .pf-leccion-card (más abajo) tiene overflow:hidden para recortar sus
+     bordes redondeados, y overflow distinto de visible en CUALQUIER ancestro
+     desactiva sticky — fixed no depende del árbol de ancestros, solo del
+     viewport, así que es inmune a ese conflicto. Deja un "hueco" del mismo
+     alto en su lugar original (ver .pf-audio-player-anclado-hueco) para que
+     el resto del contenido no salte al anclar/desanclar. */
+  .pf-audio-player.pf-audio-player-anclado {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(100% - 32px, 900px);
+    z-index: 40;
+    box-shadow: 0 10px 24px rgba(55,45,30,.14);
+  }
   .pf-audio-player-boton {
     flex: 0 0 auto;
     width: 64px;

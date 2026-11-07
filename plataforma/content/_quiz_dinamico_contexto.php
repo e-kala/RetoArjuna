@@ -1,14 +1,15 @@
 <?php
 require_once __DIR__.'/../backend/quiz_dinamico.php';
 $pfTipoQuiz=$pfTipoQuiz??'';$pfContenidoQuizId=(int)($pfContenidoQuizId??0);
-// En leccion.php el Wizard se abre en un modal sobre la misma página para no
-// cortar el audio en reproducción (ver pf-wizard-modal más abajo); en
+// En leccion.php el Wizard se abre como panel dentro de la misma página (no
+// modal) para que el reproductor de audio, si está sonando, se pueda seguir
+// viendo y controlando al mismo tiempo — ver pf-wizard-panel más abajo. En
 // curso/evento no hay audio que proteger, así que ahí sigue navegando normal.
 $pfQuizModal=$pfQuizModal??false;
 $pfQuizzesContenido=quiz_dinamico_de_contenido($conn,$pfTipoQuiz,$pfContenidoQuizId);
 ?>
 <?php if($pfQuizzesContenido):?>
-<div class="card border-0 shadow-sm p-3 mb-4">
+<div class="card border-0 shadow-sm p-3 mb-4" id="pfWizardTarjeta">
   <strong class="mb-2 d-block">🧭 Wizard de esta lección</strong>
   <?php foreach($pfQuizzesContenido as $pfQuiz):?>
     <div class="d-flex justify-content-between align-items-center gap-2 py-1">
@@ -24,40 +25,72 @@ $pfQuizzesContenido=quiz_dinamico_de_contenido($conn,$pfTipoQuiz,$pfContenidoQui
 <?php endif;?>
 
 <?php if($pfQuizModal && $pfQuizzesContenido):?>
-<div class="modal fade" id="pfWizardModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-scrollable modal-lg pf-wizard-modal-dialog">
-    <div class="modal-content pf-wizard-modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title">Wizard</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
-      </div>
-      <div class="modal-body" id="pfWizardModalBody">
-        <div class="text-center text-muted py-5"><div class="spinner-border spinner-border-sm me-2"></div>Cargando…</div>
-      </div>
-    </div>
+<div id="pfWizardPanel" class="card border-0 shadow-sm p-3 p-md-4 mb-4 d-none">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <strong>Wizard</strong>
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="pfWizardCerrar" aria-label="Cerrar Wizard">✕ Cerrar</button>
+  </div>
+  <div id="pfWizardPanelBody">
+    <div class="text-center text-muted py-5"><div class="spinner-border spinner-border-sm me-2"></div>Cargando…</div>
   </div>
 </div>
 <style>
-  /* top/bottom fijos en vez de vh/dvh: en el WebView de Android ya se
-     documentó que 100dvh puede calcularse casi en cero (ver hoja inferior de
-     navbar.php) — fijar al viewport con top/bottom + scroll interno evita el
-     mismo problema aquí. */
-  .pf-wizard-modal-dialog { height: calc(100% - 1rem); margin: .5rem; max-width: 720px; }
-  @media (min-width: 576px) { .pf-wizard-modal-dialog { height: calc(100% - 3.5rem); margin: 1.75rem auto; } }
-  .pf-wizard-modal-content { height: 100%; max-height: 100%; }
-  #pfWizardModalBody { overflow-y: auto; -webkit-overflow-scrolling: touch; }
-  #pfWizardModalBody .container { margin-top: 0 !important; margin-bottom: 0 !important; max-width: none !important; }
+  #pfWizardPanelBody .container { margin-top: 0 !important; margin-bottom: 0 !important; max-width: none !important; }
 </style>
 <script>
-// Este fragmento se incluye desde leccion.php antes de que Bootstrap JS esté
-// disponible (scripts.php lo carga al final del documento) — hay que esperar
-// a DOMContentLoaded, si no `bootstrap` es undefined y el IIFE se autocancela
-// en silencio, sin registrar el listener de click del botón "Comenzar →".
 document.addEventListener('DOMContentLoaded', function(){
-  const modalEl = document.getElementById('pfWizardModal');
-  if (!modalEl || typeof bootstrap === 'undefined') return;
-  const modal = new bootstrap.Modal(modalEl);
-  const cuerpo = document.getElementById('pfWizardModalBody');
+  const panel = document.getElementById('pfWizardPanel');
+  if (!panel) return;
+  const cuerpo = document.getElementById('pfWizardPanelBody');
+  const btnCerrar = document.getElementById('pfWizardCerrar');
+  let audioAnclado = null;
+
+  // Ancla el reproductor que esté sonando justo debajo del navbar mientras
+  // el panel está abierto, para que se pueda pausar/buscar/cambiar velocidad
+  // sin perder de vista el Wizard. Si no hay ningún audio sonando no se
+  // ancla nada — el panel igual queda visible en su lugar normal del flujo.
+  // El reproductor se vuelve position:fixed (ver leccion.php, no usa sticky
+  // porque un ancestro tiene overflow:hidden) y por tanto sale del flujo del
+  // documento — se deja un "hueco" del mismo alto en su lugar original para
+  // que el resto del contenido no salte al anclar/desanclar.
+  let huecoAnclaje = null;
+
+  function anclarAudioActivo(){
+    const navbar = document.getElementById('navbar');
+    const altoNavbar = navbar ? navbar.getBoundingClientRect().height : 0;
+    const audioEl = document.querySelector('.pf-audio-player audio');
+    const jugador = audioEl && !audioEl.paused ? audioEl.closest('.pf-audio-player') : null;
+    if (jugador === audioAnclado) return;
+    if (audioAnclado) {
+      audioAnclado.classList.remove('pf-audio-player-anclado');
+      audioAnclado.style.top = '';
+      audioAnclado.style.left = '';
+      audioAnclado.style.transform = '';
+      audioAnclado.style.width = '';
+      if (huecoAnclaje) { huecoAnclaje.remove(); huecoAnclaje = null; }
+    }
+    audioAnclado = jugador;
+    if (audioAnclado) {
+      const alto = audioAnclado.getBoundingClientRect().height;
+      huecoAnclaje = document.createElement('div');
+      huecoAnclaje.style.height = alto + 'px';
+      audioAnclado.before(huecoAnclaje);
+      audioAnclado.classList.add('pf-audio-player-anclado');
+      audioAnclado.style.top = (altoNavbar + 10) + 'px';
+    }
+  }
+
+  function soltarAudioAnclado(){
+    if (audioAnclado) {
+      audioAnclado.classList.remove('pf-audio-player-anclado');
+      audioAnclado.style.top = '';
+      audioAnclado.style.left = '';
+      audioAnclado.style.transform = '';
+      audioAnclado.style.width = '';
+      audioAnclado = null;
+    }
+    if (huecoAnclaje) { huecoAnclaje.remove(); huecoAnclaje = null; }
+  }
 
   async function cargarFragmento(url){
     cuerpo.innerHTML = '<div class="text-center text-muted py-5"><div class="spinner-border spinner-border-sm me-2"></div>Cargando…</div>';
@@ -75,33 +108,49 @@ document.addEventListener('DOMContentLoaded', function(){
         nodoNuevo.text = nodoViejo.textContent;
         nodoViejo.replaceWith(nodoNuevo);
       });
+      anclarAudioActivo();
     } catch (e) {
       cuerpo.innerHTML = '<p class="text-danger text-center py-5">No se pudo cargar el Wizard. Revisa tu conexión e intenta de nuevo.</p>';
     }
   }
 
+  function abrirPanel(url){
+    panel.classList.remove('d-none');
+    panel.dataset.ultimoUrl = url;
+    cargarFragmento(url);
+    anclarAudioActivo();
+    panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function cerrarPanel(){
+    panel.classList.add('d-none');
+    cuerpo.innerHTML = '<div class="text-center text-muted py-5"><div class="spinner-border spinner-border-sm me-2"></div>Cargando…</div>';
+    soltarAudioAnclado();
+  }
+
   document.addEventListener('click', function (e) {
     const boton = e.target.closest('.pf-wizard-abrir');
     if (!boton) return;
-    modal.show();
-    modalEl.dataset.ultimoUrl = boton.dataset.wizardUrl;
-    cargarFragmento(boton.dataset.wizardUrl);
+    abrirPanel(boton.dataset.wizardUrl);
   });
+
+  btnCerrar.addEventListener('click', cerrarPanel);
 
   // Disparado por el propio fragmento (quiz_dinamico.php) cuando necesita
   // "navegar" (iniciar, avanzar a resultado, reintentar) sin salir de la
   // página — ver ES_EMBEBIDO/irA() en quiz_dinamico.php. url=null significa
   // "recarga el mismo Wizard que ya estaba abierto" (caso de iniciar()).
   document.addEventListener('pf:wizard-recargar', function (e) {
-    const url = (e.detail && e.detail.url) || modalEl.dataset.ultimoUrl;
+    const url = (e.detail && e.detail.url) || panel.dataset.ultimoUrl;
     if (!url) return;
-    modalEl.dataset.ultimoUrl = url;
+    panel.dataset.ultimoUrl = url;
     cargarFragmento(url);
   });
 
-  modalEl.addEventListener('hidden.bs.modal', function () {
-    cuerpo.innerHTML = '<div class="text-center text-muted py-5"><div class="spinner-border spinner-border-sm me-2"></div>Cargando…</div>';
-  });
+  // Si el usuario pausa/reanuda el audio con el panel abierto, el anclaje se
+  // actualiza (se suelta si pausó, se ancla si reanudó otro audio).
+  document.addEventListener('play', function(){ if (!panel.classList.contains('d-none')) anclarAudioActivo(); }, true);
+  document.addEventListener('pause', function(){ if (!panel.classList.contains('d-none')) anclarAudioActivo(); }, true);
 });
 </script>
 <?php endif;?>

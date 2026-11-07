@@ -65,6 +65,7 @@ function pf_hidratar_audios_embebidos(
                   <?php if ($autenticado): ?>
                     <button type="button" class="pf-audio-marcador-agregar" disabled><i class="bi bi-bookmark-plus"></i> Añadir marcador</button>
                   <?php endif; ?>
+                  <button type="button" class="pf-audio-fijar-toggle" aria-pressed="false" aria-label="Fijar reproductor al hacer scroll" title="Fijar reproductor al hacer scroll"><i class="bi bi-pin-angle"></i></button>
                 </div>
                 <div class="pf-audio-marcadores-panel">
                   <div class="pf-audio-marcadores-lista" aria-live="polite"></div>
@@ -1333,6 +1334,102 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
     }
   }
 </script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  // Reproductor "fijo" (sticky) al hacer scroll — independiente del Wizard
+  // (antes esta lógica solo vivía dentro de _quiz_dinamico_contexto.php y
+  // por eso solo aplicaba con el panel del Wizard abierto; ahora aplica a
+  // toda lección con audio). Fijar es la opción por default: el usuario
+  // puede desactivarla con el botón .pf-audio-fijar-toggle de cada
+  // reproductor si no le gusta. Pausar NO suelta el anclaje — solo subir con
+  // scroll por encima del lugar original, o apagar el toggle, lo sueltan.
+  let huecoAnclaje = null;
+  let audioCandidato = null; // el .pf-audio-player que podría anclarse (fijado + con interacción)
+
+  function sueltaAnclaje(jugador) {
+    jugador.classList.remove('pf-audio-player-anclado');
+    jugador.style.top = '';
+    jugador.style.left = '';
+    jugador.style.transform = '';
+    jugador.style.width = '';
+    if (huecoAnclaje) { huecoAnclaje.remove(); huecoAnclaje = null; }
+  }
+
+  function actualizarAnclaje() {
+    if (!audioCandidato) return;
+    if (audioCandidato.dataset.fijado !== '1') {
+      if (audioCandidato.classList.contains('pf-audio-player-anclado')) sueltaAnclaje(audioCandidato);
+      return;
+    }
+    const navbar = document.getElementById('navbar');
+    const altoNavbar = navbar ? navbar.getBoundingClientRect().height : 0;
+    const umbral = altoNavbar + 10;
+    const referencia = huecoAnclaje || audioCandidato;
+    const yaPaso = referencia.getBoundingClientRect().top <= umbral;
+    if (yaPaso && !audioCandidato.classList.contains('pf-audio-player-anclado')) {
+      const alto = audioCandidato.getBoundingClientRect().height;
+      huecoAnclaje = document.createElement('div');
+      huecoAnclaje.style.height = alto + 'px';
+      audioCandidato.before(huecoAnclaje);
+      audioCandidato.classList.add('pf-audio-player-anclado');
+      audioCandidato.style.top = umbral + 'px';
+    } else if (!yaPaso && audioCandidato.classList.contains('pf-audio-player-anclado')) {
+      sueltaAnclaje(audioCandidato);
+    }
+  }
+
+  function marcarCandidato(jugador) {
+    if (jugador === audioCandidato) return;
+    if (audioCandidato && audioCandidato.classList.contains('pf-audio-player-anclado')) sueltaAnclaje(audioCandidato);
+    audioCandidato = jugador;
+    actualizarAnclaje();
+  }
+
+  // Un audio se vuelve candidato a anclarse en cuanto el usuario interactúa
+  // con él (play) — pausarlo después no lo quita de candidato (ver guard en
+  // anclarAudioActivo() de versiones anteriores, ahora simplificado porque
+  // ya no depende del Wizard): solo otro audio distinto que empiece a sonar
+  // lo reemplaza.
+  document.addEventListener('play', function (e) {
+    if (e.target.tagName !== 'AUDIO') return;
+    const jugador = e.target.closest('.pf-audio-player');
+    if (jugador) marcarCandidato(jugador);
+  }, true);
+
+  document.addEventListener('pause', function () { actualizarAnclaje(); }, true);
+  window.addEventListener('scroll', function () { actualizarAnclaje(); }, { passive: true });
+
+  document.addEventListener('click', function (e) {
+    const boton = e.target.closest('.pf-audio-fijar-toggle');
+    if (!boton) return;
+    const jugador = boton.closest('.pf-audio-player');
+    const activo = jugador.dataset.fijado === '1';
+    jugador.dataset.fijado = activo ? '0' : '1';
+    boton.setAttribute('aria-pressed', activo ? 'false' : 'true');
+    if (activo) {
+      // Se desactivó: si este reproductor era el anclado, se suelta ya.
+      if (jugador === audioCandidato) sueltaAnclaje(jugador);
+    } else {
+      // Se activó: si este reproductor ya tenía interacción (sonando o
+      // pausado tras haber sonado), se vuelve candidato de inmediato. Si ya
+      // era el candidato (caso típico: se apagó y se volvió a encender sin
+      // cambiar de audio), marcarCandidato() no hace nada porque ve que no
+      // cambió — por eso se llama también actualizarAnclaje() directo, para
+      // que el anclaje se reevalúe ya con fijado=1 sin esperar otro evento
+      // play/scroll.
+      marcarCandidato(jugador);
+      actualizarAnclaje();
+    }
+  });
+
+  // Fijar es la opción por default en cada reproductor de la página.
+  document.querySelectorAll('.pf-audio-player').forEach(function (jugador) {
+    jugador.dataset.fijado = '1';
+    const boton = jugador.querySelector('.pf-audio-fijar-toggle');
+    if (boton) boton.setAttribute('aria-pressed', 'true');
+  });
+});
+</script>
 <style>
   /* Reproductor de audio embebido en el contenido de la lección — grande,
      con la paleta del sitio, igual en todos los navegadores (el <audio
@@ -1348,18 +1445,20 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
     padding: 20px 26px;
     margin: 18px 0;
   }
-  /* Mientras el panel del Wizard está abierto (ver _quiz_dinamico_contexto.php),
-     el reproductor que esté sonando se "ancla" justo debajo del navbar en vez
-     de quedarse arriba en la página, para que el usuario pueda pausar/buscar/
-     cambiar velocidad sin tener que cerrar el Wizard. Se activa por JS solo en
-     el .pf-audio-player que corresponde, no en todos — una lección puede
-     tener varios audios embebidos. Usa position:fixed (no sticky) a propósito:
-     .pf-leccion-card (más abajo) tiene overflow:hidden para recortar sus
-     bordes redondeados, y overflow distinto de visible en CUALQUIER ancestro
-     desactiva sticky — fixed no depende del árbol de ancestros, solo del
-     viewport, así que es inmune a ese conflicto. Deja un "hueco" del mismo
-     alto en su lugar original (ver .pf-audio-player-anclado-hueco) para que
-     el resto del contenido no salte al anclar/desanclar. */
+  /* El reproductor que el usuario esté escuchando (sonando o en pausa) se
+     puede "fijar" para que, al hacer scroll hacia abajo más allá de su lugar
+     original, quede anclado justo debajo del navbar en vez de desaparecer de
+     la vista — útil tanto con el Wizard abierto como sin él, en cualquier
+     lección con audio (ver script más abajo: pfAudioFijado). Fijarlo es la
+     opción por default; el botón .pf-audio-fijar-toggle permite al usuario
+     desactivarlo si no le gusta. Pausar NO suelta el anclaje — solo subir
+     con scroll por encima del lugar original, o desactivar el toggle, lo
+     sueltan. Usa position:fixed (no sticky) a propósito: .pf-leccion-card
+     (más abajo) tiene overflow:hidden para recortar sus bordes redondeados,
+     y overflow distinto de visible en CUALQUIER ancestro desactiva sticky —
+     fixed no depende del árbol de ancestros, solo del viewport, así que es
+     inmune a ese conflicto. Deja un "hueco" del mismo alto en su lugar
+     original para que el resto del contenido no salte al anclar/desanclar. */
   .pf-audio-player.pf-audio-player-anclado {
     position: fixed;
     left: 50%;
@@ -1367,6 +1466,23 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
     width: min(100% - 32px, 900px);
     z-index: 40;
     box-shadow: 0 10px 24px rgba(55,45,30,.14);
+  }
+  .pf-audio-fijar-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 1px solid var(--pf-line, #e6ded1);
+    background: transparent;
+    color: var(--pf-text-muted, #6b6153);
+    flex: 0 0 auto;
+  }
+  .pf-audio-fijar-toggle[aria-pressed="true"] {
+    background: var(--pf-accent, #f7931e);
+    border-color: var(--pf-accent, #f7931e);
+    color: #fff;
   }
   .pf-audio-player-boton {
     flex: 0 0 auto;

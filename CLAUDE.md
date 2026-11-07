@@ -669,3 +669,14 @@ que la estructura sea más limpia (sin cambiar el DocumentRoot ni fusionar los d
   regresión en ambos órdenes (play→abrir Wizard y abrir Wizard→play); cambiar de audio sonando con
   el panel abierto limpia por completo el anclaje anterior sin estilos residuales. Desplegado
   primero en pruebas y después en producción con verificación HTTPS 200 en ambos.
+  Tercera corrección el mismo día: en producción seguía sin anclar ("lo probé en producción y no
+  funcionó"). Causa real: los listeners de `play`/`pause` solo llamaban `anclarAudioActivo()` si el
+  panel del Wizard ya estaba abierto en ese instante; si el usuario le daba play al audio ANTES de
+  abrir el Wizard (el orden más natural), `audioCandidato` quedaba `null` para siempre y el scroll
+  nunca anclaba nada después, sin importar cuánto se scrolleara o se abriera el Wizard más tarde.
+  Ahora los listeners siempre registran qué audio suena, y el guard de "¿el panel está abierto?" se
+  movió dentro de `actualizarAnclaje()`, que además suelta el anclaje de inmediato si el panel se
+  cierra, sin esperar un próximo evento play/pause. Validado con Playwright en 6 escenarios (orden
+  play→abrir con scroll previo, abrir→play→scroll, cerrar panel anclado, reabrir ya scrolleado,
+  soltar al subir, cero errores de consola) y confirmado por el usuario directamente en producción.
+  Desplegado primero en pruebas y después en producción con verificación HTTPS 200 en ambos.

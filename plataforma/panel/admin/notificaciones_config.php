@@ -46,6 +46,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'elimi
     exit;
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'probar_push') {
+    $adminId = (int) $_SESSION['usuario_perfil_id'];
+    $enviadas = push_enviar_usuario(
+        $adminId,
+        'Prueba de Academia Arjuna',
+        'Las notificaciones push están funcionando correctamente.',
+        'panel/dashboard.php?action=notificaciones'
+    );
+    header('Location: notificaciones_config.php?push_prueba=' . ($enviadas > 0 ? 'ok' : 'sin_dispositivo'));
+    exit;
+}
+
 // Sección de WhatsApp — deliberadamente restringida a es_super_admin(), no a
 // cualquier admin (ver auth.php). Un admin normal ni siquiera puede mandar
 // este POST: el guard de abajo corta antes de tocar la tabla.
@@ -85,6 +97,8 @@ $config = $conn->query('SELECT * FROM notificacion_config')->fetch_all(MYSQLI_AS
 $configPorTipo = array_column($config, null, 'tipo');
 $difusiones = notificaciones_difusiones_recientes(50);
 $tiposLabelDifusion = $tiposLabel + ['aviso_admin' => ['icono' => 'bi-megaphone-fill', 'texto' => 'Aviso personalizado']];
+$pushListo = push_esta_listo();
+$pushDispositivos = push_total_dispositivos();
 
 // Sección WhatsApp: solo se consulta/pinta si es_super_admin() — nadie más
 // ve ni el bloque ni sabe que esta tabla existe.
@@ -113,6 +127,30 @@ include __DIR__ . '/_header.php';
   Desactiva aquí los tipos que no quieres que se avisen masivamente — las respuestas y menciones del foro
   no se controlan desde aquí porque van dirigidas a una sola persona, no a todos.
 </p>
+<div class="card border-0 shadow-sm mb-4" style="max-width:760px;">
+  <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
+    <div>
+      <div class="d-flex align-items-center gap-2 mb-1">
+        <i class="bi bi-phone-vibrate fs-5"></i>
+        <strong>Push de la app Android</strong>
+        <?= $pushListo ? '<span class="badge bg-success">Firebase conectado</span>' : '<span class="badge bg-warning text-dark">Falta configuración</span>' ?>
+      </div>
+      <div class="text-muted small">
+        <?= $pushDispositivos ?> dispositivo<?= $pushDispositivos === 1 ? '' : 's' ?> activo<?= $pushDispositivos === 1 ? '' : 's' ?>.
+        Las difusiones y avisos individuales también llegan como notificación nativa.
+      </div>
+    </div>
+    <form method="post">
+      <?= csrf_field() ?><input type="hidden" name="accion" value="probar_push">
+      <button class="btn btn-outline-primary btn-sm" <?= $pushListo ? '' : 'disabled' ?>>Enviar prueba a mi dispositivo</button>
+    </form>
+  </div>
+</div>
+<?php if (($_GET['push_prueba'] ?? '') === 'ok'): ?>
+  <div class="alert alert-success">Prueba push enviada a tu dispositivo.</div>
+<?php elseif (($_GET['push_prueba'] ?? '') === 'sin_dispositivo'): ?>
+  <div class="alert alert-warning">No hay un dispositivo activo ligado a tu cuenta. Instala la versión 1.1, permite notificaciones, inicia sesión desde la app y vuelve a intentarlo.</div>
+<?php endif; ?>
 <div class="table-responsive">
 <table class="table table-bordered bg-white" style="max-width:560px;">
   <thead><tr><th>Evento</th><th>Estado</th><th>Acciones</th></tr></thead>

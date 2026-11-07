@@ -11,13 +11,13 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title><?= htmlspecialchars($pageTitle ?? 'Admin') ?> · Reto Arjuna</title>
   <link rel="icon" href="../../digital-creative/img/favicon.ico">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.5/dist/css/bootstrap.min.css" rel="stylesheet"
     integrity="sha384-SgOJa3DmI69IUzQ2PVdRZhwQ+dy64/BUtbMJw1MZ8t5HZApcHrRKUc4W0kG879m7" crossorigin="anonymous">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.12.1/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="../../assets/css/platform.css?v=3.8">
+  <link rel="stylesheet" href="../../assets/css/platform.css?v=3.23">
   <!-- jQuery + notify.js (mismo par que ya usa el foro) — jQuery SIEMPRE
        antes que notify.min.js, arma su propio "jQuery" global al analizarse. -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"
@@ -38,7 +38,7 @@
     }
   </style>
 </head>
-<body class="pf-body pf-admin-body">
+<body class="pf-body pf-admin-body<?= es_app_android() ? ' pf-app-shell' : '' ?>">
   <?php $navPrefijo = '../../../'; $navActivoContiene = ''; include __DIR__ . '/../../content/navbar.php'; ?>
 
   <div class="container-fluid ra-admin-shell">

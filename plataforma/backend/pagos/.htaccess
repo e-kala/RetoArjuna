@@ -1,0 +1,22 @@
+# Mitigación para CVE-2026-109618 / CVE-2026-109619 (RCE crítica sin
+# autenticar en el parser multipart del núcleo de PHP — corregida en
+# 8.2.35/8.3.36/8.4.27/8.5.12; el hosting todavía no ofrece esas versiones,
+# ver nota en plataforma/backend/pagos/transferencia.php) — mientras tanto,
+# se reduce la superficie del endpoint multipart PÚBLICO de mayor exposición
+# del sitio (transferencia.php/membresia_transferencia.php: cualquier cuenta
+# logueada puede mandarle un POST, no solo un admin).
+#
+# El límite real que usa el código es 8 MB (procesar_subida_comprobante() en
+# backend/uploads.php) — aquí se deja un margen chico para boundary/campos
+# de texto del propio formulario, muy por debajo del límite global del sitio
+# (40 MB, que sí hace falta en panel/admin para audios de lección de hasta
+# 200 MB — por eso este límite va en esta carpeta, no en el .htaccess raíz).
+#
+# <IfModule> hace que esto no rompa nada si el hosting corre PHP vía
+# php-fpm/CGI en vez de mod_php (mismo patrón ya usado en uploads/.htaccess)
+# — en ese caso estas líneas simplemente se ignoran.
+<IfModule mod_php.c>
+  php_value post_max_size 12M
+  php_value upload_max_filesize 12M
+  php_value max_file_uploads 2
+</IfModule>

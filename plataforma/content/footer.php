@@ -25,8 +25,9 @@ $usuarioFooter = current_user();
       </a>
     </div>
     <div class="pf-footer-social">
-      <img src="<?= htmlspecialchars($navPrefijo) ?>plataforma/img/logoIskon.png" alt="ISKCON">
-      <img src="<?= htmlspecialchars($navPrefijo) ?>plataforma/img/logoKWM/LOGO-KRISHNA-WESTNEGRO.gif" alt="Krishna West México">
+      <a href="https://www.krishnawest.com/" target="_blank" rel="noopener" aria-label="Krishna West">
+        <img src="<?= htmlspecialchars($navPrefijo) ?>plataforma/img/logoKWM/LOGO-KRISHNA-WESTNEGRO.gif" alt="Krishna West">
+      </a>
       <a href="https://www.facebook.com/KrsnaWestMexico/" target="_blank" rel="noopener" aria-label="Facebook">Facebook</a>
       <a href="https://www.tiktok.com/@krishnaenmexico/" target="_blank" rel="noopener" aria-label="TikTok">TikTok</a>
       <a href="https://www.youtube.com/@krishnawestmexico" target="_blank" rel="noopener" aria-label="YouTube">YouTube</a>

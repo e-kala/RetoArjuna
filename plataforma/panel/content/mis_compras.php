@@ -59,7 +59,7 @@ $tipoLabel = ['curso' => 'Curso', 'evento' => 'Evento', 'producto' => 'Producto'
                 <td>
                     <?php if ($c['item_tipo'] === 'producto' && $c['item_producto_tipo'] === 'digital'): ?>
                         <?php if ($c['estado'] === 'confirmado' && $c['item_archivo_digital']): ?>
-                            <?php $enlaceDescarga = preg_match('~^https?://~i', $c['item_archivo_digital']) ? $c['item_archivo_digital'] : BASE_URL . '/' . $c['item_archivo_digital']; ?>
+                            <?php $enlaceDescarga = preg_match('~^https?://~i', $c['item_archivo_digital']) ? $c['item_archivo_digital'] : BASE_URL . '/backend/producto_descarga.php?producto_id=' . (int) $c['producto_id']; ?>
                             <a href="<?= htmlspecialchars($enlaceDescarga) ?>" class="btn btn-sm fw-bold" style="background:#F6C500;color:#171717;" target="_blank">Descargar</a>
                         <?php else: ?>
                             <span class="text-muted small">Disponible al confirmar el pago</span>

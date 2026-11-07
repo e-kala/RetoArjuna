@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../backend/comisiones.php';
 require_once __DIR__ . '/../backend/pagos/stripe_helper.php';
 require_once __DIR__ . '/../backend/mailer.php';
 require_once __DIR__ . '/../backend/ofertas.php';
@@ -94,6 +95,7 @@ if ($resultadoCheckout === 'exito' && $usuario && !$esMiembro) {
             $stmt->bind_param('si', $finPeriodoFecha, $filaPendienteStripe['id']);
             $stmt->execute();
             $stmt->close();
+            comisiones_confirmar_membresia($conn,(int)$filaPendienteStripe['id']);
 
             // Descarta cualquier OTRO intento de Stripe abandonado de este
             // mismo usuario (ej. cerró el formulario de tarjeta a medias y
@@ -263,13 +265,94 @@ if ($usuario && !$esMiembro && $membresia && !$transferenciaPendiente && !$suscr
   }
   .pf-metodo-pago-btn i { font-size: 21px; }
   .pf-metodo-pago-btn.active { border-color: var(--pf-accent); color: var(--pf-ink); background: rgba(247,147,30,0.06); }
+
+  /* Presentación de valor de la membresía. El checkout conserva su lógica;
+     esta capa solo mejora la jerarquía y conduce hacia él. */
+  .pf-membership-hero {
+    position: relative;
+    overflow: hidden;
+    padding: clamp(64px, 9vw, 112px) 0 72px;
+    color: #fff;
+    background:
+      radial-gradient(circle at 82% 18%, rgba(247,147,30,.34), transparent 30%),
+      radial-gradient(circle at 8% 88%, rgba(246,197,0,.17), transparent 28%),
+      linear-gradient(135deg, #171717 0%, #29231c 58%, #3a2715 100%);
+  }
+  .pf-membership-hero::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .18;
+    background-image: linear-gradient(rgba(255,255,255,.08) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.08) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: linear-gradient(to bottom, #000, transparent 88%);
+  }
+  .pf-membership-hero .pf-container { position: relative; z-index: 1; }
+  .pf-membership-hero-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(280px, .75fr); gap: 48px; align-items: center; }
+  .pf-membership-hero .pf-eyebrow { color: #ffd36e; }
+  .pf-membership-hero h1 { max-width: 780px; margin: 12px 0 18px; color: #fff; font-size: clamp(2.45rem, 6vw, 4.8rem); line-height: .98; letter-spacing: -.045em; }
+  .pf-membership-lead { max-width: 720px; margin: 0; color: rgba(255,255,255,.78); font-size: clamp(1.05rem, 2vw, 1.28rem); line-height: 1.65; }
+  .pf-membership-lead strong { color: #fff; }
+  .pf-membership-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
+  .pf-membership-actions .pf-btn-outline { border-color: rgba(255,255,255,.48); color: #fff; }
+  .pf-membership-actions .pf-btn-outline:hover { background: #fff; color: #171717; }
+  .pf-membership-promise { padding: 26px; border: 1px solid rgba(255,255,255,.16); border-radius: 24px; background: rgba(255,255,255,.08); backdrop-filter: blur(12px); }
+  .pf-membership-promise img { width: 54px; height: 54px; object-fit: contain; margin-bottom: 18px; }
+  .pf-membership-promise strong { display: block; margin-bottom: 12px; font-size: 1.08rem; }
+  .pf-membership-promise ul { display: grid; gap: 11px; margin: 0; padding: 0; list-style: none; color: rgba(255,255,255,.84); font-size: .94rem; }
+  .pf-membership-promise li { display: flex; align-items: flex-start; gap: 9px; }
+  .pf-membership-promise i { color: #ffd36e; margin-top: 2px; }
+  .pf-membership-benefits { padding: 74px 0 18px; background: linear-gradient(180deg, #fffaf2 0%, var(--pf-bg) 100%); }
+  .pf-membership-heading { max-width: 760px; margin: 0 auto 34px; text-align: center; }
+  .pf-membership-heading h2 { margin: 8px 0 12px; font-size: clamp(2rem, 4vw, 3rem); letter-spacing: -.035em; }
+  .pf-membership-heading p { color: var(--pf-muted); font-size: 1.05rem; }
+  .pf-membership-benefit-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+  .pf-membership-benefit {
+    position: relative; min-height: 220px; padding: 26px; overflow: hidden;
+    border: 1px solid rgba(207,194,174,.72); border-radius: 20px; background: rgba(255,255,255,.88);
+    box-shadow: 0 12px 30px rgba(35,38,43,.06); transition: transform .2s ease, box-shadow .2s ease;
+  }
+  .pf-membership-benefit:hover { transform: translateY(-4px); box-shadow: 0 18px 38px rgba(35,38,43,.1); }
+  .pf-membership-benefit-destacado { color: #fff; border-color: transparent; background: linear-gradient(145deg, #25211d, #49301a); }
+  .pf-membership-benefit-icon { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 20px; border-radius: 15px; background: rgba(247,147,30,.13); color: #b86400; font-size: 1.35rem; }
+  .pf-membership-benefit-destacado .pf-membership-benefit-icon { color: #ffd36e; background: rgba(255,255,255,.1); }
+  .pf-membership-benefit h3 { margin-bottom: 9px; font-size: 1.08rem; font-weight: 800; }
+  .pf-membership-benefit p { margin: 0; color: var(--pf-muted); font-size: .94rem; line-height: 1.6; }
+  .pf-membership-benefit-destacado h3 { color: #fff; }
+  .pf-membership-benefit-destacado p { color: rgba(255,255,255,.86); }
+  @media (max-width: 900px) {
+    .pf-membership-hero-grid { grid-template-columns: 1fr; gap: 30px; }
+    .pf-membership-promise { max-width: 560px; }
+    .pf-membership-benefit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 600px) {
+    .pf-membership-hero { padding: 52px 0 54px; }
+    .pf-membership-benefit-grid { grid-template-columns: 1fr; }
+    .pf-membership-benefit { min-height: 0; }
+    .pf-membership-actions { flex-direction: column; }
+    .pf-membership-actions .pf-btn { width: 100%; }
+  }
 </style>
-<section class="pf-hero">
+<section class="pf-membership-hero">
   <div class="pf-container">
-    <span class="pf-eyebrow">Membresía Camino Arjuna</span>
-    <h1>Tu espacio de práctica continua</h1>
-    <p>No es un curso con contenido nuevo cada semana — es el lugar al que vuelves,
-       una y otra vez, para reorientarte.</p>
+    <div class="pf-membership-hero-grid">
+      <div>
+        <span class="pf-eyebrow">Membresía Camino Arjuna</span>
+        <h1>Un camino para seguir aprendiendo y practicando</h1>
+        <p class="pf-membership-lead">Forma parte de una comunidad viva y recibe <strong>acceso a nuevos eventos, cursos y descuentos</strong>, además de recursos para sostener tu práctica en el tiempo.</p>
+        <div class="pf-membership-actions">
+          <a class="pf-btn pf-btn-primary pf-btn-lg" href="#membresia-inscripcion">Quiero ser miembro</a>
+          <a class="pf-btn pf-btn-outline pf-btn-lg" href="#beneficios-membresia">Ver beneficios</a>
+        </div>
+      </div>
+      <aside class="pf-membership-promise" aria-label="Resumen de beneficios">
+        <img src="<?= htmlspecialchars(BASE_URL) ?>/img/logo-membresia-camino-arjuna-icono.png" alt="">
+        <strong>Tu membresía incluye</strong>
+        <ul>
+          <li><i class="bi bi-check-circle-fill"></i><span>Nuevos cursos y experiencias seleccionadas.</span></li>
+          <li><i class="bi bi-check-circle-fill"></i><span>Eventos para miembros y encuentros de comunidad.</span></li>
+          <li><i class="bi bi-check-circle-fill"></i><span>Descuentos y precios especiales.</span></li>
+          <li><i class="bi bi-check-circle-fill"></i><span>Foro, acompañamiento y práctica continua.</span></li>
+        </ul>
+      </aside>
+    </div>
   </div>
 </section>
 
@@ -306,41 +389,46 @@ if ($usuario && !$esMiembro && $membresia && !$transferenciaPendiente && !$suscr
     </div>
   </section>
 <?php else: ?>
-  <section class="pf-section">
+  <section class="pf-membership-benefits" id="beneficios-membresia">
     <div class="pf-container">
-      <div class="pf-grid-3">
-        <div class="pf-card">
-          <div class="pf-card-icon">🧭</div>
-          <h3>Reorientación constante</h3>
-          <p>Vuelve cuando lo necesites para recordar y practicar el método, no para acumular contenido sin terminar.</p>
-        </div>
-        <div class="pf-card">
-          <div class="pf-card-icon">💬</div>
-          <h3>Acompañamiento</h3>
-          <p>Acceso a la comunidad y al foro, para no practicar el discernimiento en soledad.</p>
-        </div>
-        <div class="pf-card">
-          <div class="pf-card-icon">🔑</div>
-          <h3>Práctica, no teoría</h3>
-          <p>El espacio gira en torno a preguntas y ejercicios reales, no a explicar el sistema desde cero otra vez.</p>
-        </div>
-        <div class="pf-card">
-          <div class="pf-card-icon">📅</div>
-          <h3>Prioridad en eventos</h3>
-          <p>Te enteras primero de los próximos encuentros en línea y presenciales de la comunidad.</p>
-        </div>
-        <div class="pf-card">
-          <div class="pf-card-icon">🌱</div>
-          <h3>Sin ataduras</h3>
-          <p>Cancela o pausa cuando quieras desde tu propio portal — sin llamadas ni trámites.</p>
-        </div>
-        <div class="pf-card">
-          <div class="pf-card-icon">🕉️</div>
-          <h3>Un solo camino</h3>
-          <p>Todo lo que ya construiste — cursos, foro, reconocimientos — conectado a un mismo hilo de práctica.</p>
-        </div>
+      <div class="pf-membership-heading">
+        <span class="pf-eyebrow">Todo conectado en un mismo lugar</span>
+        <h2>Beneficios que acompañan tu proceso</h2>
+        <p>No se trata de acumular contenido, sino de tener nuevas formas de aprender, participar y volver a tu práctica.</p>
       </div>
-      <div class="pf-checkout-wrap pf-checkout-wrap-grid" style="margin-top:48px;">
+      <div class="pf-membership-benefit-grid">
+        <article class="pf-membership-benefit pf-membership-benefit-destacado">
+          <div class="pf-membership-benefit-icon"><i class="bi bi-stars"></i></div>
+          <h3>Nuevos eventos, cursos y descuentos</h3>
+          <p>Accede a contenidos y encuentros seleccionados para miembros, con beneficios y precios especiales.</p>
+        </article>
+        <article class="pf-membership-benefit">
+          <div class="pf-membership-benefit-icon"><i class="bi bi-compass"></i></div>
+          <h3>Una ruta para continuar</h3>
+          <p>Encuentra orientación para saber qué aprender, practicar o explorar después.</p>
+        </article>
+        <article class="pf-membership-benefit">
+          <div class="pf-membership-benefit-icon"><i class="bi bi-people"></i></div>
+          <h3>Comunidad y acompañamiento</h3>
+          <p>Participa en el foro y comparte preguntas, experiencias y aprendizajes con otras personas.</p>
+        </article>
+        <article class="pf-membership-benefit">
+          <div class="pf-membership-benefit-icon"><i class="bi bi-calendar2-heart"></i></div>
+          <h3>Encuentros para practicar</h3>
+          <p>Conoce primero las próximas actividades en línea y presenciales de Camino Arjuna.</p>
+        </article>
+        <article class="pf-membership-benefit">
+          <div class="pf-membership-benefit-icon"><i class="bi bi-infinity"></i></div>
+          <h3>Práctica continua</h3>
+          <p>Vuelve cuando lo necesites para reorientarte y aplicar lo aprendido a situaciones reales.</p>
+        </article>
+        <article class="pf-membership-benefit">
+          <div class="pf-membership-benefit-icon"><i class="bi bi-unlock"></i></div>
+          <h3>Libertad y control</h3>
+          <p>Pausa o cancela desde tu propio portal, sin llamadas ni trámites innecesarios.</p>
+        </article>
+      </div>
+      <div class="pf-checkout-wrap pf-checkout-wrap-grid" id="membresia-inscripcion" style="margin-top:54px; scroll-margin-top:110px;">
         <div class="pf-checkout-grid">
           <div class="pf-checkout-card">
             <div class="pf-checkout-body-pad">

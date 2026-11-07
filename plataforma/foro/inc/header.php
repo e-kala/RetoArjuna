@@ -6,13 +6,13 @@ $usuarioForo = current_user();
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title><?= htmlspecialchars($page_title ?? 'Foro') ?> — Reto Arjuna</title>
   <link rel="icon" href="../digital-creative/img/favicon.ico">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.5/dist/css/bootstrap.min.css" rel="stylesheet"
     integrity="sha384-SgOJa3DmI69IUzQ2PVdRZhwQ+dy64/BUtbMJw1MZ8t5HZApcHrRKUc4W0kG879m7" crossorigin="anonymous">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.12.1/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="../assets/css/platform.css?v=3.8">
+  <link rel="stylesheet" href="../assets/css/platform.css?v=3.23">
   <link rel="stylesheet" href="assets/foro.css?v=2.1">
   <!-- notify.js (plataforma/content/notify.min.js) necesita jQuery cargado
        ANTES que él — arma su propio "jQuery" global al analizarse (no de
@@ -27,10 +27,10 @@ $usuarioForo = current_user();
        un visitante sin sesión que solo lee el foro). -->
   <script src="../assets/pf_imagenes_descargables.js?v=2"></script>
   <?php if (!empty($usaEditorEnriquecido)): ?>
-    <script src="../assets/pf_editor.js?v=3"></script>
+    <script src="../assets/pf_editor.js?v=27"></script>
   <?php endif; ?>
 </head>
-<body class="pf-body pf-forum-body">
+<body class="pf-body pf-forum-body<?= es_app_android() ? ' pf-app-shell' : '' ?>">
 
   <?php
   ob_start();

@@ -170,6 +170,14 @@ CREATE TABLE IF NOT EXISTS `cursos` (
 ALTER TABLE cursos
   ADD COLUMN IF NOT EXISTS mostrar_codigo_promocion TINYINT(1) NOT NULL DEFAULT 0 AFTER activo;
 
+-- El admin controla cuándo un curso puede emitir certificados. "pausado"
+-- evita certificados prematuros en preventas con contenido progresivo.
+ALTER TABLE cursos
+  ADD COLUMN IF NOT EXISTS certificado_modo ENUM('automatico','pausado','fecha') NOT NULL DEFAULT 'pausado' AFTER mostrar_codigo_promocion,
+  ADD COLUMN IF NOT EXISTS certificado_fecha DATETIME NULL AFTER certificado_modo;
+ALTER TABLE cursos
+  MODIFY COLUMN certificado_modo ENUM('automatico','pausado','fecha') NOT NULL DEFAULT 'pausado';
+
 -- "Precio especial de miembro" (OF10) — no existía, solo había
 -- incluido_membresia (todo o nada). NULL = sin descuento configurado.
 ALTER TABLE cursos
@@ -894,11 +902,13 @@ CREATE TABLE IF NOT EXISTS `landing_pages` (
 -- Editor de landings dinámicas. Las landings HTML existentes conservan
 -- modo=html y siguen sirviéndose sin migración manual de contenido.
 ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS modo ENUM('html','dinamica') NOT NULL DEFAULT 'html' AFTER slug;
+ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS titulo_interno VARCHAR(200) NULL AFTER titulo;
 ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS item_tipo ENUM('curso','evento','producto') NULL AFTER modo;
 ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS item_id INT UNSIGNED NULL AFTER item_tipo;
 ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS contenido_json MEDIUMTEXT NULL AFTER contenido_html;
 ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS css_personalizado MEDIUMTEXT NULL AFTER contenido_json;
-ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS seo_descripcion VARCHAR(320) NULL AFTER css_personalizado;
+ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS seo_titulo VARCHAR(200) NULL AFTER css_personalizado;
+ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS seo_descripcion VARCHAR(320) NULL AFTER seo_titulo;
 ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS seo_imagen VARCHAR(500) NULL AFTER seo_descripcion;
 ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS contenido_secundario MEDIUMTEXT NULL AFTER contenido_json;
 ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS secundario_condicion ENUM('ninguna','fecha','inicio_evento','fin_evento','inicio_promocion','fin_promocion') NOT NULL DEFAULT 'ninguna' AFTER contenido_secundario;
@@ -1170,6 +1180,8 @@ CREATE TABLE IF NOT EXISTS `pagos` (
   `metodo_pago` enum('stripe','transferencia') NOT NULL,
   `modo` enum('live','prueba') NOT NULL DEFAULT 'live',
   `transaccion_id` varchar(191) DEFAULT NULL,
+  `combo_suscripcion_id` varchar(191) DEFAULT NULL,
+  `combo_monto_total` decimal(10,2) DEFAULT NULL,
   `estado` enum('pendiente','confirmado','rechazado') NOT NULL DEFAULT 'pendiente',
   `comprobante_url` varchar(500) DEFAULT NULL,
   `direccion_envio` text DEFAULT NULL,
@@ -1204,6 +1216,13 @@ CREATE TABLE IF NOT EXISTS `pagos` (
 -- reportes de panel/admin/reportes.php ya filtran modo = 'live'.
 ALTER TABLE pagos
   ADD COLUMN IF NOT EXISTS modo ENUM('live','prueba') NOT NULL DEFAULT 'live' AFTER metodo_pago;
+
+-- Si el PaymentIntent individual se sustituyó por una compra de membresía +
+-- contenido, conserva la Subscription del combo para presentarlo correctamente
+-- en administración sin confundirlo con un intento abandonado.
+ALTER TABLE pagos
+  ADD COLUMN IF NOT EXISTS combo_suscripcion_id VARCHAR(191) NULL AFTER transaccion_id,
+  ADD COLUMN IF NOT EXISTS combo_monto_total DECIMAL(10,2) NULL AFTER combo_suscripcion_id;
 
 -- Trazabilidad de qué promoción/cupón se usó (columnas nuevas — las FK que
 -- las conectan a promociones/cupones se agregan más abajo en este archivo,
@@ -1430,6 +1449,21 @@ CREATE TABLE IF NOT EXISTS `usuarios_perfil` (
   UNIQUE KEY `uq_usuarios_perfil_google_id` (`google_id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=159 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+
+-- Me gusta para los contenidos principales. El objetivo es polimorfico para
+-- poder usar el mismo boton/endpoint en cursos, eventos, productos y
+-- lecciones; el indice unico limita a un voto por cuenta y contenido.
+CREATE TABLE IF NOT EXISTS `contenido_likes` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `usuario_id` int unsigned NOT NULL,
+  `tipo` enum('curso','evento','producto','leccion') NOT NULL,
+  `contenido_id` int unsigned NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_contenido_likes_usuario` (`usuario_id`,`tipo`,`contenido_id`),
+  KEY `idx_contenido_likes_objetivo` (`tipo`,`contenido_id`),
+  CONSTRAINT `fk_contenido_likes_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Modo prueba de Stripe (ver stripe_helper.php): un admin puede activarlo
 -- para probar pagos sin dinero real — se guarda por usuario, nunca en
@@ -1666,6 +1700,43 @@ CREATE TABLE IF NOT EXISTS `leccion_audios` (
 -- huérfano, leccion_id NULL, hasta que se guarda el formulario) — instalación
 -- vieja: se quita el NOT NULL.
 ALTER TABLE leccion_audios MODIFY COLUMN leccion_id int(10) unsigned DEFAULT NULL;
+
+-- Posición exacta de cada audio por usuario. `progreso` conserva el avance
+-- general por lección; esta tabla permite múltiples audios en la misma.
+CREATE TABLE IF NOT EXISTS `audio_progreso` (
+  `usuario_id` int(10) unsigned NOT NULL,
+  `audio_id` int(10) unsigned NOT NULL,
+  `posicion_seg` int(10) unsigned NOT NULL DEFAULT 0,
+  `duracion_seg` int(10) unsigned NOT NULL DEFAULT 0,
+  `finalizado` tinyint(1) NOT NULL DEFAULT 0,
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`usuario_id`,`audio_id`),
+  KEY `idx_audio_progreso_audio` (`audio_id`),
+  KEY `idx_audio_progreso_actualizado` (`usuario_id`,`updated_at`),
+  CONSTRAINT `fk_audio_progreso_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_audio_progreso_audio` FOREIGN KEY (`audio_id`) REFERENCES `leccion_audios` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Marcadores temporales dentro de cada audio. Los publicos son creados y
+-- administrados por un admin; los personales solo se muestran a su autor.
+CREATE TABLE IF NOT EXISTS `audio_marcadores` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `audio_id` int unsigned NOT NULL,
+  `usuario_id` int unsigned NOT NULL,
+  `alcance` enum('publico','personal') NOT NULL DEFAULT 'personal',
+  `posicion_seg` int unsigned NOT NULL DEFAULT 0,
+  `titulo` varchar(120) NOT NULL,
+  `nota` text DEFAULT NULL,
+  `activo` tinyint(1) NOT NULL DEFAULT 1,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_audio_marcadores_audio` (`audio_id`,`alcance`,`activo`,`posicion_seg`),
+  KEY `idx_audio_marcadores_usuario` (`usuario_id`,`audio_id`),
+  CONSTRAINT `fk_audio_marcadores_audio` FOREIGN KEY (`audio_id`) REFERENCES `leccion_audios` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_audio_marcadores_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =====================================================================
 -- Calificaciones de curso/evento. Exactamente una de curso_id/evento_id no
@@ -2090,13 +2161,17 @@ CREATE TABLE IF NOT EXISTS `contenido_sugerencias` (
 -- respuesta puede apuntar a cualquier otra pregunta del mismo quiz, no solo
 -- la siguiente en orden). Distinto del sistema `quizzes` existente (ese es
 -- evaluación con puntaje/aprobación, 1-a-1 con una lección) — este es
--- reflexión/acompañamiento repetible, anexable a varios cursos/eventos.
+-- reflexión/acompañamiento repetible, anexable a lecciones individuales.
 CREATE TABLE IF NOT EXISTS `quiz_dinamico` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
   `titulo` varchar(180) NOT NULL,
   `descripcion` text DEFAULT NULL,
   `pregunta_inicial_id` int unsigned DEFAULT NULL,
   `estado` enum('borrador','publicado') NOT NULL DEFAULT 'borrador',
+  `ia_activa` tinyint(1) NOT NULL DEFAULT 0,
+  `ia_objetivo` text DEFAULT NULL,
+  `ia_reglas` mediumtext DEFAULT NULL,
+  `ia_max_preguntas` smallint unsigned NOT NULL DEFAULT 6,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`)
@@ -2105,13 +2180,19 @@ CREATE TABLE IF NOT EXISTS `quiz_dinamico` (
 CREATE TABLE IF NOT EXISTS `quiz_dinamico_preguntas` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
   `quiz_id` int unsigned NOT NULL,
-  `tipo` enum('opcion_unica','texto_libre') NOT NULL DEFAULT 'opcion_unica',
+  `tipo` enum('opcion_unica','opcion_multiple','lista','texto_corto','texto_libre','numero','fecha') NOT NULL DEFAULT 'opcion_unica',
   `enunciado` text NOT NULL,
   `ayuda` text DEFAULT NULL,
   `orden` int NOT NULL DEFAULT 0,
   `siguiente_pregunta_id` int unsigned DEFAULT NULL,
+  `sesion_id` int unsigned DEFAULT NULL,
+  `pregunta_origen_id` int unsigned DEFAULT NULL,
+  `es_generada_ia` tinyint(1) NOT NULL DEFAULT 0,
+  `ia_adaptativa` tinyint(1) NOT NULL DEFAULT 0,
+  `ia_instrucciones` text DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_qdp_quiz` (`quiz_id`),
+  KEY `idx_qdp_sesion` (`sesion_id`),
   CONSTRAINT `fk_qdp_quiz` FOREIGN KEY (`quiz_id`) REFERENCES `quiz_dinamico` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_qdp_siguiente` FOREIGN KEY (`siguiente_pregunta_id`) REFERENCES `quiz_dinamico_preguntas` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -2131,13 +2212,18 @@ CREATE TABLE IF NOT EXISTS `quiz_dinamico_opciones` (
 CREATE TABLE IF NOT EXISTS `quiz_dinamico_contenidos` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
   `quiz_id` int unsigned NOT NULL,
-  `tipo_contenido` enum('curso','evento') NOT NULL,
+  `tipo_contenido` enum('curso','evento','leccion') NOT NULL,
   `contenido_id` int unsigned NOT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_qdc` (`quiz_id`,`tipo_contenido`,`contenido_id`),
   KEY `idx_qdc_contenido` (`tipo_contenido`,`contenido_id`),
   CONSTRAINT `fk_qdc_quiz` FOREIGN KEY (`quiz_id`) REFERENCES `quiz_dinamico` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Instalaciones que ya tenían quizzes vinculados al curso/evento completo
+-- conservan esos registros y amplían el tipo para los nuevos vínculos por lección.
+ALTER TABLE `quiz_dinamico_contenidos`
+  MODIFY `tipo_contenido` enum('curso','evento','leccion') NOT NULL;
 
 -- PK propia autoincremental (no compuesta usuario+quiz, a diferencia de
 -- usuario_rutas): un mismo usuario puede tener varias sesiones/intentos del
@@ -2149,8 +2235,17 @@ CREATE TABLE IF NOT EXISTS `quiz_dinamico_sesiones` (
   `quiz_id` int unsigned NOT NULL,
   `pregunta_actual_id` int unsigned DEFAULT NULL,
   `estado` enum('en_progreso','completada') NOT NULL DEFAULT 'en_progreso',
+  `es_preview` tinyint(1) NOT NULL DEFAULT 0,
   `iniciada_at` datetime NOT NULL,
   `completada_at` datetime DEFAULT NULL,
+  `consentimiento_ia_at` datetime DEFAULT NULL,
+  `ia_estado` enum('no_aplica','pendiente','procesando','completada','error','no_configurada') NOT NULL DEFAULT 'no_aplica',
+  `ia_resumen` mediumtext DEFAULT NULL,
+  `ia_preguntas_json` longtext DEFAULT NULL,
+  `ia_modelo` varchar(100) DEFAULT NULL,
+  `ia_error` varchar(500) DEFAULT NULL,
+  `ia_paso_pendiente_json` mediumtext DEFAULT NULL,
+  `ia_variables_json` mediumtext DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_qds_usuario_quiz` (`usuario_id`,`quiz_id`),
   CONSTRAINT `fk_qds_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE,
@@ -2163,13 +2258,119 @@ CREATE TABLE IF NOT EXISTS `quiz_dinamico_respuestas` (
   `sesion_id` int unsigned NOT NULL,
   `pregunta_id` int unsigned NOT NULL,
   `opcion_id` int unsigned DEFAULT NULL,
+  `opciones_json` longtext DEFAULT NULL,
   `texto_respuesta` text DEFAULT NULL,
+  `texto_reformulado` text DEFAULT NULL,
+  `ia_variables_antes_json` mediumtext DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_qdr_sesion` (`sesion_id`),
   CONSTRAINT `fk_qdr_sesion` FOREIGN KEY (`sesion_id`) REFERENCES `quiz_dinamico_sesiones` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_qdr_pregunta` FOREIGN KEY (`pregunta_id`) REFERENCES `quiz_dinamico_preguntas` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_qdr_opcion` FOREIGN KEY (`opcion_id`) REFERENCES `quiz_dinamico_opciones` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Compatibilidad con instalaciones donde los Wizards ya existían.
+ALTER TABLE `quiz_dinamico` ADD COLUMN IF NOT EXISTS `ia_activa` tinyint(1) NOT NULL DEFAULT 0 AFTER `estado`;
+ALTER TABLE `quiz_dinamico` ADD COLUMN IF NOT EXISTS `ia_objetivo` text DEFAULT NULL AFTER `ia_activa`;
+ALTER TABLE `quiz_dinamico` ADD COLUMN IF NOT EXISTS `ia_reglas` mediumtext DEFAULT NULL AFTER `ia_objetivo`;
+ALTER TABLE `quiz_dinamico` ADD COLUMN IF NOT EXISTS `ia_max_preguntas` smallint unsigned NOT NULL DEFAULT 6 AFTER `ia_reglas`;
+ALTER TABLE `quiz_dinamico_preguntas` MODIFY `tipo` enum('opcion_unica','opcion_multiple','lista','texto_corto','texto_libre','numero','fecha') NOT NULL DEFAULT 'opcion_unica';
+ALTER TABLE `quiz_dinamico_preguntas` ADD COLUMN IF NOT EXISTS `sesion_id` int unsigned DEFAULT NULL AFTER `siguiente_pregunta_id`;
+ALTER TABLE `quiz_dinamico_preguntas` ADD COLUMN IF NOT EXISTS `pregunta_origen_id` int unsigned DEFAULT NULL AFTER `sesion_id`;
+ALTER TABLE `quiz_dinamico_preguntas` ADD COLUMN IF NOT EXISTS `es_generada_ia` tinyint(1) NOT NULL DEFAULT 0 AFTER `pregunta_origen_id`;
+ALTER TABLE `quiz_dinamico_preguntas` ADD COLUMN IF NOT EXISTS `ia_adaptativa` tinyint(1) NOT NULL DEFAULT 0 AFTER `es_generada_ia`;
+ALTER TABLE `quiz_dinamico_preguntas` ADD COLUMN IF NOT EXISTS `ia_instrucciones` text DEFAULT NULL AFTER `ia_adaptativa`;
+ALTER TABLE `quiz_dinamico_sesiones` ADD COLUMN IF NOT EXISTS `es_preview` tinyint(1) NOT NULL DEFAULT 0 AFTER `estado`;
+ALTER TABLE `quiz_dinamico_sesiones` ADD COLUMN IF NOT EXISTS `consentimiento_ia_at` datetime DEFAULT NULL AFTER `completada_at`;
+ALTER TABLE `quiz_dinamico_sesiones` ADD COLUMN IF NOT EXISTS `ia_estado` enum('no_aplica','pendiente','procesando','completada','error','no_configurada') NOT NULL DEFAULT 'no_aplica' AFTER `consentimiento_ia_at`;
+ALTER TABLE `quiz_dinamico_sesiones` ADD COLUMN IF NOT EXISTS `ia_resumen` mediumtext DEFAULT NULL AFTER `ia_estado`;
+ALTER TABLE `quiz_dinamico_sesiones` ADD COLUMN IF NOT EXISTS `ia_preguntas_json` longtext DEFAULT NULL AFTER `ia_resumen`;
+ALTER TABLE `quiz_dinamico_sesiones` ADD COLUMN IF NOT EXISTS `ia_modelo` varchar(100) DEFAULT NULL AFTER `ia_preguntas_json`;
+ALTER TABLE `quiz_dinamico_sesiones` ADD COLUMN IF NOT EXISTS `ia_error` varchar(500) DEFAULT NULL AFTER `ia_modelo`;
+ALTER TABLE `quiz_dinamico_sesiones` ADD COLUMN IF NOT EXISTS `ia_paso_pendiente_json` mediumtext DEFAULT NULL AFTER `ia_error`;
+ALTER TABLE `quiz_dinamico_sesiones` ADD COLUMN IF NOT EXISTS `ia_variables_json` mediumtext DEFAULT NULL AFTER `ia_paso_pendiente_json`;
+ALTER TABLE `quiz_dinamico_respuestas` ADD COLUMN IF NOT EXISTS `opciones_json` longtext DEFAULT NULL AFTER `opcion_id`;
+ALTER TABLE `quiz_dinamico_respuestas` ADD COLUMN IF NOT EXISTS `texto_reformulado` text DEFAULT NULL AFTER `texto_respuesta`;
+ALTER TABLE `quiz_dinamico_respuestas` ADD COLUMN IF NOT EXISTS `ia_variables_antes_json` mediumtext DEFAULT NULL AFTER `texto_reformulado`;
+
+CREATE TABLE IF NOT EXISTS `usuario_wizard_perfil` (
+  `usuario_id` int unsigned NOT NULL,
+  `resumen` mediumtext DEFAULT NULL,
+  `logros_json` longtext DEFAULT NULL,
+  `motivaciones_json` longtext DEFAULT NULL,
+  `enfoques_json` longtext DEFAULT NULL,
+  `preguntas_json` longtext DEFAULT NULL,
+  `sesiones_procesadas` int unsigned NOT NULL DEFAULT 0,
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`usuario_id`),
+  CONSTRAINT `fk_uwp_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Registro longitudinal y transversal de los cambios que acompanan los
+-- Wizards. Las fuentes enlazan cada dato derivado con su sesion/respuesta.
+CREATE TABLE IF NOT EXISTS `usuario_wizard_procesos` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `usuario_id` int unsigned NOT NULL,
+  `area` varchar(180) NOT NULL,
+  `cambio` varchar(500) NOT NULL,
+  `motivacion` text DEFAULT NULL,
+  `estado` enum('activo','pausado','completado','archivado') NOT NULL DEFAULT 'activo',
+  `confirmado_at` datetime DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_uwp_usuario_estado` (`usuario_id`,`estado`),
+  CONSTRAINT `fk_uwpr_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `usuario_wizard_acciones` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `proceso_id` int unsigned NOT NULL,
+  `descripcion` varchar(700) NOT NULL,
+  `estado` enum('pendiente','en_progreso','realizada','descartada') NOT NULL DEFAULT 'pendiente',
+  `efectividad` enum('sin_evaluar','efectiva','parcial','no_efectiva') NOT NULL DEFAULT 'sin_evaluar',
+  `notas` text DEFAULT NULL,
+  `completada_at` datetime DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_uwa_proceso_estado` (`proceso_id`,`estado`),
+  CONSTRAINT `fk_uwa_proceso` FOREIGN KEY (`proceso_id`) REFERENCES `usuario_wizard_procesos` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `usuario_wizard_fuentes` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `proceso_id` int unsigned NOT NULL,
+  `accion_id` int unsigned DEFAULT NULL,
+  `sesion_id` int unsigned NOT NULL,
+  `respuesta_id` int unsigned DEFAULT NULL,
+  `aporte` enum('area','cambio','motivacion','accion','progreso') NOT NULL,
+  `origen_clave` char(64) NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_uwf_origen_clave` (`origen_clave`),
+  KEY `idx_uwf_sesion` (`sesion_id`),
+  CONSTRAINT `fk_uwf_proceso` FOREIGN KEY (`proceso_id`) REFERENCES `usuario_wizard_procesos` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_uwf_accion` FOREIGN KEY (`accion_id`) REFERENCES `usuario_wizard_acciones` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_uwf_sesion` FOREIGN KEY (`sesion_id`) REFERENCES `quiz_dinamico_sesiones` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_uwf_respuesta` FOREIGN KEY (`respuesta_id`) REFERENCES `quiz_dinamico_respuestas` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `usuario_wizard_acciones_historial` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `accion_id` int unsigned NOT NULL,
+  `usuario_id` int unsigned NOT NULL,
+  `estado_anterior` varchar(30) DEFAULT NULL,
+  `estado_nuevo` varchar(30) NOT NULL,
+  `efectividad_anterior` varchar(30) DEFAULT NULL,
+  `efectividad_nueva` varchar(30) NOT NULL,
+  `notas` text DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_uwah_accion_fecha` (`accion_id`,`created_at`),
+  CONSTRAINT `fk_uwah_accion` FOREIGN KEY (`accion_id`) REFERENCES `usuario_wizard_acciones` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_uwah_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Organización virtual de imágenes del administrador. La ruta física nunca se

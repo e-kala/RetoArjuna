@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../backend/ofertas.php';
+require_once __DIR__ . '/_contenido_like.php';
 $slug = $_GET['slug'] ?? '';
 // Sin filtrar por activo aquí — un admin necesita poder ver un evento
 // oculto (ver el guard de abajo, justo después de saber si es admin).
@@ -191,7 +192,6 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
 ?>
 <div class="container" style="margin-top: 143px; margin-bottom: 60px;">
   <?php $pfTipoRuta='evento'; $pfContenidoRutaId=$eventoId; $pfUsuarioRuta=$usuario; include __DIR__.'/_ruta_contexto.php'; ?>
-  <?php $pfTipoQuiz='evento'; $pfContenidoQuizId=$eventoId; include __DIR__.'/_quiz_dinamico_contexto.php'; ?>
   <a href="?action=eventos" class="d-inline-block mb-3">&larr; Volver a eventos</a>
   <?php if ((int) $evento['activo'] !== 1): ?>
     <div class="alert alert-warning">Estás viendo este evento como oculto — no aparece en el catálogo ni pueden verlo los alumnos.</div>
@@ -209,6 +209,7 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
     <div class="col-md-6">
   <div class="d-flex align-items-center flex-wrap gap-2">
     <h1 class="mb-0"><?= htmlspecialchars($evento['titulo']) ?></h1>
+    <?php pf_contenido_like_boton($conn, 'evento', $eventoId, $usuario); ?>
     <?php if ($esAdminEvento): ?>
       <a href="panel/admin/contenido_form.php?tipo=evento&id=<?= $eventoId ?>" class="btn btn-outline-secondary btn-sm"><i class="bi bi-pencil-square"></i> Editar</a>
     <?php endif; ?>

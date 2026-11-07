@@ -6,8 +6,74 @@
 // regresar tras una acción (ej. "tab=pendientes" o "usuario_id=23") — se
 // manda como campo oculto para que _pagos_acciones.php sepa a dónde
 // redirigir en el caso sin-Ajax.
+function pf_presentacion_estado_pago(array $p): array
+{
+    $estado = (string) ($p['estado'] ?? '');
+    $metodo = (string) ($p['metodo_pago'] ?? '');
+    $esMembresia = ($p['origen'] ?? '') === 'membresia';
+
+    if (!empty($p['es_combo'])) {
+        if ($estado === 'activa') return ['Compra combinada confirmada', 'bg-success', 'La membresía y el contenido forman una sola operación de Stripe.', ''];
+        if ($estado === 'pendiente') return ['Compra combinada no completada', 'bg-secondary', 'Stripe todavía no confirmó la compra combinada.', ''];
+        if ($estado === 'cancelada') return ['Combo · membresía cancelada', 'bg-secondary', '', ''];
+        if ($estado === 'vencida') return ['Combo · membresía vencida', 'bg-danger', '', ''];
+    }
+
+    if ($estado === 'pendiente' && $metodo === 'stripe') {
+        return [
+            $esMembresia ? 'Suscripción no completada' : 'Pago no completado',
+            'bg-secondary',
+            'Stripe no confirmó ningún cobro. No requiere aprobación del administrador; abre el enlace de Stripe para consultar el estado técnico.',
+        ];
+    }
+    if ($estado === 'pendiente') {
+        return [
+            'Pendiente de revisión',
+            'bg-warning text-dark',
+            'Requiere revisar el comprobante y confirmar o rechazar manualmente.',
+        ];
+    }
+
+    $etiquetas = [
+        'confirmado' => ['Pago confirmado', 'bg-success'],
+        'rechazado' => ['Pago rechazado', 'bg-danger'],
+        'activa' => ['Membresía activa', 'bg-success'],
+        'gracia' => ['Membresía en gracia', 'bg-warning text-dark'],
+        'cancelada' => ['Membresía cancelada', 'bg-secondary'],
+        'vencida' => ['Membresía vencida', 'bg-danger'],
+    ];
+    [$texto, $clase] = $etiquetas[$estado] ?? [$estado ?: 'Sin estado', 'bg-secondary'];
+    return [$texto, $clase, '', ''];
+}
+
+function pf_url_stripe_pago(array $p): ?string
+{
+    if (($p['metodo_pago'] ?? '') !== 'stripe') {
+        return null;
+    }
+
+    $prefijoModo = ($p['modo'] ?? 'live') === 'prueba' ? 'test/' : '';
+    $comboSubscriptionId = trim((string) ($p['combo_suscripcion_id'] ?? ''));
+    if (str_starts_with($comboSubscriptionId, 'sub_')) {
+        return 'https://dashboard.stripe.com/' . $prefijoModo . 'subscriptions/' . rawurlencode($comboSubscriptionId);
+    }
+    if (($p['origen'] ?? '') === 'membresia') {
+        $id = trim((string) ($p['stripe_subscription_id'] ?? ''));
+        return str_starts_with($id, 'sub_')
+            ? 'https://dashboard.stripe.com/' . $prefijoModo . 'subscriptions/' . rawurlencode($id)
+            : null;
+    }
+
+    $id = trim((string) ($p['transaccion_id'] ?? ''));
+    return str_starts_with($id, 'pi_')
+        ? 'https://dashboard.stripe.com/' . $prefijoModo . 'payments/' . rawurlencode($id)
+        : null;
+}
+
 function pf_pintar_fila_pago(array $p, array $estadoBadge, string $volverQs = ''): void
 {
+    [$estadoTexto, $estadoClase, $estadoAyuda, $estadoDetalle] = array_pad(pf_presentacion_estado_pago($p), 4, '');
+    $stripeUrl = pf_url_stripe_pago($p);
     ?>
     <tr>
       <td><a href="../../index.php?action=perfil_publico&usuario=<?= (int) $p['usuario_id'] ?>" target="_blank"><?= htmlspecialchars((string) $p['username_cache']) ?></a><br><span class="text-muted small"><?= htmlspecialchars((string) $p['email_cache']) ?></span></td>
@@ -25,10 +91,19 @@ function pf_pintar_fila_pago(array $p, array $estadoBadge, string $volverQs = ''
       </td>
       <td><?= $p['cantidad'] !== null ? (int) $p['cantidad'] : '—' ?></td>
       <td>$<?= number_format((float) $p['monto'], 2) ?></td>
-      <td><?= htmlspecialchars($p['metodo_pago']) ?></td>
+      <td>
+        <?php if ($stripeUrl): ?>
+          <a href="<?= htmlspecialchars($stripeUrl, ENT_QUOTES) ?>" target="_blank" rel="noopener noreferrer" title="Abrir esta operación en Stripe">
+            Stripe <i class="bi bi-box-arrow-up-right"></i>
+          </a>
+        <?php else: ?>
+          <?= htmlspecialchars($p['metodo_pago']) ?>
+        <?php endif; ?>
+      </td>
       <td><?= htmlspecialchars(date('d/m/Y H:i', strtotime($p['created_at']))) ?></td>
       <td data-ajax-estado>
-        <span class="badge <?= $estadoBadge[$p['estado']] ?? 'bg-secondary' ?>"><?= htmlspecialchars($p['estado']) ?></span>
+        <span class="badge <?= htmlspecialchars($estadoClase, ENT_QUOTES) ?>"<?= $estadoAyuda !== '' ? ' title="' . htmlspecialchars($estadoAyuda, ENT_QUOTES) . '"' : '' ?>><?= htmlspecialchars($estadoTexto) ?></span>
+        <?php if ($estadoDetalle !== ''): ?><div class="small mt-1"><?= htmlspecialchars($estadoDetalle) ?></div><?php endif; ?>
         <?php if (($p['modo'] ?? 'live') === 'prueba'): ?><span class="badge bg-dark" title="Pago hecho en modo prueba de Stripe — no es dinero real">🧪 prueba</span><?php endif; ?>
       </td>
       <td>

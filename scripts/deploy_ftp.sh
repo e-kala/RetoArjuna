@@ -18,10 +18,25 @@ if [[ ! -f "$ENV_FILE" ]]; then
   exit 1
 fi
 
-set -a
-# shellcheck disable=SC1090
-source "$ENV_FILE"
-set +a
+# Leer solo las claves conocidas. Hacer `source .env` ejecutaba por accidente
+# cualquier línea suelta como un comando de shell (además de ser inseguro para
+# un archivo de credenciales editado manualmente).
+while IFS= read -r env_line || [[ -n "$env_line" ]]; do
+  env_line="${env_line%$'\r'}"
+  [[ "$env_line" =~ ^[[:space:]]*($|#) ]] && continue
+  env_key="${env_line%%=*}"
+  env_value="${env_line#*=}"
+  env_key="${env_key//[[:space:]]/}"
+  case "$env_key" in
+    DEPLOY_ENTORNO|FTP_PROTOCOLO|FTP_HOST|FTP_USER|FTP_PASS|FTP_PUERTO)
+      if [[ "$env_value" == \"*\" && "$env_value" == *\" ]] ||
+         [[ "$env_value" == \'*\' && "$env_value" == *\' ]]; then
+        env_value="${env_value:1:${#env_value}-2}"
+      fi
+      printf -v "$env_key" '%s' "$env_value"
+      ;;
+  esac
+done < "$ENV_FILE"
 
 if [[ -n "$DEPLOY_ENTORNO_OVERRIDE" ]]; then
   DEPLOY_ENTORNO="$DEPLOY_ENTORNO_OVERRIDE"

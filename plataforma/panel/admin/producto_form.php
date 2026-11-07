@@ -149,7 +149,7 @@ include __DIR__ . '/_header.php';
     <?php $esUrlExterna = (bool) preg_match('~^https?://~i', (string) $producto['archivo_digital']); ?>
     <?php if ($producto['archivo_digital']): ?>
       <div class="mt-2 text-muted small">
-        Archivo actual: <a href="<?= $esUrlExterna ? htmlspecialchars($producto['archivo_digital']) : '../../' . htmlspecialchars($producto['archivo_digital']) ?>" target="_blank">descargar</a> — sube otro o pega otro enlace para reemplazarlo.
+        Archivo actual: <a href="<?= $esUrlExterna ? htmlspecialchars($producto['archivo_digital']) : '../../backend/producto_descarga.php?producto_id=' . (int) $id ?>" target="_blank">descargar</a> — sube otro o pega otro enlace para reemplazarlo.
       </div>
     <?php endif; ?>
     <div class="form-text">Se le mostrará como enlace de descarga en "Mis compras" a quien lo compre.</div>
@@ -167,7 +167,7 @@ include __DIR__ . '/_header.php';
   <?php $promocionTipoItem = 'producto'; $promocionPrecioRegular = (float) $producto['precio']; include __DIR__ . '/_promocion_embebida.php'; ?>
   <div class="col-12"><button class="btn btn-success">Guardar</button></div>
 </form>
-<script src="../../assets/pf_editor.js?v=3"></script>
+<script src="../../assets/pf_editor.js?v=27"></script>
 <script>
   const editorProducto = PfEditor.crear({
     contenedor: '#editorDescripcionProducto',

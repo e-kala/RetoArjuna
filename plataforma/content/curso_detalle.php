@@ -1,5 +1,8 @@
 <?php
 require_once __DIR__ . '/../backend/ofertas.php';
+require_once __DIR__ . '/../backend/certificados.php';
+require_once __DIR__ . '/_contenido_like.php';
+certificados_asegurar_configuracion($conn);
 $slug = $_GET['slug'] ?? '';
 // Sin filtrar por activo aquí — un admin necesita poder ver un curso oculto
 // (ver el guard de abajo, justo después de saber si es admin). Filtrar
@@ -103,7 +106,9 @@ if ($quiereAutoInscribirse && !$puedeAccederGratisCurso) {
 }
 
 $completadas = [];
+$ultimoAvanceCurso = null;
 if ($usuario) {
+    verificar_y_emitir_certificado((int) $usuario['id'], $cursoId);
     $stmt = $conn->prepare('SELECT leccion_id FROM progreso WHERE usuario_id = ? AND curso_id = ? AND completado = 1');
     $stmt->bind_param('ii', $usuario['id'], $cursoId);
     $stmt->execute();
@@ -111,8 +116,27 @@ if ($usuario) {
         $completadas[(int) $row['leccion_id']] = true;
     }
     $stmt->close();
+    $stmt = $conn->prepare(
+        'SELECT p.leccion_id, p.completado
+         FROM progreso p
+         JOIN lecciones l ON l.id = p.leccion_id
+         WHERE p.usuario_id = ? AND p.curso_id = ? AND l.estado_publicacion = "publicado"
+         ORDER BY p.ultimo_acceso DESC LIMIT 1'
+    );
+    $stmt->bind_param('ii', $usuario['id'], $cursoId);
+    $stmt->execute();
+    $ultimoAvanceCurso = $stmt->get_result()->fetch_assoc() ?: null;
+    $stmt->close();
 }
-$porcentaje = count($lecciones) > 0 ? (int) round(count($completadas) / count($lecciones) * 100) : 0;
+$cursoTieneAvance = $ultimoAvanceCurso !== null;
+$totalLeccionesCurso = count($lecciones);
+$leccionesCompletadasCantidad = count(array_filter(
+    $lecciones,
+    static fn(array $leccionCurso): bool => isset($completadas[(int) $leccionCurso['id']])
+));
+$porcentaje = $totalLeccionesCurso > 0
+    ? min(100, (int) round($leccionesCompletadasCantidad / $totalLeccionesCurso * 100))
+    : 0;
 $tipoBienvenidaCurso = (string) ($_GET['bienvenida'] ?? '');
 $mostrarBienvenida = $tieneAcceso && in_array($tipoBienvenidaCurso, ['1', 'gratis'], true);
 $bienvenidaCursoGratis = $tipoBienvenidaCurso === 'gratis';
@@ -125,6 +149,26 @@ foreach ($lecciones as $leccionCurso) {
     if (!isset($completadas[(int) $leccionCurso['id']])) {
         $siguienteLeccionCurso = $leccionCurso;
         break;
+    }
+}
+// Si la última lección visitada sigue incompleta (por ejemplo, dejó un
+// audio a la mitad), se retoma esa misma lección. Si ya la completó, se
+// conserva la primera pendiente calculada arriba.
+if ($ultimoAvanceCurso && (int) $ultimoAvanceCurso['completado'] !== 1) {
+    foreach ($lecciones as $leccionCurso) {
+        if ((int) $leccionCurso['id'] === (int) $ultimoAvanceCurso['leccion_id']) {
+            $siguienteLeccionCurso = $leccionCurso;
+            break;
+        }
+    }
+}
+$siguienteLeccionNumero = null;
+if ($siguienteLeccionCurso) {
+    foreach ($lecciones as $indiceLeccion => $leccionCurso) {
+        if ((int) $leccionCurso['id'] === (int) $siguienteLeccionCurso['id']) {
+            $siguienteLeccionNumero = $indiceLeccion + 1;
+            break;
+        }
     }
 }
 
@@ -152,22 +196,19 @@ require_once __DIR__ . '/../foro/backend/foro_helpers.php';
 $temaExistenteId = foro_tema_ancla_de($cursoId, null, null, $curso['foro_url']);
 $respuestasCurso = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : [];
 ?>
-<div class="container" style="margin-top: 143px; margin-bottom: 60px;">
+<main class="pf-course-lobby">
+<div class="container">
   <?php $pfTipoRuta='curso'; $pfContenidoRutaId=$cursoId; $pfUsuarioRuta=$usuario; include __DIR__.'/_ruta_contexto.php'; ?>
-  <?php $pfTipoQuiz='curso'; $pfContenidoQuizId=$cursoId; include __DIR__.'/_quiz_dinamico_contexto.php'; ?>
-  <a href="?action=cursos" class="d-inline-block mb-3">&larr; Volver al catálogo</a>
+  <a href="?action=cursos" class="pf-course-lobby-back"><i class="bi bi-arrow-left"></i> Todos los cursos</a>
 
   <?php if ((int) $curso['activo'] !== 1): ?>
     <div class="alert alert-warning">Estás viendo este curso como oculto — no aparece en el catálogo ni pueden verlo los alumnos.</div>
   <?php endif; ?>
 
   <?php if ($mostrarBienvenida): ?>
-    <div class="card p-4 mb-4" style="background:#fff3e0;border:1px solid #f7931e;">
-      <h2 class="h4 mb-2">🎉 ¡Bienvenido a <?= htmlspecialchars($curso['titulo']) ?>!</h2>
-      <p class="mb-3"><?= $bienvenidaCursoGratis ? 'Tu inscripción fue completada y ya tienes acceso completo a este curso.' : 'Tu compra fue confirmada y ya tienes acceso completo a este curso.' ?></p>
-      <?php if ($primeraLeccion): ?>
-        <a href="?action=leccion&id=<?= (int) $primeraLeccion['id'] ?>" class="btn" style="background:#f7931e;color:#fff;">Comenzar curso</a>
-      <?php endif; ?>
+    <div class="pf-course-welcome" role="status">
+      <i class="bi bi-check-circle-fill"></i>
+      <div><strong>¡Ya tienes acceso!</strong><span><?= $bienvenidaCursoGratis ? 'Tu inscripción fue completada.' : 'Tu compra fue confirmada.' ?> Puedes comenzar desde el siguiente paso.</span></div>
     </div>
     <script>
       $(function () {
@@ -178,29 +219,29 @@ $respuestasCurso = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : [];
     </script>
   <?php endif; ?>
 
-  <img src="<?= htmlspecialchars($curso['imagen_portada'] ?: BASE_URL . '/../banner.png') ?>" class="img-fluid rounded mb-3 w-100" style="max-height:360px;object-fit:cover;" alt="">
+  <section class="pf-course-lobby-hero">
+    <div class="pf-course-lobby-cover">
+      <img src="<?= htmlspecialchars($curso['imagen_portada'] ?: BASE_URL . '/../banner.png') ?>" alt="Portada de <?= htmlspecialchars($curso['titulo']) ?>">
+      <span class="pf-course-cover-label"><i class="bi bi-mortarboard"></i> Curso</span>
+    </div>
+    <div class="pf-course-lobby-summary">
+      <div class="pf-course-lobby-heading">
+        <div>
+          <p class="pf-course-eyebrow"><?= $tieneAcceso ? 'Tu espacio de aprendizaje' : 'Academia Arjuna' ?></p>
+          <h1><?= htmlspecialchars($curso['titulo']) ?></h1>
+        </div>
+        <div class="pf-course-heading-actions">
+          <?php pf_contenido_like_boton($conn, 'curso', $cursoId, $usuario); ?>
+          <?php if ($esAdminCurso): ?>
+            <a href="panel/admin/contenido_form.php?tipo=curso&id=<?= $cursoId ?>" class="btn btn-outline-secondary btn-sm"><i class="bi bi-pencil-square"></i> Editar</a>
+          <?php endif; ?>
+        </div>
+      </div>
 
-  <div class="d-flex align-items-center flex-wrap gap-2">
-    <h1 class="mb-0"><?= htmlspecialchars($curso['titulo']) ?></h1>
-    <?php if ($esAdminCurso): ?>
-      <a href="panel/admin/contenido_form.php?tipo=curso&id=<?= $cursoId ?>" class="btn btn-outline-secondary btn-sm"><i class="bi bi-pencil-square"></i> Editar</a>
-    <?php endif; ?>
-    <button type="button" class="btn btn-outline-secondary btn-sm ms-auto pf-detalle-toggle-sidebar" id="btnToggleTemario" aria-expanded="true" aria-controls="temarioSidebar">
-      <i class="bi bi-list-ul"></i> Contenido del curso
-    </button>
-  </div>
-  <?php if ($resumenCalificacion['total'] > 0): ?>
-    <p class="text-muted mb-2">
-      <?php for ($i = 1; $i <= 5; $i++): ?>
-        <i class="bi <?= $i <= round($resumenCalificacion['promedio']) ? 'bi-star-fill' : 'bi-star' ?>" style="color:#f7931e;"></i>
-      <?php endfor; ?>
-      <?= $resumenCalificacion['promedio'] ?> (<?= $resumenCalificacion['total'] ?> calificación<?= $resumenCalificacion['total'] === 1 ? '' : 'es' ?>)
-    </p>
-  <?php endif; ?>
-  <p>
-    <span class="badge bg-secondary"><?= htmlspecialchars($curso['nivel']) ?></span>
+      <div class="pf-course-badges">
+        <span class="badge pf-course-badge-neutral"><?= htmlspecialchars(ucfirst($curso['nivel'])) ?></span>
     <?php if ($oferta['estado'] === 'acceso'): ?>
-      <span class="badge bg-success">Ya tienes acceso</span>
+        <span class="badge bg-success">Ya tienes acceso</span>
     <?php elseif ($oferta['estado'] === 'incluido_membresia'): ?>
       <span class="badge pf-badge-incluido"><img src="<?= htmlspecialchars(BASE_URL) ?>/img/logo-membresia-camino-arjuna-icono.png" class="pf-icono-membresia" alt=""> Incluido en tu membresía</span>
     <?php elseif ($oferta['estado'] === 'gratuito'): ?>
@@ -222,24 +263,84 @@ $respuestasCurso = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : [];
     <?php if ($usuario && !$esMiembro && (float) ($curso['descuento_miembro_pct'] ?? 0) > 0): ?>
       <span class="badge pf-badge-descuento-miembro"><img src="<?= htmlspecialchars(BASE_URL) ?>/img/logo-membresia-camino-arjuna-icono.png" class="pf-icono-membresia" alt=""> Descuento con membresía <?= number_format((float) $curso['descuento_miembro_pct'], 0) ?>%</span>
     <?php endif; ?>
-  </p>
+      </div>
 
-  <?php if ($tieneAcceso): ?>
-    <div class="progress mb-3" style="height: 8px;">
-      <div class="progress-bar" style="width: <?= $porcentaje ?>%; background:#f7931e;"></div>
+      <div class="pf-course-facts" aria-label="Información del curso">
+        <span><i class="bi bi-collection-play"></i><strong><?= $totalLeccionesCurso ?></strong> lección<?= $totalLeccionesCurso === 1 ? '' : 'es' ?></span>
+        <?php if ((float) ($curso['duracion_horas'] ?? 0) > 0): ?>
+          <span><i class="bi bi-clock"></i><strong><?= number_format((float) $curso['duracion_horas'], 1) ?></strong> h estimadas</span>
+        <?php endif; ?>
+        <?php if ($resumenCalificacion['total'] > 0): ?>
+          <span><i class="bi bi-star-fill"></i><strong><?= $resumenCalificacion['promedio'] ?></strong> · <?= $resumenCalificacion['total'] ?> opinión<?= $resumenCalificacion['total'] === 1 ? '' : 'es' ?></span>
+        <?php endif; ?>
+      </div>
+
+      <?php if ($tieneAcceso): ?>
+        <div class="pf-course-progress-card">
+          <div class="pf-course-progress-top">
+            <div>
+              <span>Tu avance</span>
+              <strong><?= $leccionesCompletadasCantidad ?> de <?= $totalLeccionesCurso ?> lecciones</strong>
+            </div>
+            <strong class="pf-course-progress-percent"><?= $porcentaje ?>%</strong>
+          </div>
+          <div class="progress" role="progressbar" aria-label="Avance del curso" aria-valuenow="<?= $porcentaje ?>" aria-valuemin="0" aria-valuemax="100">
+            <div class="progress-bar" style="width:<?= $porcentaje ?>%"></div>
+          </div>
+          <?php if ($siguienteLeccionCurso): ?>
+            <div class="pf-course-next-step">
+              <div>
+                <span><?= $porcentaje >= 100 ? 'Puedes volver a repasar' : ($cursoTieneAvance ? 'Continúa donde te quedaste' : 'Tu primer paso') ?></span>
+                <strong><?= $siguienteLeccionNumero ? 'Lección ' . $siguienteLeccionNumero . ': ' : '' ?><?= htmlspecialchars($siguienteLeccionCurso['titulo']) ?></strong>
+              </div>
+              <a href="?action=leccion&id=<?= (int) $siguienteLeccionCurso['id'] ?>" class="btn pf-course-primary-cta"><?= $porcentaje >= 100 ? 'Repasar curso' : ($cursoTieneAvance ? 'Continuar' : 'Comenzar') ?> <i class="bi bi-arrow-right"></i></a>
+            </div>
+          <?php endif; ?>
+        </div>
+      <?php else: ?>
+        <div class="pf-course-access-card">
+          <?php if (!$usuario): ?>
+            <p>Crea tu Cuenta Arjuna para guardar tu avance y acceder al contenido completo.</p>
+            <a href="?action=registro&volver=<?= $volverActualConAuto ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn pf-course-primary-cta">Obtener acceso completo <i class="bi bi-arrow-right"></i></a>
+          <?php elseif ($oferta['estado'] === 'gratuito' || $oferta['acceso_gratis_automatico']): ?>
+            <p>Este curso está disponible sin costo. Inscríbete para guardar tu progreso.</p>
+            <button id="btnInscribirseCurso" class="btn pf-course-primary-cta">Inscribirme gratis</button>
+            <div id="inscribirCursoMsg" class="form-text mt-2"></div>
+          <?php elseif ($oferta['estado'] === 'incluido_membresia'): ?>
+            <p>Tu membresía incluye acceso completo a este curso.</p>
+            <button id="btnInscribirseCurso" class="btn pf-course-primary-cta">Acceder con mi membresía <i class="bi bi-arrow-right"></i></button>
+            <div id="inscribirCursoMsg" class="form-text mt-2"></div>
+          <?php else: ?>
+            <p>Obtén acceso a todas las lecciones y conserva tu avance.</p>
+            <a href="backend/pagos/checkout.php?curso_id=<?= $cursoId ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn pf-course-primary-cta">Obtener acceso completo <i class="bi bi-arrow-right"></i></a>
+          <?php endif; ?>
+        </div>
+      <?php endif; ?>
+
+      <?php if ($totalLeccionesCurso > 0): ?>
+        <button type="button" class="btn pf-course-outline-cta pf-detalle-toggle-sidebar" id="btnToggleTemario" aria-expanded="true" aria-controls="temarioSidebar">
+          <i class="bi bi-list-ol"></i> Ver las <?= $totalLeccionesCurso ?> lecciones
+        </button>
+      <?php else: ?>
+        <span class="pf-course-content-pending"><i class="bi bi-hourglass-split"></i> Contenido en preparación</span>
+      <?php endif; ?>
     </div>
-    <p class="text-muted small"><?= $porcentaje ?>% completado</p>
-  <?php endif; ?>
+  </section>
 
   <div class="pf-detalle-grid">
     <div class="pf-detalle-main">
-      <ul class="nav nav-tabs pf-detalle-tabs mb-3">
-        <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-descripcion" type="button">Descripción</button></li>
-        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-preguntas" type="button">Preguntas y respuestas <?php if ($respuestasCurso): ?><span class="badge bg-secondary"><?= count($respuestasCurso) ?></span><?php endif; ?></button></li>
+      <section class="pf-course-main-card">
+      <ul class="nav nav-tabs pf-detalle-tabs">
+        <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-descripcion" type="button"><i class="bi bi-info-circle"></i> Acerca del curso</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-preguntas" type="button"><i class="bi bi-chat-dots"></i> Preguntas <?php if ($respuestasCurso): ?><span class="badge bg-secondary"><?= count($respuestasCurso) ?></span><?php endif; ?></button></li>
       </ul>
-      <div class="tab-content">
+      <div class="tab-content pf-course-tab-content">
         <div class="tab-pane fade show active" id="tab-descripcion">
-          <div class="pf-contenido-html"><?= (string) $curso['descripcion'] ?></div>
+          <?php if (trim(strip_tags((string) $curso['descripcion'])) !== ''): ?>
+            <div class="pf-contenido-html"><?= (string) $curso['descripcion'] ?></div>
+          <?php else: ?>
+            <p class="text-muted mb-0">La información introductoria de este curso estará disponible pronto.</p>
+          <?php endif; ?>
         </div>
         <div class="tab-pane fade" id="tab-preguntas">
           <?php
@@ -250,6 +351,7 @@ $respuestasCurso = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : [];
           ?>
         </div>
       </div>
+      </section>
 
       <?php if ($tieneAcceso): ?>
         <a href="<?= $curso['foro_url'] ? htmlspecialchars(navbar_href($curso['foro_url'], '../')) : 'foro/curso.php?curso_id=' . $cursoId ?>" class="btn btn-outline-secondary btn-sm mb-3 mt-2"><i class="bi bi-chat-square-text"></i> Discutir este curso en el foro</a>
@@ -325,58 +427,49 @@ $respuestasCurso = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : [];
         </div>
       <?php endif; ?>
 
-      <?php if ($oferta['estado'] !== 'acceso'): ?>
-        <div class="card p-3 mt-3" style="max-width:480px;">
-          <?php if (!$usuario): ?>
-            <p class="mb-2">Crea tu Cuenta Arjuna para inscribirte — en cuanto termines, quedas inscrito automáticamente, sin pasos extra.</p>
-            <a href="?action=registro&volver=<?= $volverActualConAuto ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn" style="background:#f7931e;color:#fff;">Obtener acceso completo →</a>
-          <?php elseif ($oferta['estado'] === 'gratuito' || $oferta['acceso_gratis_automatico']): ?>
-            <button id="btnInscribirseCurso" class="btn" style="background:#f7931e;color:#fff;">Inscribirme gratis</button>
-            <div id="inscribirCursoMsg" class="form-text mt-2"></div>
-          <?php elseif ($oferta['estado'] === 'incluido_membresia'): ?>
-            <button id="btnInscribirseCurso" class="btn" style="background:#f7931e;color:#fff;">Acceder con mi membresía →</button>
-            <div id="inscribirCursoMsg" class="form-text mt-2"></div>
-          <?php else: ?>
-            <a href="backend/pagos/checkout.php?curso_id=<?= $cursoId ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn" style="background:#f7931e;color:#fff;">Obtener acceso completo →</a>
-          <?php endif; ?>
-        </div>
-      <?php elseif ($siguienteLeccionCurso && !$mostrarBienvenida): ?>
-        <?php
-        // CTA permanente para quien ya tiene acceso y vuelve a esta página —
-        // el banner de bienvenida (arriba) ya cubre el "justo después de
-        // comprar" con su propio botón "Comenzar curso"; este es el que se
-        // ve en cualquier visita posterior. "Continuar curso" si ya avanzó
-        // algo, "Comenzar curso" si todavía no.
-        ?>
-        <div class="card p-3 mt-3" style="max-width:480px;">
-          <a href="?action=leccion&id=<?= (int) $siguienteLeccionCurso['id'] ?>" class="btn" style="background:#f7931e;color:#fff;"><?= $porcentaje > 0 ? 'Continuar curso' : 'Comenzar curso' ?></a>
-        </div>
-      <?php endif; ?>
     </div>
 
     <aside class="pf-detalle-sidebar" id="temarioSidebar">
-      <h2 class="h6 fw-bold mb-3">Contenido del curso</h2>
-      <div class="list-group">
-        <?php foreach ($lecciones as $leccion): ?>
+      <div class="pf-course-syllabus-header">
+        <div>
+          <span>Tu recorrido</span>
+          <h2>Contenido del curso</h2>
+        </div>
+        <button type="button" class="btn-close pf-course-syllabus-close" aria-label="Cerrar contenido"></button>
+      </div>
+      <?php if ($tieneAcceso): ?>
+        <div class="pf-course-syllabus-progress"><span><?= $leccionesCompletadasCantidad ?> completadas</span><strong><?= $porcentaje ?>%</strong></div>
+      <?php endif; ?>
+      <div class="pf-course-syllabus-list">
+        <?php foreach ($lecciones as $indiceLeccion => $leccion): ?>
           <?php $desbloqueada = $tieneAcceso || (int) $leccion['vista_previa'] === 1; ?>
           <?php $completada = !empty($completadas[(int) $leccion['id']]); ?>
+          <?php $esSiguiente = $siguienteLeccionCurso && (int) $siguienteLeccionCurso['id'] === (int) $leccion['id'] && !$completada; ?>
           <?php if ($desbloqueada): ?>
-            <div class="list-group-item d-flex justify-content-between align-items-center<?= $completada ? ' pf-leccion-completada' : '' ?>">
-              <a href="?action=leccion&id=<?= (int) $leccion['id'] ?>" class="text-decoration-none flex-grow-1">
-                <?php if ($completada): ?><i class="bi bi-check-circle-fill text-success"></i><?php endif; ?>
-                <?= htmlspecialchars($leccion['titulo']) ?>
+            <div class="pf-course-lesson<?= $completada ? ' is-complete' : '' ?><?= $esSiguiente ? ' is-next' : '' ?>">
+              <a href="?action=leccion&id=<?= (int) $leccion['id'] ?>" class="pf-course-lesson-main">
+                <span class="pf-course-lesson-number"><?= $completada ? '<i class="bi bi-check-lg"></i>' : $indiceLeccion + 1 ?></span>
+                <span class="pf-course-lesson-copy">
+                  <?php if ($esSiguiente): ?><small>Siguiente lección</small><?php endif; ?>
+                  <strong><?= htmlspecialchars($leccion['titulo']) ?></strong>
+                  <span>
+                    <?= $leccion['tipo_contenido'] === 'quiz' ? 'Evaluación' : 'Lección' ?>
+                    <?php if ((int) ($leccion['duracion_min'] ?? 0) > 0): ?> · <?= (int) $leccion['duracion_min'] ?> min<?php endif; ?>
+                    <?php if (!$tieneAcceso): ?> · Demo gratuita<?php endif; ?>
+                  </span>
+                </span>
               </a>
-              <?php if ($esAdminCurso && $leccion['estado_publicacion'] === 'borrador'): ?><span class="badge bg-secondary me-2">Borrador</span><?php endif; ?>
-              <?php if (!$tieneAcceso): ?><span class="badge bg-info me-2">Demo</span><?php endif; ?>
+              <?php if ($esAdminCurso && $leccion['estado_publicacion'] === 'borrador'): ?><span class="badge bg-secondary">Borrador</span><?php endif; ?>
               <?php if ($tieneAcceso): ?>
-                <a href="<?= $leccion['foro_url'] ? htmlspecialchars(navbar_href($leccion['foro_url'], '../')) : 'foro/curso.php?curso_id=' . $cursoId . '&leccion_id=' . (int) $leccion['id'] ?>" class="text-muted small" title="Discutir esta lección en el foro">
+                <a href="<?= $leccion['foro_url'] ? htmlspecialchars(navbar_href($leccion['foro_url'], '../')) : 'foro/curso.php?curso_id=' . $cursoId . '&leccion_id=' . (int) $leccion['id'] ?>" class="pf-course-lesson-chat" title="Discutir esta lección en el foro" aria-label="Discutir <?= htmlspecialchars($leccion['titulo']) ?> en el foro">
                   <i class="bi bi-chat-square-text"></i>
                 </a>
               <?php endif; ?>
             </div>
           <?php else: ?>
-            <span class="list-group-item d-flex justify-content-between align-items-center text-muted">
-              <span><i class="bi bi-lock-fill"></i> <?= htmlspecialchars($leccion['titulo']) ?></span>
+            <span class="pf-course-lesson is-locked">
+              <span class="pf-course-lesson-number"><i class="bi bi-lock-fill"></i></span>
+              <span class="pf-course-lesson-copy"><strong><?= htmlspecialchars($leccion['titulo']) ?></strong><span>Disponible con acceso completo</span></span>
             </span>
           <?php endif; ?>
         <?php endforeach; ?>
@@ -387,6 +480,7 @@ $respuestasCurso = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : [];
     </aside>
   </div>
 </div>
+</main>
 
 <?php if ($puedeCalificar): ?>
 <script>
@@ -508,67 +602,37 @@ $respuestasCurso = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : [];
 </script>
 <?php endif; ?>
 
-<style>
-  /* Layout tipo Udemy: contenido a la izquierda, temario a la derecha —
-     mismo criterio de "panel lateral" ya usado en checkout.php/membresia.php
-     (.pf-checkout-side), adaptado aquí a un panel OCULTABLE (no siempre
-     visible): el cliente pidió que el temario se pueda plegar/mostrar, no
-     que compita de forma fija con el contenido en pantallas medianas. */
-  .pf-detalle-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 28px; align-items: start; }
-  .pf-detalle-grid.pf-detalle-sin-sidebar { grid-template-columns: minmax(0, 1fr); }
-  .pf-detalle-grid.pf-detalle-sin-sidebar > .pf-detalle-sidebar { display: none; }
-  .pf-detalle-sidebar {
-    background: var(--pf-surface, #fff);
-    border: 1px solid var(--pf-line, #e5e0d8);
-    border-radius: var(--pf-radius-lg, 12px);
-    padding: 18px;
-    position: sticky;
-    top: 90px;
-    max-height: calc(100vh - 110px);
-    overflow-y: auto;
-  }
-  @media (max-width: 900px) {
-    .pf-detalle-grid { grid-template-columns: minmax(0, 1fr); }
-    .pf-detalle-sidebar { position: static; max-height: none; }
-  }
-  .pf-detalle-tabs .nav-link { font-weight: 700; color: var(--pf-muted, #6c757d); }
-  .pf-detalle-tabs .nav-link.active { color: var(--pf-ink, #212529); border-bottom: 2px solid #f7931e; }
-  /* Lección completada en el temario lateral — mismo verde que el check,
-     para que resalte de un vistazo sin tener que leer el ícono. */
-  .pf-leccion-completada { background: rgba(25,135,84,0.06); }
-  .pf-leccion-completada a { color: var(--pf-ink, #212529); }
-</style>
 <script>
-  // Botón "Contenido del curso": en desktop solo agrega/quita la clase que
-  // colapsa la columna del grid (el temario ya vive en el DOM en todo
-  // momento, solo cambia si se muestra); en viewport angosto usa el
-  // Offcanvas nativo de Bootstrap (ya cargado por CDN en todo el sitio) —
-  // no había ningún componente de panel lateral ocultable ya construido en
-  // el proyecto, así que se usa el de Bootstrap en vez de inventar uno.
+  // El temario se repliega como columna en escritorio. En móvil se abre
+  // dentro del flujo y antes de la descripción: conserva contexto, permite
+  // hacer scroll por lecciones largas y no depende de alturas de WebView.
   (function () {
     const btn = document.getElementById('btnToggleTemario');
     const grid = document.querySelector('.pf-detalle-grid');
     const sidebar = document.getElementById('temarioSidebar');
+    const cerrar = sidebar && sidebar.querySelector('.pf-course-syllabus-close');
     if (!btn || !grid || !sidebar) return;
 
     function esMovil() { return window.matchMedia('(max-width: 900px)').matches; }
-
-    let offcanvasInstancia = null;
-    function offcanvas() {
-      if (!offcanvasInstancia) {
-        sidebar.classList.add('offcanvas', 'offcanvas-end');
-        offcanvasInstancia = new bootstrap.Offcanvas(sidebar);
-      }
-      return offcanvasInstancia;
-    }
-
-    btn.addEventListener('click', function () {
+    if (esMovil()) btn.setAttribute('aria-expanded', 'false');
+    function alternar() {
       if (esMovil()) {
-        offcanvas().toggle();
+        const abierto = grid.classList.toggle('pf-temario-movil-abierto');
+        btn.setAttribute('aria-expanded', abierto ? 'true' : 'false');
+        if (abierto) sidebar.scrollIntoView({ behavior: 'smooth', block: 'start' });
         return;
       }
       const oculto = grid.classList.toggle('pf-detalle-sin-sidebar');
       btn.setAttribute('aria-expanded', oculto ? 'false' : 'true');
+    }
+    btn.addEventListener('click', alternar);
+    if (cerrar) cerrar.addEventListener('click', function () {
+      grid.classList.remove('pf-temario-movil-abierto');
+      btn.setAttribute('aria-expanded', 'false');
+      btn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    window.addEventListener('resize', function () {
+      if (!esMovil()) grid.classList.remove('pf-temario-movil-abierto');
     });
   })();
 

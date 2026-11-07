@@ -12,6 +12,15 @@ comisiones_capturar_referencia($conn);
 // bajo el output_buffering de php.ini (4096 bytes) — dejó de alcanzar en
 // cuanto el navbar creció con el dropdown de notificaciones.
 ob_start();
+// El Wizard de una lección se abre en un modal sobre la misma página (para
+// no cortar el audio en reproducción, ver _quiz_dinamico_contexto.php) — esta
+// petición Ajax responde solo el fragmento de content/quiz_dinamico.php, sin
+// navbar/head/footer, igual que ya hace panel/dashboard.php con sus pestañas.
+if (($_GET['action'] ?? '') === 'quiz_dinamico' && es_peticion_ajax()) {
+  include 'content/quiz_dinamico.php';
+  ob_end_flush();
+  exit;
+}
 ?>
 <!DOCTYPE html>
 <html lang="es">

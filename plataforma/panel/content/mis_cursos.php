@@ -3,7 +3,9 @@
 // bajo la pestaña "Mi aprendizaje"; separado en pestañas propias a pedido del
 // usuario (2026-09-08). El widget "Explora el contenido" se queda aquí, al
 // pie, porque es el lugar más natural para descubrir el siguiente curso.
+require_once __DIR__ . '/../../backend/certificados.php';
 $usuarioPerfilId = (int) $_SESSION['usuario_perfil_id'];
+emitir_certificados_pendientes_usuario($usuarioPerfilId);
 $esMiembro = usuario_tiene_membresia_activa($usuarioPerfilId);
 
 // Un curso incluido_membresia=1 se lista aquí también para un miembro
@@ -16,7 +18,9 @@ $stmt = $conn->prepare(
     "SELECT c.id, c.titulo, c.slug, c.imagen_portada, c.incluido_membresia,
             (SELECT COUNT(*) FROM lecciones WHERE curso_id = c.id) AS total_lecciones,
             (SELECT COUNT(*) FROM progreso WHERE curso_id = c.id AND usuario_id = ? AND completado = 1) AS completadas,
-            cert.codigo AS codigo_certificado
+            (SELECT COUNT(*) FROM progreso WHERE curso_id = c.id AND usuario_id = ?) AS registros_progreso,
+            cert.codigo AS codigo_certificado,
+            c.certificado_modo, c.certificado_fecha
      FROM cursos c
      LEFT JOIN pagos p ON p.curso_id = c.id AND p.usuario_id = ? AND p.estado = 'confirmado'
      LEFT JOIN curso_inscripciones ci ON ci.curso_id = c.id AND ci.usuario_id = ?
@@ -24,7 +28,7 @@ $stmt = $conn->prepare(
      WHERE c.activo = 1 AND (p.id IS NOT NULL OR ci.id IS NOT NULL$filtroMembresiaCursos)
      GROUP BY c.id"
 );
-$stmt->bind_param('iiii', $usuarioPerfilId, $usuarioPerfilId, $usuarioPerfilId, $usuarioPerfilId);
+$stmt->bind_param('iiiii', $usuarioPerfilId, $usuarioPerfilId, $usuarioPerfilId, $usuarioPerfilId, $usuarioPerfilId);
 $stmt->execute();
 $misCursos = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmt->close();
@@ -59,7 +63,7 @@ usort($contenidoExplorable, fn($a, $b) => strtotime($b['fecha']) <=> strtotime($
     <?php foreach ($misCursos as $curso): ?>
       <?php
       $porcentaje = $curso['total_lecciones'] > 0 ? (int) round($curso['completadas'] / $curso['total_lecciones'] * 100) : 0;
-      $labelCtaMisCursos = $porcentaje > 0 ? 'Seguir estudiando' : 'Comenzar a estudiar';
+      $labelCtaMisCursos = (int) $curso['registros_progreso'] > 0 ? 'Seguir estudiando' : 'Comenzar a estudiar';
       $accesoPorMembresiaMisCursos = $esMiembro && (int) $curso['incluido_membresia'] === 1;
       ?>
       <div class="col">
@@ -77,6 +81,10 @@ usort($contenidoExplorable, fn($a, $b) => strtotime($b['fecha']) <=> strtotime($
             <div class="mt-auto d-flex gap-2">
               <?php if ($curso['codigo_certificado']): ?>
                 <a href="../certificado.php?codigo=<?= urlencode($curso['codigo_certificado']) ?>" class="btn btn-outline-secondary btn-sm">Certificado</a>
+              <?php elseif ($porcentaje >= 100 && $curso['certificado_modo'] === 'pausado'): ?>
+                <span class="small text-muted align-self-center">Certificado pendiente de liberación</span>
+              <?php elseif ($porcentaje >= 100 && $curso['certificado_modo'] === 'fecha' && $curso['certificado_fecha']): ?>
+                <span class="small text-muted align-self-center">Disponible desde <?= htmlspecialchars(date('d/m/Y H:i', strtotime($curso['certificado_fecha']))) ?></span>
               <?php endif; ?>
               <a href="../index.php?action=curso&slug=<?= urlencode($curso['slug']) ?>&ver=1" class="btn btn-sm fw-bold" style="background:#F6C500;color:#171717;"><?= htmlspecialchars($labelCtaMisCursos) ?></a>
             </div>

@@ -2,9 +2,11 @@
 require_once __DIR__ . '/../../backend/auth.php';
 require_once __DIR__ . '/../../backend/certificados.php';
 require_once __DIR__ . '/../../backend/mailer.php';
+require_once __DIR__ . '/../../backend/pagos/combo_helper.php';
 require_once __DIR__ . '/_filtro_tipo_usuario.php';
 require_role('admin');
 requerir_csrf_form();
+pagos_combo_asegurar_esquema($conn);
 
 $estadoBadge = [
     'pendiente' => 'bg-warning', 'confirmado' => 'bg-success', 'rechazado' => 'bg-danger',
@@ -30,6 +32,8 @@ $filtroModoSql = $filtroTipoPagos ? "WHERE {$filtroTipoPagos}" : '';
 
 $sqlPagos = "SELECT p.*, u.username_cache, u.email_cache,
             COALESCE(c.titulo, e.titulo, pr.nombre) AS articulo,
+            cm.nombre AS combo_membresia_nombre,
+            cs.estado AS combo_estado, cs.fecha_inicio AS combo_fecha_inicio,
             c.slug AS curso_slug, e.slug AS evento_slug, pr.slug AS producto_slug,
             CASE WHEN p.curso_id IS NOT NULL THEN 'Curso' WHEN p.evento_id IS NOT NULL THEN 'Evento' ELSE 'Producto' END AS tipo
      FROM pagos p
@@ -37,6 +41,8 @@ $sqlPagos = "SELECT p.*, u.username_cache, u.email_cache,
      LEFT JOIN cursos c ON c.id = p.curso_id
      LEFT JOIN eventos e ON e.id = p.evento_id
      LEFT JOIN productos pr ON pr.id = p.producto_id
+     LEFT JOIN membresia_suscripciones cs ON cs.stripe_subscription_id = p.combo_suscripcion_id
+     LEFT JOIN membresias cm ON cm.id = cs.membresia_id
      {$filtroModoSql}
      ORDER BY (p.estado = 'pendiente') DESC, p.created_at DESC";
 $pagos = $conn->query($sqlPagos)->fetch_all(MYSQLI_ASSOC);
@@ -49,7 +55,7 @@ $pagos = $conn->query($sqlPagos)->fetch_all(MYSQLI_ASSOC);
 // — aquí solo se listan, con un enlace directo a esa pantalla.
 $filtroTipoMembresias = pf_filtro_tipo_usuario_sql($modoFiltro, 'u', 's.modo');
 $filtroModoSqlMembresias = $filtroTipoMembresias ? "WHERE {$filtroTipoMembresias}" : '';
-$sqlMembresias = "SELECT s.id, s.usuario_id, s.metodo, s.modo, s.estado, s.comprobante_url, s.created_at,
+$sqlMembresias = "SELECT s.id, s.usuario_id, s.metodo, s.modo, s.estado, s.stripe_subscription_id, s.comprobante_url, s.created_at,
             u.username_cache, u.email_cache, m.nombre AS articulo, m.precio AS monto
      FROM membresia_suscripciones s
      JOIN usuarios_perfil u ON u.id = s.usuario_id
@@ -58,30 +64,14 @@ $sqlMembresias = "SELECT s.id, s.usuario_id, s.metodo, s.modo, s.estado, s.compr
      ORDER BY (s.estado = 'pendiente') DESC, s.created_at DESC";
 $membresiasPagos = $conn->query($sqlMembresias)->fetch_all(MYSQLI_ASSOC);
 
-// Normaliza ambas fuentes a la misma forma para poder recorrerlas juntas,
-// ordenadas por igual (pendientes primero, luego más recientes) sin
-// importar de qué tabla vino cada fila.
-$movimientos = [];
-foreach ($pagos as $p) {
-    $p['origen'] = 'pago';
-    $movimientos[] = $p;
-}
-foreach ($membresiasPagos as $s) {
-    $s['origen'] = 'membresia';
-    $s['tipo'] = 'Membresía';
-    $s['cantidad'] = null;
-    $s['metodo_pago'] = $s['metodo'];
-    $s['direccion_envio'] = null;
-    $s['curso_id'] = null;
-    $s['evento_id'] = null;
-    $s['producto_id'] = null;
-    $movimientos[] = $s;
-}
+// Una compra combinada es una sola operación comercial. La fila técnica del
+// PaymentIntent individual se fusiona con la suscripción y no se duplica.
+$movimientos = pagos_combinar_movimientos($pagos, $membresiasPagos);
 usort($movimientos, function ($a, $b) {
-    $aPendiente = $a['estado'] === 'pendiente';
-    $bPendiente = $b['estado'] === 'pendiente';
-    if ($aPendiente !== $bPendiente) {
-        return $bPendiente <=> $aPendiente;
+    $aRequiereRevision = $a['estado'] === 'pendiente' && $a['metodo_pago'] !== 'stripe';
+    $bRequiereRevision = $b['estado'] === 'pendiente' && $b['metodo_pago'] !== 'stripe';
+    if ($aRequiereRevision !== $bRequiereRevision) {
+        return $bRequiereRevision <=> $aRequiereRevision;
     }
     return strtotime($b['created_at']) <=> strtotime($a['created_at']);
 });
@@ -190,7 +180,7 @@ include __DIR__ . '/_header.php';
   </table>
   </div>
 <?php elseif ($tab === 'incompletos'): ?>
-  <p class="text-muted small">Intentos de pago con tarjeta que el usuario nunca terminó (cerró la pestaña, la tarjeta fue rechazada, etc.). No requieren ninguna decisión — Stripe ya los habría confirmado solo si el cobro se hubiera completado. Puedes eliminarlos para limpiar el historial.</p>
+  <div class="alert alert-info small"><strong>No son pagos por cobrar ni pendientes de aprobación.</strong> Son operaciones que Stripe todavía no confirmó: el usuario pudo cerrar la pestaña, cambiar de modalidad, generar un voucher aún no pagado o no terminar el formulario. Usa el enlace <strong>Stripe ↗</strong> para consultar el estado exacto antes de eliminar un registro.</div>
   <div class="table-responsive">
   <table class="table table-bordered bg-white">
     <thead><tr><th>Usuario</th><th>Tipo</th><th>Artículo</th><th>Cant.</th><th>Monto</th><th>Método</th><th>Fecha</th><th>Estado</th><th>Comprobante/Envío</th><th>Acciones</th></tr></thead>

@@ -6,8 +6,10 @@
 require_once __DIR__ . '/../../backend/auth.php';
 require_once __DIR__ . '/../../backend/certificados.php';
 require_once __DIR__ . '/../../backend/mailer.php';
+require_once __DIR__ . '/../../backend/pagos/combo_helper.php';
 require_role('admin');
 requerir_csrf_form();
+pagos_combo_asegurar_esquema($conn);
 
 $estadoBadge = [
     'pendiente' => 'bg-warning', 'confirmado' => 'bg-success', 'rechazado' => 'bg-danger',
@@ -38,6 +40,8 @@ $filtroModoSql = $modoFiltro === 'todos' ? '' : 'AND p.modo = ?';
 
 $sqlPagos = "SELECT p.*, u.username_cache, u.email_cache,
             COALESCE(c.titulo, e.titulo, pr.nombre) AS articulo,
+            cm.nombre AS combo_membresia_nombre,
+            cs.estado AS combo_estado, cs.fecha_inicio AS combo_fecha_inicio,
             c.slug AS curso_slug, e.slug AS evento_slug, pr.slug AS producto_slug,
             CASE WHEN p.curso_id IS NOT NULL THEN 'Curso' WHEN p.evento_id IS NOT NULL THEN 'Evento' ELSE 'Producto' END AS tipo
      FROM pagos p
@@ -45,6 +49,8 @@ $sqlPagos = "SELECT p.*, u.username_cache, u.email_cache,
      LEFT JOIN cursos c ON c.id = p.curso_id
      LEFT JOIN eventos e ON e.id = p.evento_id
      LEFT JOIN productos pr ON pr.id = p.producto_id
+     LEFT JOIN membresia_suscripciones cs ON cs.stripe_subscription_id = p.combo_suscripcion_id
+     LEFT JOIN membresias cm ON cm.id = cs.membresia_id
      WHERE p.usuario_id = ? {$filtroModoSql}
      ORDER BY (p.estado = 'pendiente') DESC, p.created_at DESC";
 $stmt = $conn->prepare($sqlPagos);
@@ -58,7 +64,7 @@ $pagos = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmt->close();
 
 $filtroModoSqlMembresias = $modoFiltro === 'todos' ? '' : 'AND s.modo = ?';
-$sqlMembresias = "SELECT s.id, s.usuario_id, s.metodo, s.modo, s.estado, s.comprobante_url, s.created_at,
+$sqlMembresias = "SELECT s.id, s.usuario_id, s.metodo, s.modo, s.estado, s.stripe_subscription_id, s.comprobante_url, s.created_at,
             u.username_cache, u.email_cache, m.nombre AS articulo, m.precio AS monto
      FROM membresia_suscripciones s
      JOIN usuarios_perfil u ON u.id = s.usuario_id
@@ -75,27 +81,12 @@ $stmt->execute();
 $membresiasPagos = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmt->close();
 
-$movimientos = [];
-foreach ($pagos as $p) {
-    $p['origen'] = 'pago';
-    $movimientos[] = $p;
-}
-foreach ($membresiasPagos as $s) {
-    $s['origen'] = 'membresia';
-    $s['tipo'] = 'Membresía';
-    $s['cantidad'] = null;
-    $s['metodo_pago'] = $s['metodo'];
-    $s['direccion_envio'] = null;
-    $s['curso_id'] = null;
-    $s['evento_id'] = null;
-    $s['producto_id'] = null;
-    $movimientos[] = $s;
-}
+$movimientos = pagos_combinar_movimientos($pagos, $membresiasPagos);
 usort($movimientos, function ($a, $b) {
-    $aPendiente = $a['estado'] === 'pendiente';
-    $bPendiente = $b['estado'] === 'pendiente';
-    if ($aPendiente !== $bPendiente) {
-        return $bPendiente <=> $aPendiente;
+    $aRequiereRevision = $a['estado'] === 'pendiente' && $a['metodo_pago'] !== 'stripe';
+    $bRequiereRevision = $b['estado'] === 'pendiente' && $b['metodo_pago'] !== 'stripe';
+    if ($aRequiereRevision !== $bRequiereRevision) {
+        return $bRequiereRevision <=> $aRequiereRevision;
     }
     return strtotime($b['created_at']) <=> strtotime($a['created_at']);
 });
@@ -115,6 +106,11 @@ include __DIR__ . '/_header.php';
     <a href="?usuario_id=<?= $usuarioId ?>&modo=prueba" class="btn <?= $modoFiltro === 'prueba' ? 'btn-primary' : 'btn-outline-primary' ?>">🧪 Prueba</a>
     <a href="?usuario_id=<?= $usuarioId ?>&modo=todos" class="btn <?= $modoFiltro === 'todos' ? 'btn-primary' : 'btn-outline-primary' ?>">Todos</a>
   </div>
+</div>
+<div class="alert alert-info small py-2">
+  <strong>Cómo leer los estados:</strong> “Pendiente de revisión” requiere validar un comprobante manualmente.
+  “Pago no completado” o “Suscripción no completada” significa que Stripe no confirmó el cobro y no requiere aprobación del administrador.
+  El enlace <strong>Stripe <i class="bi bi-box-arrow-up-right"></i></strong> abre la operación exacta para consultar su estado.
 </div>
 <div class="table-responsive">
 <table class="table table-bordered bg-white">

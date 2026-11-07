@@ -11,10 +11,11 @@ $usuarioIdCatalogo = (int) ($usuarioCatalogo['id'] ?? 0);
 $stmtCursosCatalogo = $conn->prepare(
     "SELECT id, titulo, slug, descripcion, precio, imagen_portada, gratuito, incluido_membresia, descuento_miembro_pct, created_at, 'curso' AS origen,
             (SELECT COUNT(*) FROM lecciones WHERE curso_id = cursos.id AND estado_publicacion = 'publicado') AS total_lecciones,
-            (SELECT COUNT(*) FROM progreso WHERE curso_id = cursos.id AND usuario_id = ? AND completado = 1) AS lecciones_completadas
+            (SELECT COUNT(*) FROM progreso WHERE curso_id = cursos.id AND usuario_id = ? AND completado = 1) AS lecciones_completadas,
+            (SELECT COUNT(*) FROM progreso WHERE curso_id = cursos.id AND usuario_id = ?) AS registros_progreso
      FROM cursos WHERE activo = 1"
 );
-$stmtCursosCatalogo->bind_param('i', $usuarioIdCatalogo);
+$stmtCursosCatalogo->bind_param('ii', $usuarioIdCatalogo, $usuarioIdCatalogo);
 $stmtCursosCatalogo->execute();
 $cursos = $stmtCursosCatalogo->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmtCursosCatalogo->close();
@@ -29,11 +30,12 @@ $stmtCursosCatalogo->close();
 $stmtEventosComoCursos = $conn->prepare(
     "SELECT id, titulo, slug, descripcion, precio, imagen_portada, gratuito, incluido_membresia, descuento_miembro_pct, created_at, 'evento' AS origen,
             (SELECT COUNT(*) FROM lecciones WHERE evento_id = eventos.id AND estado_publicacion = 'publicado') AS total_lecciones,
-            (SELECT COUNT(*) FROM progreso WHERE evento_id = eventos.id AND usuario_id = ? AND completado = 1) AS lecciones_completadas
+            (SELECT COUNT(*) FROM progreso WHERE evento_id = eventos.id AND usuario_id = ? AND completado = 1) AS lecciones_completadas,
+            (SELECT COUNT(*) FROM progreso WHERE evento_id = eventos.id AND usuario_id = ?) AS registros_progreso
      FROM eventos WHERE activo = 1 AND mostrar_en_cursos = 1 AND solo_miembros = 0
        AND video_grabado_url IS NOT NULL AND video_grabado_url <> '' AND fecha_inicio < NOW()"
 );
-$stmtEventosComoCursos->bind_param('i', $usuarioIdCatalogo);
+$stmtEventosComoCursos->bind_param('ii', $usuarioIdCatalogo, $usuarioIdCatalogo);
 $stmtEventosComoCursos->execute();
 $eventosComoCursos = $stmtEventosComoCursos->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmtEventosComoCursos->close();
@@ -43,14 +45,25 @@ usort($cursos, fn($a, $b) => [(int) $b['gratuito'], $b['created_at']] <=> [(int)
 
 $esMiembroCatalogo = $usuarioCatalogo && usuario_tiene_membresia_activa($usuarioCatalogo['id']);
 ?>
-<section class="py-5">
-  <div class="container py-4">
-    <div class="text-center mb-5">
-      <h2 class="fw-bold">Cursos</h2>
-      <p class="text-muted">Aprende a tu ritmo, con certificado al completar cada curso.</p>
+<section class="pf-course-catalog">
+  <header class="pf-course-catalog-hero">
+    <div class="pf-container">
+      <span class="pf-eyebrow">Aprendizaje a tu ritmo</span>
+      <h1>Cursos para llevar la práctica a tu vida</h1>
+      <p>Explora contenidos claros y aplicables. Comienza desde donde estás y avanza a tu propio ritmo.</p>
     </div>
-    <?php $buscadorId='buscarCursos'; $buscadorPlaceholder='Buscar cursos por título o descripción…'; include __DIR__.'/_catalogo_buscador.php'; ?>
-    <div class="row row-cols-1 row-cols-md-3 justify-content-center g-4">
+  </header>
+  <div class="pf-container pf-course-catalog-content">
+    <div class="pf-course-catalog-toolbar">
+      <div>
+        <h2>Explora los cursos</h2>
+        <p><?= count($cursos) ?> <?= count($cursos) === 1 ? 'contenido disponible' : 'contenidos disponibles' ?></p>
+      </div>
+      <div class="pf-course-search">
+        <?php $buscadorId='buscarCursos'; $buscadorPlaceholder='Buscar por título o descripción…'; include __DIR__.'/_catalogo_buscador.php'; ?>
+      </div>
+    </div>
+    <div class="pf-course-grid">
       <?php foreach ($cursos as $curso): ?>
         <?php
         $tieneAccesoDirectoCurso = $usuarioCatalogo && ($curso['origen'] === 'curso'
@@ -72,7 +85,7 @@ $esMiembroCatalogo = $usuarioCatalogo && usuario_tiene_membresia_activa($usuario
         $accesoPorMembresiaCurso = $ofertaCurso['estado'] === 'incluido_membresia';
         $tieneAccesoCurso = $tieneAccesoDirectoCurso || $accesoPorMembresiaCurso;
         $totalLeccionesCurso = (int) ($curso['total_lecciones'] ?? 0);
-        $tieneProgresoCurso = $totalLeccionesCurso > 0 && (int) ($curso['lecciones_completadas'] ?? 0) > 0;
+        $tieneProgresoCurso = (int) ($curso['registros_progreso'] ?? 0) > 0;
         // ?ver=1 salta la landing comercial (si el curso/evento tiene una
         // vinculada) — quien ya tiene acceso va directo al contenido, mismo
         // criterio que el botón "Enlace directo" del admin.
@@ -85,12 +98,20 @@ $esMiembroCatalogo = $usuarioCatalogo && usuario_tiene_membresia_activa($usuario
         $esPromoCurso = $ofertaCurso['estado'] === 'oferta' && in_array($ofertaCurso['oferta_modalidad'], ['promocion', 'preventa'], true);
         $esDescuentoMiembroCurso = $ofertaCurso['estado'] === 'oferta'
             && in_array($ofertaCurso['oferta_tipo'], ['descuento_miembro', 'combinado'], true);
+        $descripcionCursoTexto = trim(html_entity_decode(
+            strip_tags((string) $curso['descripcion']),
+            ENT_QUOTES | ENT_HTML5,
+            'UTF-8'
+        ));
         ?>
-        <div class="col pf-item-buscable" data-busqueda="<?=htmlspecialchars($curso['titulo'].' '.strip_tags((string)$curso['descripcion']),ENT_QUOTES)?>" style="max-width:360px;">
-          <div class="card h-100 border-0 shadow-sm pf-card-clicable" style="cursor:pointer;" data-href="<?= $hrefCurso ?>">
-            <img src="<?= htmlspecialchars($curso['imagen_portada'] ?: BASE_URL . '/../banner.png') ?>" class="card-img-top" style="height:160px;object-fit:cover;" alt="">
-            <div class="card-body d-flex flex-column">
-              <div class="d-flex flex-wrap align-items-center gap-1 mb-2">
+        <article class="pf-course-card-wrap pf-item-buscable" data-busqueda="<?=htmlspecialchars($curso['titulo'].' '.$descripcionCursoTexto,ENT_QUOTES)?>">
+          <div class="pf-course-card pf-card-clicable" data-href="<?= $hrefCurso ?>">
+            <div class="pf-course-card-media">
+              <img src="<?= htmlspecialchars($curso['imagen_portada'] ?: BASE_URL . '/../banner.png') ?>" alt="Portada de <?= htmlspecialchars($curso['titulo']) ?>">
+              <span class="pf-course-card-kind"><i class="bi <?= $curso['origen'] === 'evento' ? 'bi-play-circle' : 'bi-journal-bookmark' ?>"></i> <?= $curso['origen'] === 'evento' ? 'Grabación' : 'Curso' ?></span>
+            </div>
+            <div class="pf-course-card-body">
+              <div class="pf-course-card-badges">
                 <?php if ($tieneAccesoDirectoCurso): ?>
                   <span class="badge rounded-pill pf-badge-acceso">✔ Ya tienes acceso</span>
                 <?php elseif ($accesoPorMembresiaCurso): ?>
@@ -108,12 +129,15 @@ $esMiembroCatalogo = $usuarioCatalogo && usuario_tiene_membresia_activa($usuario
                   <span class="badge rounded-pill pf-badge-descuento-miembro d-inline-flex align-items-center gap-1"><img src="<?= htmlspecialchars(BASE_URL) ?>/img/logo-membresia-camino-arjuna-icono.png" class="pf-icono-membresia" alt=""> Descuento con membresía <?= number_format((float) $curso['descuento_miembro_pct'], 0) ?>%</span>
                 <?php endif; ?>
               </div>
-              <h3 class="h5 fw-bold"><?= htmlspecialchars($curso['titulo']) ?></h3>
-              <p class="small text-muted flex-grow-1"><?= htmlspecialchars(mb_strimwidth(trim(strip_tags((string) $curso['descripcion'])), 0, 120, '…')) ?></p>
-              <a href="<?= $hrefCurso ?>" class="small fw-semibold text-decoration-none d-block w-100 text-end mt-2" style="color:#171717;"><?= htmlspecialchars($labelCtaCurso) ?> →</a>
+              <h3><?= htmlspecialchars($curso['titulo']) ?></h3>
+              <p class="pf-course-card-description"><?= htmlspecialchars(mb_strimwidth($descripcionCursoTexto, 0, 155, '…')) ?></p>
+              <div class="pf-course-card-footer">
+                <span class="pf-course-card-lessons"><?= $totalLeccionesCurso > 0 ? '<i class="bi bi-collection-play"></i> ' . $totalLeccionesCurso . ' ' . ($totalLeccionesCurso === 1 ? 'lección' : 'lecciones') : '' ?></span>
+                <a href="<?= $hrefCurso ?>"><?= htmlspecialchars($labelCtaCurso) ?> <span aria-hidden="true">→</span></a>
+              </div>
             </div>
           </div>
-        </div>
+        </article>
       <?php endforeach; ?>
       <?php if (!$cursos): ?>
         <p class="text-muted text-center">Aún no hay cursos publicados.</p>

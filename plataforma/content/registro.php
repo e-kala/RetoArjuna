@@ -1,5 +1,6 @@
 <?php
-if (is_logged_in()) {
+$flujoGoogleApp = (string) ($_GET['google_app'] ?? '') === '1';
+if (is_logged_in() && !$flujoGoogleApp) {
     // Si ya hay sesión y de todos modos se llegó aquí con un volver (ej. un
     // CTA de landing que siempre enlaza a registro.php sin saber si ya está
     // logueado), hay que respetarlo — si no, este guard lo descarta antes de
@@ -18,20 +19,30 @@ $volverActual = (string) ($_GET['volver'] ?? '');
 // anterior (P03: "puede conocer la oferta antes de registrarse") — un
 // ?cupon= explícito en la URL actual siempre pisa el de sesión.
 $cuponActual = (string) ($_GET['cupon'] ?? ($_SESSION['cupon_pendiente'] ?? ''));
+$esAppWebView = stripos((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 'AcademiaArjunaApp/') !== false;
+$urlGoogleApp = 'google_app.php?google_app=1'
+    . ($volverActual !== '' ? '&volver=' . urlencode($volverActual) : '')
+    . ($cuponActual !== '' ? '&cupon=' . urlencode($cuponActual) : '');
 ?>
 <style>
   #registrationForm .form-control:focus { border-color: #F6C500; box-shadow: 0 0 0 .25rem rgba(246,197,0,.25); }
 </style>
-<div class="container" style="margin-top: 143px !important; margin-bottom: 60px;">
+<div class="container" style="margin-top: 143px; margin-bottom: 60px;">
   <div class="row justify-content-center">
     <div class="col-sm-8 col-md-6 col-lg-5">
-      <div class="text-center mb-4">
+      <div class="pf-auth-logo text-center mb-4">
         <img src="digital-creative/img/logo.png" alt="Reto Arjuna" style="height:44px;">
       </div>
       <div class="card border-0 shadow" style="border-radius:18px;overflow:hidden;">
         <div style="height:6px;background:linear-gradient(90deg,#F6C500,#B8860B);"></div>
         <div class="card-body p-4 p-md-5">
           <h1 class="h3 fw-bold text-center mb-4" style="color:var(--pf-ink);">Crea tu Cuenta Arjuna</h1>
+
+          <?php if ((string) ($_GET['app_error'] ?? '') === 'sesion_expirada'): ?>
+            <div class="alert alert-warning">El acceso desde Google expiró o ya fue utilizado. Inténtalo nuevamente desde la app.</div>
+          <?php elseif ($flujoGoogleApp): ?>
+            <div class="alert alert-info">Continúa con Google y volverás automáticamente a Academia Arjuna.</div>
+          <?php endif; ?>
 
           <form id="registrationForm">
             <input type="hidden" id="inputVolver" value="<?= htmlspecialchars($volverActual) ?>">
@@ -71,14 +82,22 @@ $cuponActual = (string) ($_GET['cupon'] ?? ($_SESSION['cupon_pendiente'] ?? ''))
             <span class="text-muted small">o continúa con</span>
             <hr class="flex-grow-1">
           </div>
-          <div id="g_id_onload"
-               data-client_id="<?= htmlspecialchars(GOOGLE_CLIENT_ID) ?>"
-               data-callback="handleGoogleLogin"
-               data-auto_prompt="false">
-          </div>
-          <div class="d-flex justify-content-center">
-            <div class="g_id_signin" data-type="standard" data-width="300"></div>
-          </div>
+          <?php if ($esAppWebView && !$flujoGoogleApp): ?>
+            <a href="<?= htmlspecialchars($urlGoogleApp) ?>"
+               class="btn btn-outline-dark btn-lg w-100 fw-semibold">
+              Continuar con Google
+            </a>
+            <p class="small text-muted text-center mt-2 mb-0">Se abrirá Google de forma segura en tu navegador.</p>
+          <?php else: ?>
+            <div id="g_id_onload"
+                 data-client_id="<?= htmlspecialchars(GOOGLE_CLIENT_ID) ?>"
+                 data-callback="handleGoogleLogin"
+                 data-auto_prompt="false">
+            </div>
+            <div class="d-flex justify-content-center">
+              <div class="g_id_signin" data-type="standard" data-width="300"></div>
+            </div>
+          <?php endif; ?>
           <?php endif; ?>
 
           <p class="text-center text-muted mt-4 mb-0">¿Ya tienes cuenta?
@@ -90,9 +109,32 @@ $cuponActual = (string) ($_GET['cupon'] ?? ($_SESSION['cupon_pendiente'] ?? ''))
   </div>
 </div>
 
-<?php if (config_esta_lista(GOOGLE_CLIENT_ID)): ?>
+<?php if (config_esta_lista(GOOGLE_CLIENT_ID) && (!$esAppWebView || $flujoGoogleApp)): ?>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
+  function terminarGoogleEnApp(redirectNormal) {
+    <?php if ($flujoGoogleApp): ?>
+    $.ajax({
+      url: 'backend/app_handoff_generar.php',
+      type: 'POST',
+      data: { csrf_token: <?= json_encode(csrf_token()) ?> },
+      dataType: 'json',
+      success: function (handoff) {
+        if (handoff.success && handoff.redirect) {
+          window.location.href = handoff.redirect;
+        } else {
+          $('#registroError').text(handoff.message || 'No se pudo volver a la app.').removeClass('d-none');
+        }
+      },
+      error: function () {
+        $('#registroError').text('No se pudo volver a la app. Inténtalo nuevamente.').removeClass('d-none');
+      }
+    });
+    <?php else: ?>
+    window.location.href = redirectNormal || 'panel/index.php';
+    <?php endif; ?>
+  }
+
   function handleGoogleLogin(response) {
     $.ajax({
       url: 'backend/google_auth.php',
@@ -106,7 +148,7 @@ $cuponActual = (string) ($_GET['cupon'] ?? ($_SESSION['cupon_pendiente'] ?? ''))
       dataType: 'json',
       success: function (data) {
         if (data.success) {
-          window.location.href = data.redirect || 'panel/index.php';
+          terminarGoogleEnApp(data.redirect);
         } else {
           $('#registroError').text(data.message || 'No se pudo iniciar sesión con Google.').removeClass('d-none');
         }

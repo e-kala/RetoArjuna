@@ -2,6 +2,7 @@
 // Bloque reutilizable dentro de curso/evento/producto. Espera:
 // $promocionEmbebida (array), $promocionTipoItem (string).
 $pe = $promocionEmbebida;
+$promoCamposDeshabilitados = empty($pe['activo']);
 $precioRegularOferta = (float) ($promocionPrecioRegular ?? 0);
 $precioActualOferta = '';
 if (!empty($pe['id']) || !empty($pe['valor'])) {
@@ -17,26 +18,26 @@ if (!empty($pe['id']) || !empty($pe['valor'])) {
       <input type="checkbox" class="form-check-input" role="switch" name="promo_activa" id="promo_activa" <?= !empty($pe['activo']) ? 'checked' : '' ?>>
       <label class="form-check-label" for="promo_activa">Activar oferta pública</label>
     </div>
-    <div class="col-md-4"><label class="form-label">Modalidad</label><select class="form-select" name="promo_modalidad">
+    <div class="col-md-4"><label class="form-label">Modalidad</label><select class="form-select" name="promo_modalidad" data-promo-field <?= $promoCamposDeshabilitados ? 'disabled' : '' ?>>
       <option value="promocion" <?= ($pe['modalidad'] ?? '') === 'promocion' ? 'selected' : '' ?>>Promoción</option>
       <?php if ($promocionTipoItem === 'curso'): ?><option value="preventa" <?= ($pe['modalidad'] ?? '') === 'preventa' ? 'selected' : '' ?>>Preventa</option><?php endif; ?>
     </select></div>
-    <div class="col-md-8"><label class="form-label">Nombre visible</label><input class="form-control" name="promo_nombre" value="<?= htmlspecialchars((string) ($pe['nombre'] ?? '')) ?>" placeholder="Ej. Preventa fundadores"></div>
-    <input type="hidden" name="promo_tipo_descuento" value="precio_fijo">
+    <div class="col-md-8"><label class="form-label">Nombre visible</label><input class="form-control" name="promo_nombre" value="<?= htmlspecialchars((string) ($pe['nombre'] ?? '')) ?>" placeholder="Ej. Preventa fundadores" data-promo-field <?= $promoCamposDeshabilitados ? 'disabled' : '' ?>></div>
+    <input type="hidden" name="promo_tipo_descuento" value="precio_fijo" data-promo-field <?= $promoCamposDeshabilitados ? 'disabled' : '' ?>>
     <div class="col-md-4">
       <label class="form-label" for="promo_precio_regular">Precio regular (tachado)</label>
-      <div class="input-group"><span class="input-group-text">$</span><input type="number" step="0.01" min="0.01" class="form-control" name="promo_precio_regular" id="promo_precio_regular" value="<?= htmlspecialchars(number_format($precioRegularOferta, 2, '.', '')) ?>"></div>
+      <div class="input-group"><span class="input-group-text">$</span><input type="number" step="0.01" min="0.01" class="form-control" name="promo_precio_regular" id="promo_precio_regular" value="<?= $precioRegularOferta > 0 ? htmlspecialchars(number_format($precioRegularOferta, 2, '.', '')) : '' ?>" data-promo-field <?= $promoCamposDeshabilitados ? 'disabled' : '' ?>></div>
     </div>
     <div class="col-md-4">
       <label class="form-label" for="promo_valor">Precio actual de la oferta</label>
-      <div class="input-group"><span class="input-group-text">$</span><input type="number" step="0.01" min="0" class="form-control" name="promo_valor" id="promo_valor" value="<?= $precioActualOferta === '' ? '' : htmlspecialchars(number_format((float) $precioActualOferta, 2, '.', '')) ?>"></div>
+      <div class="input-group"><span class="input-group-text">$</span><input type="number" step="0.01" min="0" class="form-control" name="promo_valor" id="promo_valor" value="<?= $precioActualOferta === '' ? '' : htmlspecialchars(number_format((float) $precioActualOferta, 2, '.', '')) ?>" data-promo-field <?= $promoCamposDeshabilitados ? 'disabled' : '' ?>></div>
     </div>
     <div class="col-md-4 form-check form-switch mt-5 ps-5">
-      <input type="checkbox" class="form-check-input" role="switch" name="promo_combinable" id="promo_combinable" <?= !empty($pe['combinable']) ? 'checked' : '' ?>>
+      <input type="checkbox" class="form-check-input" role="switch" name="promo_combinable" id="promo_combinable" <?= !empty($pe['combinable']) ? 'checked' : '' ?> data-promo-field <?= $promoCamposDeshabilitados ? 'disabled' : '' ?>>
       <label class="form-check-label" for="promo_combinable">Acumular con membresía/cupón</label>
     </div>
-    <div class="col-md-6"><label class="form-label">Inicio (opcional)</label><input type="datetime-local" class="form-control" name="promo_fecha_inicio" value="<?= htmlspecialchars(str_replace(' ', 'T', substr((string) ($pe['fecha_inicio'] ?? ''), 0, 16))) ?>"></div>
-    <div class="col-md-6"><label class="form-label">Fin (opcional)</label><input type="datetime-local" class="form-control" name="promo_fecha_fin" value="<?= htmlspecialchars(str_replace(' ', 'T', substr((string) ($pe['fecha_fin'] ?? ''), 0, 16))) ?>"></div>
+    <div class="col-md-6"><label class="form-label">Inicio (opcional)</label><input type="datetime-local" class="form-control" name="promo_fecha_inicio" value="<?= htmlspecialchars(str_replace(' ', 'T', substr((string) ($pe['fecha_inicio'] ?? ''), 0, 16))) ?>" data-promo-field <?= $promoCamposDeshabilitados ? 'disabled' : '' ?>></div>
+    <div class="col-md-6"><label class="form-label">Fin (opcional)</label><input type="datetime-local" class="form-control" name="promo_fecha_fin" value="<?= htmlspecialchars(str_replace(' ', 'T', substr((string) ($pe['fecha_fin'] ?? ''), 0, 16))) ?>" data-promo-field <?= $promoCamposDeshabilitados ? 'disabled' : '' ?>></div>
     <div class="col-12">
       <div class="rounded border bg-light p-3" aria-live="polite">
         <span class="text-muted text-decoration-line-through me-2" id="promo_vista_regular"></span>
@@ -51,6 +52,7 @@ if (!empty($pe['id']) || !empty($pe['valor'])) {
 (function () {
   const regular = document.getElementById('promo_precio_regular');
   const actual = document.getElementById('promo_valor');
+  const activa = document.getElementById('promo_activa');
   const precioPrincipal = document.querySelector('input[name="precio"]');
   const modalidad = document.querySelector('select[name="promo_modalidad"]');
   const salidaRegular = document.getElementById('promo_vista_regular');
@@ -72,6 +74,13 @@ if (!empty($pe['id']) || !empty($pe['valor'])) {
   });
   actual.addEventListener('input', actualizarVista);
   if (modalidad) modalidad.addEventListener('change', actualizarVista);
+  activa.addEventListener('change', function () {
+    document.querySelectorAll('[data-promo-field]').forEach(function (campo) {
+      campo.disabled = !activa.checked;
+    });
+    if (activa.checked && !regular.value && precioPrincipal) regular.value = precioPrincipal.value;
+    actualizarVista();
+  });
   actualizarVista();
 })();
 </script>

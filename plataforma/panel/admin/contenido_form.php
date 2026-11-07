@@ -7,11 +7,14 @@
 // que migra los datos en vez de tener que volver a capturarlos aquí.
 require_once __DIR__ . '/../../backend/auth.php';
 require_once __DIR__ . '/../../backend/uploads.php';
+require_once __DIR__ . '/../../backend/landing_pages.php';
+require_once __DIR__ . '/../../backend/certificados.php';
 require_once __DIR__ . '/../../foro/backend/foro_helpers.php';
 require_once __DIR__ . '/_promocion_embebida_helper.php';
-require_once __DIR__ . '/../../backend/quiz_dinamico.php';
 require_role('admin');
 requerir_csrf_form();
+landing_asegurar_esquema($conn);
+certificados_asegurar_configuracion($conn);
 
 $id = (int) ($_GET['id'] ?? $_POST['id'] ?? 0);
 $tipo = $_GET['tipo'] ?? $_POST['tipo'] ?? 'curso';
@@ -20,7 +23,8 @@ $tipo = in_array($tipo, ['curso', 'evento'], true) ? $tipo : 'curso';
 $curso = ['titulo' => '', 'slug' => '', 'descripcion' => '', 'nivel' => 'principiante', 'duracion_horas' => '',
           'precio' => 0, 'imagen_portada' => '', 'foro_url' => '', 'whatsapp_grupo_url' => '', 'whatsapp_grupo_texto' => '',
           'gratuito' => 0, 'incluido_membresia' => 0,
-          'descuento_miembro_pct' => '', 'activo' => 1, 'mostrar_codigo_promocion' => 0];
+          'descuento_miembro_pct' => '', 'activo' => 1, 'mostrar_codigo_promocion' => 0,
+          'certificado_modo' => 'pausado', 'certificado_fecha' => null];
 $evento = ['titulo' => '', 'slug' => '', 'descripcion' => '', 'contenido' => '', 'tipo' => 'online', 'ubicacion' => '',
            'fecha_inicio' => '', 'fecha_fin' => '', 'cupo_maximo' => '', 'precio' => 0,
            'imagen_portada' => '', 'foro_url' => '', 'whatsapp_grupo_url' => '', 'whatsapp_grupo_texto' => '',
@@ -55,10 +59,10 @@ if ($id) {
     $regalo = $regalo ?: $regaloDefault;
 }
 
-// Flujo de venta: landing comercial a la que se redirige a un visitante sin
-// acceso (ver curso_detalle.php/evento_detalle.php) — solo landings activas,
-// para no poder enlazar una que ni siquiera se puede visitar hoy.
-$landingsDisponibles = $conn->query('SELECT id, titulo, slug FROM landing_pages WHERE activo = 1 ORDER BY titulo')->fetch_all(MYSQLI_ASSOC);
+// Flujo de venta: también se muestran las landings dinámicas que todavía son
+// borrador. Ocultarlas hacía parecer que no se habían guardado; el estado se
+// indica en cada opción para que el admin sepa si aún debe publicarla.
+$landingsDisponibles = $conn->query("SELECT id, titulo, titulo_interno, slug, modo, activo FROM landing_pages ORDER BY activo DESC, COALESCE(NULLIF(titulo_interno, ''), titulo)")->fetch_all(MYSQLI_ASSOC);
 $rutasDisponibles = $conn->query('SELECT id, titulo, estado FROM rutas_aprendizaje ORDER BY orden, titulo')->fetch_all(MYSQLI_ASSOC);
 $rutasVinculadas = [];
 if ($id) {
@@ -72,14 +76,6 @@ $sugerenciaActual = null;
 if ($id) {
     $stmt=$conn->prepare('SELECT destino_tipo,destino_id FROM contenido_sugerencias WHERE origen_tipo=? AND origen_id=?');
     $stmt->bind_param('si',$tipo,$id);$stmt->execute();$sugerenciaActual=$stmt->get_result()->fetch_assoc();$stmt->close();
-}
-
-$quizzesDisponibles = $conn->query("SELECT id, titulo, estado FROM quiz_dinamico ORDER BY titulo")->fetch_all(MYSQLI_ASSOC);
-$quizzesVinculados = [];
-if ($id) {
-    $stmt = $conn->prepare('SELECT quiz_id FROM quiz_dinamico_contenidos WHERE tipo_contenido=? AND contenido_id=?');
-    $stmt->bind_param('si', $tipo, $id); $stmt->execute();
-    $quizzesVinculados = array_map('intval', array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'quiz_id')); $stmt->close();
 }
 
 $error = '';
@@ -229,16 +225,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if(in_array($destTipo,['curso','evento'],true)&&$destId>0&&!($destTipo===$tipoItem&&$destId===$itemId)){$stmt=$conn->prepare('INSERT INTO contenido_sugerencias(origen_tipo,origen_id,destino_tipo,destino_id) VALUES(?,?,?,?)');$stmt->bind_param('sisi',$tipoItem,$itemId,$destTipo,$destId);$stmt->execute();$stmt->close();}
     };
 
-    $guardarQuizzesDinamicos = function (int $itemId, string $tipoItem) use ($conn): void {
-        $seleccionados = array_values(array_unique(array_map('intval', $_POST['quiz_dinamico_ids'] ?? [])));
-        $stmt=$conn->prepare('SELECT quiz_id FROM quiz_dinamico_contenidos WHERE tipo_contenido=? AND contenido_id=?');$stmt->bind_param('si',$tipoItem,$itemId);$stmt->execute();$actuales=array_map('intval',array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC),'quiz_id'));$stmt->close();
-        foreach(array_diff($actuales,$seleccionados) as $qid){$stmt=$conn->prepare('DELETE FROM quiz_dinamico_contenidos WHERE quiz_id=? AND tipo_contenido=? AND contenido_id=?');$stmt->bind_param('isi',$qid,$tipoItem,$itemId);$stmt->execute();$stmt->close();}
-        foreach(array_diff($seleccionados,$actuales) as $qid){$stmt=$conn->prepare('INSERT INTO quiz_dinamico_contenidos(quiz_id,tipo_contenido,contenido_id) VALUES(?,?,?)');$stmt->bind_param('isi',$qid,$tipoItem,$itemId);$stmt->execute();$stmt->close();}
-    };
-
     if ($tipo === 'curso') {
         $nivel = $_POST['nivel'] ?? 'principiante';
         $duracion = $_POST['duracion_horas'] !== '' ? (float) $_POST['duracion_horas'] : null;
+        // El admin decide el momento exacto: apagado mientras el contenido
+        // sigue en desarrollo, encendido cuando el curso ya puede certificar.
+        $certificadoModo = isset($_POST['certificado_activo']) ? 'automatico' : 'pausado';
+        $certificadoFecha = null;
+        $certificadoConfigCambio = $id > 0 && (
+            (string) ($curso['certificado_modo'] ?? 'automatico') !== $certificadoModo
+            || (string) ($curso['certificado_fecha'] ?? '') !== (string) ($certificadoFecha ?? '')
+        );
         $imagen = (string) $curso['imagen_portada'];
         $foroUrl = trim($_POST['foro_url'] ?? '');
         $whatsappGrupoUrl = trim($_POST['whatsapp_grupo_url'] ?? '') ?: null;
@@ -254,18 +251,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($error === '') {
             $esNuevo = !$id;
             if ($id) {
-                $stmt = $conn->prepare('UPDATE cursos SET titulo=?, slug=?, descripcion=?, nivel=?, duracion_horas=?, precio=?, imagen_portada=?, foro_url=?, whatsapp_grupo_url=?, whatsapp_grupo_texto=?, gratuito=?, incluido_membresia=?, descuento_miembro_pct=?, activo=?, mostrar_codigo_promocion=?, landing_page_id=? WHERE id=?');
-                $stmt->bind_param('ssssddssssiidiiii', $titulo, $slug, $descripcion, $nivel, $duracion, $precio, $imagen, $foroUrl, $whatsappGrupoUrl, $whatsappGrupoTexto, $gratuito, $incluidoMembresia, $descuentoMiembroPct, $activo, $mostrarCodigoPromocion, $landingPageId, $id);
+                $stmt = $conn->prepare('UPDATE cursos SET titulo=?, slug=?, descripcion=?, nivel=?, duracion_horas=?, precio=?, imagen_portada=?, foro_url=?, whatsapp_grupo_url=?, whatsapp_grupo_texto=?, gratuito=?, incluido_membresia=?, descuento_miembro_pct=?, activo=?, mostrar_codigo_promocion=?, landing_page_id=?, certificado_modo=?, certificado_fecha=? WHERE id=?');
+                $stmt->bind_param('ssssddssssiidiiissi', $titulo, $slug, $descripcion, $nivel, $duracion, $precio, $imagen, $foroUrl, $whatsappGrupoUrl, $whatsappGrupoTexto, $gratuito, $incluidoMembresia, $descuentoMiembroPct, $activo, $mostrarCodigoPromocion, $landingPageId, $certificadoModo, $certificadoFecha, $id);
             } else {
-                $stmt = $conn->prepare('INSERT INTO cursos (titulo, slug, descripcion, nivel, duracion_horas, precio, imagen_portada, foro_url, whatsapp_grupo_url, whatsapp_grupo_texto, gratuito, incluido_membresia, descuento_miembro_pct, activo, mostrar_codigo_promocion, landing_page_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
-                $stmt->bind_param('ssssddssssiidiii', $titulo, $slug, $descripcion, $nivel, $duracion, $precio, $imagen, $foroUrl, $whatsappGrupoUrl, $whatsappGrupoTexto, $gratuito, $incluidoMembresia, $descuentoMiembroPct, $activo, $mostrarCodigoPromocion, $landingPageId);
+                $stmt = $conn->prepare('INSERT INTO cursos (titulo, slug, descripcion, nivel, duracion_horas, precio, imagen_portada, foro_url, whatsapp_grupo_url, whatsapp_grupo_texto, gratuito, incluido_membresia, descuento_miembro_pct, activo, mostrar_codigo_promocion, landing_page_id, certificado_modo, certificado_fecha) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+                $stmt->bind_param('ssssddssssiidiiiss', $titulo, $slug, $descripcion, $nivel, $duracion, $precio, $imagen, $foroUrl, $whatsappGrupoUrl, $whatsappGrupoTexto, $gratuito, $incluidoMembresia, $descuentoMiembroPct, $activo, $mostrarCodigoPromocion, $landingPageId, $certificadoModo, $certificadoFecha);
             }
             if ($stmt->execute()) {
                 $itemId = $id ?: $stmt->insert_id;
                 promocion_embebida_guardar($conn, 'curso', $itemId, $_POST, (int) ($promocionEmbebida['id'] ?? 0));
                 $guardarRegaloConfig($itemId, true);
                 $guardarOrientacion($itemId, 'curso');
-                $guardarQuizzesDinamicos($itemId, 'curso');
+                // Si el admin acaba de habilitar la emisión, también se
+                // atiende a quienes ya habían completado el material.
+                if ($certificadoConfigCambio) {
+                    emitir_certificados_pendientes_curso($itemId);
+                }
                 // Tema "ancla" del curso en el foro (ver foro_crear_tema_ancla())
                 // — nace oculto, sin comentarios, para que la pestaña "Preguntas
                 // y respuestas" embebida (content/curso_detalle.php) siempre
@@ -344,7 +345,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 promocion_embebida_guardar($conn, 'evento', $itemId, $_POST, (int) ($promocionEmbebida['id'] ?? 0));
                 $guardarRegaloConfig($itemId, false);
                 $guardarOrientacion($itemId, 'evento');
-                $guardarQuizzesDinamicos($itemId, 'evento');
                 // Evento regular — sincroniza a TODOS los miembros con
                 // membresía activa/gracia actuales, no solo a partir de
                 // ahora. Correr esto de nuevo en cada guardado de un evento
@@ -438,7 +438,7 @@ include __DIR__ . '/_header.php';
       <option value="">— Ninguna (mostrar esta página de venta normal) —</option>
       <?php foreach ($landingsDisponibles as $landing): ?>
         <option value="<?= (int) $landing['id'] ?>" <?= (int) ($item['landing_page_id'] ?? 0) === (int) $landing['id'] ? 'selected' : '' ?>>
-          <?= htmlspecialchars($landing['titulo']) ?> (<?= htmlspecialchars($landing['slug']) ?>)
+          <?= htmlspecialchars((string) ($landing['titulo_interno'] ?: $landing['titulo'])) ?> · público: <?= htmlspecialchars($landing['titulo']) ?> (<?= htmlspecialchars($landing['slug']) ?>) · <?= $landing['modo'] === 'dinamica' ? 'Dinámica' : 'HTML' ?> · <?= (int) $landing['activo'] === 1 ? 'Publicada' : 'Borrador' ?>
         </option>
       <?php endforeach; ?>
     </select>
@@ -446,7 +446,8 @@ include __DIR__ . '/_header.php';
       Si eliges una landing aquí, cualquier visitante que llegue a la página de este
       <?= $tipo ?> SIN acceso todavía (no comprado, ni incluido por membresía) se redirige
       automáticamente a esa landing en su lugar. Quien ya tiene acceso, y los admins, siguen
-      viendo esta página normal.
+      viendo esta página normal. Las landings en borrador también aparecen para que puedas
+      preparar la vinculación, pero debes publicarlas antes de dirigir visitantes hacia ellas.
     </p>
   </div>
 
@@ -473,11 +474,6 @@ include __DIR__ . '/_header.php';
   <details class="col-12 pf-editor-collapsible">
     <summary><strong>🧭 Orientación y rutas</strong><span>Ruta de aprendizaje y siguiente contenido sugerido</span></summary>
     <div class="p-3"><label class="form-label">Este contenido forma parte de</label><div class="row row-cols-1 row-cols-md-3 g-2 mb-3"><?php foreach($rutasDisponibles as $r):?><label class="col"><span class="border rounded p-2 d-block"><input type="checkbox" class="form-check-input me-1" name="ruta_ids[]" value="<?=(int)$r['id']?>" <?=in_array((int)$r['id'],$rutasVinculadas,true)?'checked':''?>> <?=htmlspecialchars($r['titulo'])?> <small class="text-muted">(<?=htmlspecialchars($r['estado'])?>)</small></span></label><?php endforeach;?><?php if(!$rutasDisponibles):?><p class="text-muted">Aún no hay rutas. <a href="ruta_form.php" target="_blank">Crear la primera ruta</a>.</p><?php endif;?></div><div class="d-flex gap-2 mb-3"><a href="ruta_form.php" target="_blank" class="btn btn-sm btn-outline-primary">+ Crear nueva ruta</a><a href="rutas.php" target="_blank" class="btn btn-sm btn-outline-secondary">Administrar orden y contenidos</a></div><label class="form-label">Contenido sugerido siguiente (fuera de una ruta)</label><div class="row g-2"><div class="col-md-3"><select class="form-select" name="sugerido_tipo" id="sugeridoTipo"><option value="">— Ninguno —</option><option value="curso" <?=($sugerenciaActual['destino_tipo']??'')==='curso'?'selected':''?>>Curso</option><option value="evento" <?=($sugerenciaActual['destino_tipo']??'')==='evento'?'selected':''?>>Evento</option></select></div><div class="col-md-9"><select class="form-select" name="sugerido_id" id="sugeridoId"></select></div></div></div>
-  </details>
-
-  <details class="col-12 pf-editor-collapsible">
-    <summary><strong>📝 Quizzes dinámicos</strong><span>Cuestionarios con ramificación anexados a este contenido</span></summary>
-    <div class="p-3"><label class="form-label">Quizzes anexados a este contenido</label><div class="row row-cols-1 row-cols-md-3 g-2 mb-3"><?php foreach($quizzesDisponibles as $q):?><label class="col"><span class="border rounded p-2 d-block"><input type="checkbox" class="form-check-input me-1" name="quiz_dinamico_ids[]" value="<?=(int)$q['id']?>" <?=in_array((int)$q['id'],$quizzesVinculados,true)?'checked':''?>> <?=htmlspecialchars($q['titulo'])?> <small class="text-muted">(<?=htmlspecialchars($q['estado'])?>)</small></span></label><?php endforeach;?><?php if(!$quizzesDisponibles):?><p class="text-muted">Aún no hay quizzes dinámicos. <a href="quiz_dinamico_form.php" target="_blank">Crear el primero</a>.</p><?php endif;?></div><div class="d-flex gap-2"><a href="quiz_dinamico_form.php" target="_blank" class="btn btn-sm btn-outline-primary">+ Crear nuevo quiz</a><a href="quiz_dinamico.php" target="_blank" class="btn btn-sm btn-outline-secondary">Administrar quizzes</a></div></div>
   </details>
 
   <details class="col-12 pf-editor-collapsible">
@@ -536,6 +532,16 @@ include __DIR__ . '/_header.php';
       <label class="form-label">Descuento para miembros (% opcional)</label>
       <input type="number" step="0.01" class="form-control" name="descuento_miembro_pct" value="<?= htmlspecialchars((string) $curso['descuento_miembro_pct']) ?>" placeholder="Ej. 20 — vacío = sin descuento de miembro">
       <div class="form-text">Solo aplica si NO está marcado "Incluido con membresía" (ese ya lo da gratis).</div>
+    </div>
+    <div class="col-12">
+      <div class="form-check form-switch p-3 ps-5 border rounded-3 bg-light">
+        <input type="checkbox" class="form-check-input" role="switch" name="certificado_activo" id="certificado_activo" <?= ($curso['certificado_modo'] ?? 'pausado') !== 'pausado' ? 'checked' : '' ?>>
+        <label class="form-check-label fw-bold" for="certificado_activo">Activar emisión de certificado</label>
+        <div class="form-text">
+          Apagado: nadie recibe certificado aunque termine todo el material disponible.
+          Actívalo cuando el curso esté completo; en ese momento se emitirán también los certificados pendientes de quienes ya terminaron.
+        </div>
+      </div>
     </div>
   <?php else: ?>
     <div class="col-md-4">
@@ -732,7 +738,7 @@ include __DIR__ . '/_header.php';
      curso/evento. Reusa procesar_subida_imagen() (uploads.php) para las
      imágenes que se insertan dentro del contenido — mismo subdir
      "contenido" para todas, sin importar si es curso o evento. -->
-<script src="../../assets/pf_editor.js?v=4"></script>
+<script src="../../assets/pf_editor.js?v=27"></script>
 <script>
   const contenidosSugeribles = {curso: <?=json_encode($cursosSugeribles)?>, evento: <?=json_encode($eventosSugeribles)?>};
   const sugeridoInicial = <?=json_encode($sugerenciaActual)?>;

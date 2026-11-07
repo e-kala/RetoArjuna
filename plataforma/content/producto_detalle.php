@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../backend/ofertas.php';
+require_once __DIR__ . '/_contenido_like.php';
 $slug = $_GET['slug'] ?? '';
 // Sin filtrar por activo aquí — un admin necesita poder ver un producto
 // oculto (ver el guard de abajo, justo después de saber si es admin).
@@ -60,7 +61,10 @@ if ($usuario && !$adquirido && !$agotado && ($_GET['auto'] ?? '') === '1') {
       <img src="<?= htmlspecialchars($producto['imagen'] ?: BASE_URL . '/../banner.png') ?>" class="img-fluid rounded" alt="">
     </div>
     <div class="col-md-7">
-      <h1><?= htmlspecialchars($producto['nombre']) ?></h1>
+      <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
+        <h1 class="mb-0"><?= htmlspecialchars($producto['nombre']) ?></h1>
+        <?php pf_contenido_like_boton($conn, 'producto', $productoId, $usuario); ?>
+      </div>
       <span class="badge mb-3" style="background:#f7931e;"><?= $producto['tipo'] === 'fisico' ? 'Físico' : 'Digital' ?></span>
       <div class="pf-contenido-html"><?= (string) $producto['descripcion'] ?></div>
 
@@ -68,7 +72,7 @@ if ($usuario && !$adquirido && !$agotado && ($_GET['auto'] ?? '') === '1') {
         <p class="h5 text-success mb-3">✔ Adquirido</p>
         <?php if ($producto['tipo'] === 'digital'): ?>
           <?php if ($producto['archivo_digital']): ?>
-            <?php $enlaceDescarga = preg_match('~^https?://~i', $producto['archivo_digital']) ? $producto['archivo_digital'] : BASE_URL . '/' . $producto['archivo_digital']; ?>
+            <?php $enlaceDescarga = preg_match('~^https?://~i', $producto['archivo_digital']) ? $producto['archivo_digital'] : BASE_URL . '/backend/producto_descarga.php?producto_id=' . $productoId; ?>
             <a href="<?= htmlspecialchars($enlaceDescarga) ?>" class="btn btn-outline-success" target="_blank">Descargar</a>
           <?php else: ?>
             <p class="text-muted">El archivo estará disponible pronto — revisa <a href="<?= BASE_URL ?>/panel/index.php?action=mis_compras">Mis compras</a> más tarde.</p>

@@ -62,14 +62,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'elimi
 // activo en el catálogo (si no hay nada que comprar, la pestaña no aporta
 // nada y solo confundiría).
 $hayCursosActivos = (bool) $conn->query('SELECT 1 FROM cursos WHERE activo = 1 LIMIT 1')->fetch_row();
-// "Mis quizzes" solo se muestra si el usuario ya tiene al menos una sesión
-// (en progreso o completada) — igual que mis_cursos, no aporta nada mostrar
-// una pestaña vacía a quien nunca ha visto un quiz dinámico.
-$stmtHayQuizzes = $conn->prepare('SELECT 1 FROM quiz_dinamico_sesiones WHERE usuario_id = ? LIMIT 1');
-$stmtHayQuizzes->bind_param('i', $usuarioPerfilId);
-$stmtHayQuizzes->execute();
-$hayQuizzesDelUsuario = (bool) $stmtHayQuizzes->get_result()->fetch_row();
-$stmtHayQuizzes->close();
+// "Mis Wizards" solo se muestra si el usuario ya tiene al menos una sesión.
+// La funcionalidad se despliega por etapas y producción puede tener todavía
+// el código compartido sin sus tablas. No consultar una tabla inexistente:
+// ese error sucede antes del primer byte de HTML y Android solo muestra una
+// pantalla blanca al entrar a "Mi espacio".
+$hayQuizzesDelUsuario = false;
+$tablaSesionesQuiz = $conn->query(
+    "SELECT 1 FROM information_schema.tables
+     WHERE table_schema = DATABASE() AND table_name = 'quiz_dinamico_sesiones'
+     LIMIT 1"
+);
+if ($tablaSesionesQuiz && $tablaSesionesQuiz->num_rows > 0) {
+    $stmtHayQuizzes = $conn->prepare('SELECT 1 FROM quiz_dinamico_sesiones WHERE usuario_id = ? AND es_preview=0 LIMIT 1');
+    $stmtHayQuizzes->bind_param('i', $usuarioPerfilId);
+    $stmtHayQuizzes->execute();
+    $hayQuizzesDelUsuario = (bool) $stmtHayQuizzes->get_result()->fetch_row();
+    $stmtHayQuizzes->close();
+}
+if ($tablaSesionesQuiz instanceof mysqli_result) {
+    $tablaSesionesQuiz->free();
+}
 $mapaContenidoPestanas = [
     'inicio' => 'content/inicio_aprendizaje.php',
     'mis_eventos' => 'content/mis_eventos.php',
@@ -77,9 +90,7 @@ $mapaContenidoPestanas = [
 if ($hayCursosActivos) {
     $mapaContenidoPestanas['mis_cursos'] = 'content/mis_cursos.php';
 }
-if ($hayQuizzesDelUsuario) {
-    $mapaContenidoPestanas['mis_quizzes'] = 'content/quiz_dinamico_resumen.php';
-}
+$mapaContenidoPestanas['mis_quizzes'] = 'content/quiz_dinamico_resumen.php';
 $mapaContenidoPestanas += [
     'mis_compras' => 'content/mis_compras.php',
     'reconocimientos' => 'content/reconocimientos.php',
@@ -109,12 +120,12 @@ if (es_peticion_ajax()) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Mi panel — Reto Arjuna</title>
+  <title>Mi espacio — Reto Arjuna</title>
   <link rel="icon" href="../digital-creative/img/favicon.ico">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.5/dist/css/bootstrap.min.css" rel="stylesheet"
     integrity="sha384-SgOJa3DmI69IUzQ2PVdRZhwQ+dy64/BUtbMJw1MZ8t5HZApcHrRKUc4W0kG879m7" crossorigin="anonymous">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.12.1/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="../assets/css/platform.css?v=3.11">
+  <link rel="stylesheet" href="../assets/css/platform.css?v=3.23">
   <style>
     /* Los content/*.php reutilizados (mis_compras, perfil) traen algunas clases
        de sb-admin-2 (panel/index.php) que aquí no se cargan — se preservan con
@@ -146,7 +157,7 @@ if (es_peticion_ajax()) {
       ?>
         <li class="nav-item">
           <a class="btn btn-sm pf-tab-link <?= $action === $accionPestana ? 'pf-tab-activa' : 'btn-outline-secondary' ?>" data-accion="<?= $accionPestana ?>" href="?action=<?= $accionPestana ?>">
-            <?= ['inicio' => 'Empieza aquí', 'mis_eventos' => 'Mis eventos', 'mis_cursos' => 'Mis cursos', 'mis_quizzes' => 'Mis quizzes', 'mis_compras' => 'Mis compras', 'reconocimientos' => 'Mis reconocimientos', 'mi_membresia' => 'Mi membresía', 'comisiones' => 'Promueve y gana', 'perfil' => 'Mi perfil'][$accionPestana] ?>
+            <?= ['inicio' => 'Empieza aquí', 'mis_eventos' => 'Mis eventos', 'mis_cursos' => 'Mis cursos', 'mis_quizzes' => 'Mi proceso', 'mis_compras' => 'Mis compras', 'reconocimientos' => 'Mis reconocimientos', 'mi_membresia' => 'Mi membresía', 'comisiones' => 'Promueve y gana', 'perfil' => 'Mi perfil'][$accionPestana] ?>
           </a>
         </li>
       <?php endforeach; ?>

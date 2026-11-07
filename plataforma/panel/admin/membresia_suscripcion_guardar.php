@@ -6,6 +6,7 @@
 // panel/admin/membresias.php (ver _membresia_modal.php).
 require_once __DIR__ . '/../../backend/auth.php';
 require_once __DIR__ . '/../../backend/mailer.php';
+require_once __DIR__ . '/../../backend/comisiones.php';
 require_role('admin');
 requerir_csrf_form();
 
@@ -75,6 +76,7 @@ if ($suscripcionId) {
     }
 
     activar_suscripcion_membresia($conn, $suscripcionId, $fechaInicio, $miId, $metodo, $caduca, $renovacionAutomatica, $stripeCustomerId, $stripeSubscriptionId);
+    comisiones_confirmar_membresia($conn, $suscripcionId);
 
     if ($notificar) {
         $stmt = $conn->prepare(

@@ -4,10 +4,10 @@ if (is_logged_in()) {
     exit;
 }
 ?>
-<div class="container" style="margin-top: 143px !important; margin-bottom: 60px;">
+<div class="container" style="margin-top: 143px; margin-bottom: 60px;">
   <div class="row justify-content-center">
     <div class="col-sm-8 col-md-6 col-lg-5">
-      <div class="text-center mb-4">
+      <div class="pf-auth-logo text-center mb-4">
         <img src="digital-creative/img/logo.png" alt="Reto Arjuna" style="height:44px;">
       </div>
       <div class="card border-0 shadow" style="border-radius:18px;overflow:hidden;">

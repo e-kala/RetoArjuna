@@ -2,17 +2,27 @@
 require_once __DIR__.'/../../backend/auth.php';
 require_once __DIR__.'/../../backend/quiz_dinamico.php';
 require_role('admin'); requerir_csrf_form();
+quiz_dinamico_asegurar_esquema($conn);
 
 $id=(int)($_GET['id']??$_POST['id']??0);
-$quiz=['titulo'=>'','descripcion'=>'','estado'=>'borrador'];
+$quiz=['titulo'=>'','descripcion'=>'','estado'=>'borrador','ia_activa'=>0,'ia_objetivo'=>'','ia_reglas'=>'','ia_max_preguntas'=>6];
 if($id){$s=$conn->prepare('SELECT * FROM quiz_dinamico WHERE id=?');$s->bind_param('i',$id);$s->execute();$quiz=$s->get_result()->fetch_assoc()?:$quiz;$s->close();}
 $bloqueado = $id ? quiz_dinamico_tiene_sesiones($conn, $id) : false;
+$iaConfigurada = defined('OPENAI_API_KEY') && config_esta_lista((string)OPENAI_API_KEY) && trim((string)OPENAI_API_KEY) !== '';
+$tiposPreguntaValidos=['opcion_unica','opcion_multiple','lista','texto_corto','texto_libre','numero','fecha'];
+$tiposConOpciones=['opcion_unica','opcion_multiple','lista'];
+$tiposRamaPorOpcion=['opcion_unica','lista'];
 
 $error='';
 if($_SERVER['REQUEST_METHOD']==='POST'){
+    $esAutosave=($_POST['accion_autosave']??'')==='1';
     $titulo=trim($_POST['titulo']??'');
     $descripcion=trim($_POST['descripcion']??'');
     $estado=$_POST['estado']==='publicado'?'publicado':'borrador';
+    $iaActiva=isset($_POST['ia_activa'])?1:0;
+    $iaObjetivo=trim((string)($_POST['ia_objetivo']??''));
+    $iaReglas=trim((string)($_POST['ia_reglas']??''));
+    $iaMaxPreguntas=max(1,min(20,(int)($_POST['ia_max_preguntas']??6)));
 
     if($titulo===''){
         $error='El título es obligatorio.';
@@ -20,11 +30,11 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $conn->begin_transaction();
         try{
             if($id){
-                $s=$conn->prepare('UPDATE quiz_dinamico SET titulo=?,descripcion=?,estado=? WHERE id=?');
-                $s->bind_param('sssi',$titulo,$descripcion,$estado,$id);
+                $s=$conn->prepare('UPDATE quiz_dinamico SET titulo=?,descripcion=?,estado=?,ia_activa=?,ia_objetivo=?,ia_reglas=?,ia_max_preguntas=? WHERE id=?');
+                $s->bind_param('sssissii',$titulo,$descripcion,$estado,$iaActiva,$iaObjetivo,$iaReglas,$iaMaxPreguntas,$id);
             } else {
-                $s=$conn->prepare('INSERT INTO quiz_dinamico(titulo,descripcion,estado) VALUES(?,?,?)');
-                $s->bind_param('sss',$titulo,$descripcion,$estado);
+                $s=$conn->prepare('INSERT INTO quiz_dinamico(titulo,descripcion,estado,ia_activa,ia_objetivo,ia_reglas,ia_max_preguntas) VALUES(?,?,?,?,?,?,?)');
+                $s->bind_param('sssissi',$titulo,$descripcion,$estado,$iaActiva,$iaObjetivo,$iaReglas,$iaMaxPreguntas);
             }
             $s->execute();
             $id=$id?:$s->insert_id;
@@ -35,6 +45,9 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                 // ruta_form.php con sus items) — el mapeo temp_id -> id_real
                 // se construye en dos pasadas porque una opción puede
                 // apuntar a una pregunta que todavía no existía al insertarla.
+                // Cualquier preview apunta a los IDs anteriores y debe
+                // retirarse antes de reconstruir el grafo.
+                quiz_dinamico_limpiar_previews($conn,$id);
                 $s=$conn->prepare('DELETE FROM quiz_dinamico_preguntas WHERE quiz_id=?');
                 $s->bind_param('i',$id); $s->execute(); $s->close();
 
@@ -43,19 +56,23 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                 $pEnunciados=$_POST['pregunta_enunciado']??[];
                 $pAyudas=$_POST['pregunta_ayuda']??[];
                 $pSiguientesTemp=$_POST['pregunta_siguiente_temp_id']??[];
+                $pIaAdaptativas=$_POST['pregunta_ia_adaptativa']??[];
+                $pIaInstrucciones=$_POST['pregunta_ia_instrucciones']??[];
 
                 $mapaIdReal=[]; // temp_id (string) => id real (int)
                 $preguntaInicialTemp=trim((string)($_POST['pregunta_inicial_temp_id']??''));
 
-                $sIns=$conn->prepare('INSERT INTO quiz_dinamico_preguntas(quiz_id,tipo,enunciado,ayuda,orden) VALUES(?,?,?,?,?)');
+                $sIns=$conn->prepare('INSERT INTO quiz_dinamico_preguntas(quiz_id,tipo,enunciado,ayuda,orden,ia_adaptativa,ia_instrucciones) VALUES(?,?,?,?,?,?,?)');
                 foreach($pTempIds as $i=>$tempId){
                     $tempId=trim((string)$tempId);
                     $enunciado=trim((string)($pEnunciados[$i]??''));
                     if($tempId===''||$enunciado==='')continue;
-                    $tipoP=in_array($pTipos[$i]??'',['opcion_unica','texto_libre'],true)?$pTipos[$i]:'opcion_unica';
+                    $tipoP=in_array($pTipos[$i]??'',$tiposPreguntaValidos,true)?$pTipos[$i]:'opcion_unica';
                     $ayuda=trim((string)($pAyudas[$i]??''))?:null;
                     $orden=$i+1;
-                    $sIns->bind_param('isssi',$id,$tipoP,$enunciado,$ayuda,$orden);
+                    $iaAdaptativa=(int)($pIaAdaptativas[$i]??0)===1?1:0;
+                    $iaInstrucciones=trim((string)($pIaInstrucciones[$i]??''))?:null;
+                    $sIns->bind_param('isssiis',$id,$tipoP,$enunciado,$ayuda,$orden,$iaAdaptativa,$iaInstrucciones);
                     $sIns->execute();
                     $mapaIdReal[$tempId]=$sIns->insert_id;
                 }
@@ -66,13 +83,18 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                 $oPreguntaTemp=$_POST['opcion_pregunta_temp_id']??[];
                 $oTextos=$_POST['opcion_texto']??[];
                 $oSiguientesTemp=$_POST['opcion_siguiente_temp_id']??[];
+                $tipoPorTemp=[];
+                foreach($pTempIds as $i=>$tempIdTipo){
+                    $tempIdTipo=trim((string)$tempIdTipo);
+                    if($tempIdTipo!=='')$tipoPorTemp[$tempIdTipo]=in_array($pTipos[$i]??'',$tiposPreguntaValidos,true)?$pTipos[$i]:'opcion_unica';
+                }
                 $ordenPorPregunta=[];
                 $sInsOp=$conn->prepare('INSERT INTO quiz_dinamico_opciones(pregunta_id,texto,orden) VALUES(?,?,?)');
                 $mapaOpcionIdReal=[]; // índice del array opcion_* => id real, para la 2a pasada de siguiente_pregunta_id
                 foreach($oPreguntaTemp as $i=>$tempId){
                     $tempId=trim((string)$tempId);
                     $texto=trim((string)($oTextos[$i]??''));
-                    if($tempId===''||$texto===''||!isset($mapaIdReal[$tempId]))continue;
+                    if($tempId===''||$texto===''||!isset($mapaIdReal[$tempId])||!in_array($tipoPorTemp[$tempId]??'',$tiposConOpciones,true))continue;
                     $preguntaIdReal=$mapaIdReal[$tempId];
                     $ordenPorPregunta[$tempId]=($ordenPorPregunta[$tempId]??0)+1;
                     $sInsOp->bind_param('isi',$preguntaIdReal,$texto,$ordenPorPregunta[$tempId]);
@@ -98,7 +120,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                 $sUpdOp=$conn->prepare('UPDATE quiz_dinamico_opciones SET siguiente_pregunta_id=? WHERE id=?');
                 foreach($oPreguntaTemp as $i=>$tempId){
                     if(!isset($mapaOpcionIdReal[$i]))continue;
-                    $destTemp=trim((string)($oSiguientesTemp[$i]??''));
+                    $permiteRutaOpcion=in_array($tipoPorTemp[trim((string)$tempId)]??'',$tiposRamaPorOpcion,true);
+                    $destTemp=$permiteRutaOpcion?trim((string)($oSiguientesTemp[$i]??'')):'';
                     $destId=($destTemp!==''&&isset($mapaIdReal[$destTemp]))?$mapaIdReal[$destTemp]:null;
                     $opcionIdReal=$mapaOpcionIdReal[$i];
                     $sUpdOp->bind_param('ii',$destId,$opcionIdReal);
@@ -116,10 +139,28 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                 if($errorGrafo!==null){
                     throw new RuntimeException($errorGrafo);
                 }
+            } else {
+                // Con historial existente no se reescribe el grafo, pero el
+                // admin sí puede activar y afinar la orientación de cada paso.
+                $pIds=$_POST['pregunta_existente_id']??[];
+                $pIa=$_POST['pregunta_existente_ia_adaptativa']??[];
+                $pInst=$_POST['pregunta_existente_ia_instrucciones']??[];
+                $sIa=$conn->prepare('UPDATE quiz_dinamico_preguntas SET ia_adaptativa=?,ia_instrucciones=? WHERE id=? AND quiz_id=? AND sesion_id IS NULL');
+                foreach($pIds as $i=>$preguntaExistenteId){
+                    $preguntaExistenteId=(int)$preguntaExistenteId;
+                    $adaptativa=(int)($pIa[$i]??0)===1?1:0;
+                    $instruccion=trim((string)($pInst[$i]??''))?:null;
+                    $sIa->bind_param('isii',$adaptativa,$instruccion,$preguntaExistenteId,$id);$sIa->execute();
+                }
+                $sIa->close();
             }
 
             $conn->commit();
-            if(es_peticion_ajax()){echo json_encode(['success'=>true,'redirect'=>'quiz_dinamico.php']);exit;}
+            if(es_peticion_ajax()){
+                $respuesta=['success'=>true,'id'=>(int)$id];
+                if(!$esAutosave)$respuesta['redirect']='quiz_dinamico.php';
+                echo json_encode($respuesta);exit;
+            }
             header('Location: quiz_dinamico.php'); exit;
         }catch(Throwable $e){
             $conn->rollback();
@@ -141,6 +182,8 @@ $preguntasParaJs = array_map(static function ($p) {
         'tipo' => $p['tipo'],
         'enunciado' => $p['enunciado'],
         'ayuda' => $p['ayuda'],
+        'ia_adaptativa' => (int)($p['ia_adaptativa']??0),
+        'ia_instrucciones' => $p['ia_instrucciones']??'',
         'siguiente_temp_id' => $p['siguiente_pregunta_id'] !== null ? (string) $p['siguiente_pregunta_id'] : '',
         'opciones' => array_map(static function ($o) {
             return [
@@ -152,16 +195,36 @@ $preguntasParaJs = array_map(static function ($p) {
 }, $preguntas);
 $preguntaInicialActual = $id ? (string) ($quiz['pregunta_inicial_id'] ?? '') : '';
 
-$pageTitle=$id?'Editar quiz dinámico':'Nuevo quiz dinámico'; include __DIR__.'/_header.php';
+$pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
 ?>
-<h1 class="h4 mb-3"><?=htmlspecialchars($pageTitle)?></h1>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <h1 class="h4 mb-0"><?=htmlspecialchars($pageTitle)?></h1>
+  <a id="btnVistaPreviaWizard" class="btn btn-outline-primary <?=$id?'':'d-none'?>" target="_blank" rel="noopener" href="../../index.php?action=quiz_dinamico&id=<?=$id?>&preview=1"><i class="bi bi-eye me-1"></i>Vista previa</a>
+</div>
 <?php if(!empty($error)):?><div class="alert alert-danger"><?=htmlspecialchars($error)?></div><?php endif;?>
-<?php if($bloqueado):?><div class="alert alert-warning">Este quiz ya tiene sesiones de usuarios registradas: su estructura de preguntas y opciones ya no se puede editar aquí para no invalidar ese historial. Solo puedes cambiar título, descripción y estado.</div><?php endif;?>
+<?php if(!$iaConfigurada):?><div class="alert alert-info"><strong>La estructura de IA está lista, pero falta la clave del entorno.</strong> Los Wizards seguirán guardando respuestas; sus resúmenes quedarán pendientes hasta definir <code>OPENAI_API_KEY</code> en el <code>config.local.php</code> privado del servidor.</div><?php endif;?>
+<?php if($bloqueado):?><div class="alert alert-warning">Este Wizard ya tiene sesiones registradas: su estructura y rutas quedan bloqueadas para proteger el historial. Sí puedes activar la orientación con IA y ajustar sus reglas por pregunta.</div><?php endif;?>
 
 <form method="post" data-ajax-form class="row g-3" id="formQuiz"><?=csrf_field()?><input type="hidden" name="id" value="<?=$id?>">
 <div class="col-md-8"><label class="form-label">Título</label><input class="form-control" name="titulo" required value="<?=htmlspecialchars($quiz['titulo'])?>"></div>
 <div class="col-md-4"><label class="form-label">Estado</label><select class="form-select" name="estado"><option value="borrador" <?=$quiz['estado']==='borrador'?'selected':''?>>Borrador</option><option value="publicado" <?=$quiz['estado']==='publicado'?'selected':''?>>Publicado</option></select></div>
 <div class="col-12"><label class="form-label">Descripción</label><textarea class="form-control" rows="3" name="descripcion"><?=htmlspecialchars($quiz['descripcion'])?></textarea></div>
+<div class="col-12">
+  <div class="card border-primary-subtle p-3">
+    <div class="form-check form-switch">
+      <input class="form-check-input" type="checkbox" role="switch" name="ia_activa" id="iaActiva" <?= (int)($quiz['ia_activa']??0)===1?'checked':'' ?>>
+      <label class="form-check-label fw-semibold" for="iaActiva">Usar IA durante el recorrido y al finalizar</label>
+    </div>
+    <div class="form-text mb-2">Las preguntas que marques como adaptativas pueden interpretar la respuesta y crear la siguiente pregunta. Al terminar también genera el resumen y actualiza el perfil.</div>
+    <label class="form-label small" for="iaObjetivo">Objetivo de la reflexión para la IA</label>
+    <textarea class="form-control" rows="2" id="iaObjetivo" name="ia_objetivo" placeholder="Ejemplo: ayudar al usuario a identificar un cambio concreto y su siguiente paso."><?=htmlspecialchars((string)($quiz['ia_objetivo']??''))?></textarea>
+    <label class="form-label small mt-3" for="iaReglas">Reglas y especificaciones del recorrido</label>
+    <textarea class="form-control" rows="5" id="iaReglas" name="ia_reglas" placeholder="Ejemplo: avanza de lo general a lo concreto; no sugieras soluciones; pregunta primero por el área, luego por el cambio, después por el obstáculo y termina con un primer paso posible."><?=htmlspecialchars((string)($quiz['ia_reglas']??''))?></textarea>
+    <div class="form-text">Estas reglas se guardan en la base y delimitan todas las preguntas nuevas que la IA puede redactar.</div>
+    <label class="form-label small mt-3" for="iaMaxPreguntas">Máximo de preguntas creadas o contextualizadas por IA por recorrido</label>
+    <input class="form-control" style="max-width:160px" type="number" min="1" max="20" id="iaMaxPreguntas" name="ia_max_preguntas" value="<?=max(1,min(20,(int)($quiz['ia_max_preguntas']??6)))?>">
+  </div>
+</div>
 
 <?php if(!$bloqueado):?>
 <div class="col-12">
@@ -169,7 +232,7 @@ $pageTitle=$id?'Editar quiz dinámico':'Nuevo quiz dinámico'; include __DIR__.'
     <h2 class="h5 mb-0">Preguntas</h2>
     <button type="button" id="agregarPregunta" class="btn btn-sm btn-outline-primary">+ Agregar pregunta</button>
   </div>
-  <div class="form-text mb-2">Cada opción (o cada pregunta de texto libre) puede elegir a qué pregunta salta después. Deja "— Terminar quiz —" para cerrar el cuestionario ahí.</div>
+    <div class="form-text mb-2">Cada opción (o pregunta libre) define cuál será la siguiente pregunta. En un paso adaptativo, esta configuración también mantiene el flujo si la IA no está disponible.</div>
   <div class="mb-3">
     <label class="form-label">Pregunta inicial</label>
     <select class="form-select" id="preguntaInicial" name="pregunta_inicial_temp_id" style="max-width:420px"></select>
@@ -178,9 +241,25 @@ $pageTitle=$id?'Editar quiz dinámico':'Nuevo quiz dinámico'; include __DIR__.'
 </div>
 <?php else: ?>
   <input type="hidden" name="pregunta_inicial_temp_id" value="<?=htmlspecialchars($preguntaInicialActual)?>">
+  <div class="col-12">
+    <h2 class="h5">Orientación por pregunta</h2>
+    <?php foreach($preguntas as $p): ?>
+      <div class="card p-3 mb-3">
+        <input type="hidden" name="pregunta_existente_id[]" value="<?=(int)$p['id']?>">
+        <input type="hidden" class="ia-adaptativa-valor" name="pregunta_existente_ia_adaptativa[]" value="<?=(int)($p['ia_adaptativa']??0)?>">
+        <div class="form-check form-switch mb-2">
+          <input class="form-check-input ia-adaptativa-check" type="checkbox" <?=(int)($p['ia_adaptativa']??0)===1?'checked':''?>>
+          <label class="form-check-label fw-semibold">Evaluar esta respuesta con IA</label>
+        </div>
+        <div class="small text-muted mb-2"><?=htmlspecialchars((string)$p['enunciado'])?></div>
+        <label class="form-label small">Instrucciones específicas para crear la siguiente pregunta</label>
+        <textarea class="form-control" rows="2" name="pregunta_existente_ia_instrucciones[]" placeholder="Qué debe identificar o preguntar después, dentro de las reglas generales."><?=htmlspecialchars((string)($p['ia_instrucciones']??''))?></textarea>
+      </div>
+    <?php endforeach; ?>
+  </div>
 <?php endif; ?>
 
-<div class="col-12"><button class="btn btn-success">Guardar quiz</button></div>
+<div class="col-12 d-flex flex-wrap align-items-center gap-2"><button class="btn btn-success">Guardar Wizard</button><a id="btnProbarWizard" class="btn btn-outline-primary <?=$id?'':'d-none'?>" target="_blank" rel="noopener" href="../../index.php?action=quiz_dinamico&id=<?=$id?>&preview=1"><i class="bi bi-eye me-1"></i>Probar antes de publicar</a><span id="wizardAutosaveEstado" class="small" aria-live="polite"></span></div>
 </form>
 
 <?php if(!$bloqueado):?>
@@ -191,7 +270,12 @@ $pageTitle=$id?'Editar quiz dinámico':'Nuevo quiz dinámico'; include __DIR__.'
         <label class="form-label small">Tipo</label>
         <select class="form-select form-select-sm pregunta-tipo" name="pregunta_tipo[]">
           <option value="opcion_unica">Opción única</option>
-          <option value="texto_libre">Texto libre</option>
+          <option value="opcion_multiple">Casillas (varias respuestas)</option>
+          <option value="lista">Lista desplegable</option>
+          <option value="texto_corto">Respuesta corta</option>
+          <option value="texto_libre">Respuesta larga</option>
+          <option value="numero">Número</option>
+          <option value="fecha">Fecha</option>
         </select>
       </div>
       <div class="col-md-9 d-flex justify-content-end align-items-start gap-1">
@@ -208,8 +292,19 @@ $pageTitle=$id?'Editar quiz dinámico':'Nuevo quiz dinámico'; include __DIR__.'
         <label class="form-label small">Ayuda / instrucción (opcional)</label>
         <input class="form-control" name="pregunta_ayuda[]">
       </div>
-      <div class="col-12 pregunta-bloque-texto-libre d-none">
-        <label class="form-label small">Siguiente pregunta (texto libre)</label>
+      <div class="col-12 border rounded p-3 bg-light-subtle">
+        <input type="hidden" class="ia-adaptativa-valor" name="pregunta_ia_adaptativa[]" value="0">
+        <div class="form-check form-switch">
+          <input class="form-check-input ia-adaptativa-check" type="checkbox">
+          <label class="form-check-label fw-semibold">Evaluar esta respuesta con IA</label>
+        </div>
+        <div class="form-text mb-2">La IA evaluará la respuesta y podrá contextualizar la siguiente pregunta o crear una nueva.</div>
+        <label class="form-label small">Instrucciones específicas para el siguiente paso</label>
+        <textarea class="form-control" rows="2" name="pregunta_ia_instrucciones[]" placeholder="Ejemplo: identifica el área elegida y pregunta qué cambio quiere poner en marcha ahí."></textarea>
+      </div>
+      <div class="col-12 pregunta-bloque-ruta-comun d-none">
+        <label class="form-label small">Siguiente pregunta</label>
+        <div class="form-text mb-1 ruta-comun-ayuda">Ruta común después de responder.</div>
         <select class="form-select form-select-sm pregunta-siguiente" name="pregunta_siguiente_temp_id[]"></select>
       </div>
       <div class="col-12 pregunta-bloque-opciones">
@@ -225,7 +320,7 @@ $pageTitle=$id?'Editar quiz dinámico':'Nuevo quiz dinámico'; include __DIR__.'
 <template id="tplOpcion">
   <div class="row g-2 align-items-end mb-2 quiz-opcion">
     <div class="col-md-5"><input class="form-control form-control-sm" name="opcion_texto[]" placeholder="Texto de la opción" required></div>
-    <div class="col-md-5"><select class="form-select form-select-sm opcion-siguiente" name="opcion_siguiente_temp_id[]"></select></div>
+    <div class="col-md-5 opcion-ruta"><select class="form-select form-select-sm opcion-siguiente" name="opcion_siguiente_temp_id[]"></select></div>
     <div class="col-md-2"><button type="button" class="btn btn-sm btn-outline-danger quitar-opcion w-100">× Quitar</button></div>
     <input type="hidden" name="opcion_pregunta_temp_id[]" class="opcion-pregunta-temp-id">
   </div>
@@ -239,7 +334,12 @@ $pageTitle=$id?'Editar quiz dinámico':'Nuevo quiz dinámico'; include __DIR__.'
   const tplOpcion = document.getElementById('tplOpcion');
   const selPreguntaInicial = document.getElementById('preguntaInicial');
   let contador = 0;
+  let cargandoInicial = true;
   const preguntaCards = []; // { tempId, row, enunciadoInput }
+
+  function marcarCambioEstructural(){
+    if (!cargandoInicial) document.getElementById('formQuiz').dispatchEvent(new Event('input', {bubbles:true}));
+  }
 
   function etiquetaPregunta(tempId){
     const c = preguntaCards.find(p => p.tempId === tempId);
@@ -248,7 +348,7 @@ $pageTitle=$id?'Editar quiz dinámico':'Nuevo quiz dinámico'; include __DIR__.'
   }
 
   function repoblarTodosLosSelects(){
-    const opciones = ['<option value="">— Terminar quiz —</option>']
+    const opciones = ['<option value="">— Terminar Wizard —</option>']
       .concat(preguntaCards.map(p => `<option value="${p.tempId}">${$('<div>').text(etiquetaPregunta(p.tempId)).html()}</option>`));
     document.querySelectorAll('.pregunta-siguiente, .opcion-siguiente').forEach(sel => {
       const actual = sel.value;
@@ -272,17 +372,26 @@ $pageTitle=$id?'Editar quiz dinámico':'Nuevo quiz dinámico'; include __DIR__.'
     const r = n.querySelector('.quiz-opcion');
     r.querySelector('[name="opcion_texto[]"]').value = datos.texto || '';
     r.querySelector('.opcion-pregunta-temp-id').value = row.dataset.tempId;
-    r.querySelector('.quitar-opcion').onclick = () => { r.remove(); };
+    r.querySelector('.quitar-opcion').onclick = () => { r.remove(); marcarCambioEstructural(); };
     row.querySelector('.opciones-lista').appendChild(n);
     const selOpcion = row.querySelector('.opciones-lista').lastElementChild.querySelector('.opcion-siguiente');
     repoblarTodosLosSelects();
     if (datos.siguiente_temp_id) pendientesSiguiente.push({ selector: selOpcion, tempId: datos.siguiente_temp_id });
+    marcarCambioEstructural();
   }
 
   function actualizarTipoVisible(row){
     const tipo = row.querySelector('.pregunta-tipo').value;
-    row.querySelector('.pregunta-bloque-texto-libre').classList.toggle('d-none', tipo !== 'texto_libre');
-    row.querySelector('.pregunta-bloque-opciones').classList.toggle('d-none', tipo !== 'opcion_unica');
+    const conOpciones = ['opcion_unica','opcion_multiple','lista'].includes(tipo);
+    const rutaPorOpcion = ['opcion_unica','lista'].includes(tipo);
+    row.querySelector('.pregunta-bloque-ruta-comun').classList.toggle('d-none', rutaPorOpcion);
+    row.querySelector('.pregunta-bloque-opciones').classList.toggle('d-none', !conOpciones);
+    row.querySelectorAll('.opcion-ruta').forEach(el => el.classList.toggle('d-none', !rutaPorOpcion));
+    row.querySelectorAll('[name="opcion_texto[]"]').forEach(el => { el.required = conOpciones; });
+    const ayuda = row.querySelector('.ruta-comun-ayuda');
+    if (ayuda) ayuda.textContent = tipo === 'opcion_multiple'
+      ? 'Todas las combinaciones de casillas continúan por esta misma ruta.'
+      : 'Ruta común después de responder.';
   }
 
   function agregarPregunta(datos = {}){
@@ -296,6 +405,12 @@ $pageTitle=$id?'Editar quiz dinámico':'Nuevo quiz dinámico'; include __DIR__.'
     const enunciadoInput = row.querySelector('[name="pregunta_enunciado[]"]');
     enunciadoInput.value = datos.enunciado || '';
     row.querySelector('[name="pregunta_ayuda[]"]').value = datos.ayuda || '';
+    const iaCheck = row.querySelector('.ia-adaptativa-check');
+    const iaValor = row.querySelector('.ia-adaptativa-valor');
+    iaCheck.checked = Number(datos.ia_adaptativa || 0) === 1;
+    iaValor.value = iaCheck.checked ? '1' : '0';
+    iaCheck.onchange = () => { iaValor.value = iaCheck.checked ? '1' : '0'; };
+    row.querySelector('[name="pregunta_ia_instrucciones[]"]').value = datos.ia_instrucciones || '';
     enunciadoInput.oninput = () => repoblarTodosLosSelects();
     row.querySelector('.pregunta-tipo').onchange = () => actualizarTipoVisible(row);
     row.querySelector('.quitar').onclick = () => {
@@ -303,17 +418,20 @@ $pageTitle=$id?'Editar quiz dinámico':'Nuevo quiz dinámico'; include __DIR__.'
       const idx = preguntaCards.findIndex(p => p.tempId === tempId);
       if (idx !== -1) preguntaCards.splice(idx, 1);
       repoblarTodosLosSelects();
+      marcarCambioEstructural();
     };
-    row.querySelector('.subir').onclick = () => { if (row.previousElementSibling) box.insertBefore(row, row.previousElementSibling); };
-    row.querySelector('.bajar').onclick = () => { if (row.nextElementSibling) box.insertBefore(row.nextElementSibling, row); };
-    row.querySelector('.agregar-opcion').onclick = () => agregarOpcion(row);
+    row.querySelector('.subir').onclick = () => { if (row.previousElementSibling) { box.insertBefore(row, row.previousElementSibling); marcarCambioEstructural(); } };
+    row.querySelector('.bajar').onclick = () => { if (row.nextElementSibling) { box.insertBefore(row.nextElementSibling, row); marcarCambioEstructural(); } };
+    row.querySelector('.agregar-opcion').onclick = () => { agregarOpcion(row); actualizarTipoVisible(row); };
     box.appendChild(n);
     preguntaCards.push({ tempId, row, enunciadoInput });
     actualizarTipoVisible(row);
     (datos.opciones || []).forEach(op => agregarOpcion(row, op));
+    actualizarTipoVisible(row);
     repoblarTodosLosSelects();
     const selSiguiente = row.querySelector('.pregunta-siguiente');
     if (datos.siguiente_temp_id) pendientesSiguiente.push({ selector: selSiguiente, tempId: datos.siguiente_temp_id });
+    marcarCambioEstructural();
   }
 
   document.getElementById('agregarPregunta').onclick = () => agregarPregunta();
@@ -322,7 +440,44 @@ $pageTitle=$id?'Editar quiz dinámico':'Nuevo quiz dinámico'; include __DIR__.'
   // con seguridad cualquier "siguiente pregunta" que apuntara hacia adelante.
   pendientesSiguiente.forEach(p => { p.selector.value = p.tempId; });
   if (inicialPreguntaInicialId) selPreguntaInicial.value = inicialPreguntaInicialId;
+  cargandoInicial = false;
 })();
 </script>
 <?php endif; ?>
+<?php if($bloqueado):?>
+<script>
+document.querySelectorAll('.ia-adaptativa-check').forEach(function(check){
+  check.addEventListener('change', function(){
+    const card=check.closest('.card');
+    const hidden=card ? card.querySelector('.ia-adaptativa-valor') : null;
+    if(hidden) hidden.value=check.checked?'1':'0';
+  });
+});
+</script>
+<?php endif; ?>
+<script src="_autosave.js"></script>
+<script>
+PfAutosave.iniciar({
+  formSelector:'#formQuiz',
+  campoBandera:'accion_autosave',
+  valorBandera:'1',
+  requiereIdExistente:false,
+  verificarSesionUrl:'../../backend/session_check.php',
+  indicadorSelector:'#wizardAutosaveEstado',
+  onGuardadoOk:function(data){
+    const id=Number(data.id||0);
+    if(!id)return;
+    document.querySelector('#formQuiz input[name="id"]').value=String(id);
+    ['btnVistaPreviaWizard','btnProbarWizard'].forEach(function(elementoId){
+      const enlace=document.getElementById(elementoId);
+      if(!enlace)return;
+      enlace.href='../../index.php?action=quiz_dinamico&id='+id+'&preview=1';
+      enlace.classList.remove('d-none');
+    });
+    const url=new URL(window.location.href);
+    url.searchParams.set('id',String(id));
+    history.replaceState({},'',url);
+  }
+});
+</script>
 <?php include __DIR__.'/_footer.php'; ?>

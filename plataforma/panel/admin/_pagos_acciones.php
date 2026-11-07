@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../../backend/comisiones.php';
 // Manejo POST compartido entre pagos.php y pagos_usuario.php — ambas
 // páginas necesitan las mismas 3 acciones (confirmar/rechazar un pago
 // pendiente, quitar el acceso a un producto ya confirmado, eliminar un
@@ -20,6 +21,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'valid
         $stmt->execute();
         $afectados = $stmt->affected_rows;
         $stmt->close();
+
+        if ($afectados > 0) {
+            if ($nuevoEstado === 'confirmado') comisiones_confirmar_pago($conn, $pagoId);
+            else comisiones_cancelar_pago($conn, $pagoId);
+        }
 
         if ($afectados > 0 && $nuevoEstado === 'confirmado') {
             $stmt = $conn->prepare(
@@ -111,6 +117,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'revoc
     $stmt->execute();
     $afectados = $stmt->affected_rows;
     $stmt->close();
+    if ($afectados > 0) comisiones_cancelar_pago($conn, $pagoId);
 
     if ($esAjax) {
         if ($afectados > 0) {

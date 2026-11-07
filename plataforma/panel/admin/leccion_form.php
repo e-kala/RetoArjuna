@@ -9,6 +9,7 @@ require_once __DIR__ . '/../../backend/auth.php';
 require_once __DIR__ . '/../../backend/uploads.php';
 require_once __DIR__ . '/../../foro/backend/foro_helpers.php';
 require_once __DIR__ . '/../../backend/preventa_notificaciones.php';
+require_once __DIR__ . '/../../backend/quiz_dinamico.php';
 require_role('admin');
 
 // Log de diagnóstico temporal — "vista previa"/"guardar borrador"/
@@ -32,6 +33,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 requerir_csrf_form();
+quiz_dinamico_asegurar_esquema($conn);
 
 // Una lección pertenece a un curso O a un evento, nunca ambos (ver
 // schema_lecciones_compartidas.sql).
@@ -76,6 +78,16 @@ if ($id) {
     $columna = $esEvento ? 'evento_id' : 'curso_id';
     $max = $conn->query("SELECT COALESCE(MAX(orden),0) m FROM lecciones WHERE $columna = " . $padreId)->fetch_assoc()['m'];
     $leccion['orden'] = (int) $max + 1;
+}
+
+$quizzesDinamicos = $conn->query("SELECT id, titulo, estado FROM quiz_dinamico ORDER BY titulo")->fetch_all(MYSQLI_ASSOC);
+$quizzesDinamicosVinculados = [];
+if ($id) {
+    $stmt = $conn->prepare("SELECT quiz_id FROM quiz_dinamico_contenidos WHERE tipo_contenido = 'leccion' AND contenido_id = ?");
+    $stmt->bind_param('i', $id);
+    $stmt->execute();
+    $quizzesDinamicosVinculados = array_map('intval', array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'quiz_id'));
+    $stmt->close();
 }
 
 $error = '';
@@ -127,6 +139,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') !== 'elimi
             $esNuevaLeccion = !$id;
             $leccionId = $id ?: $stmt->insert_id;
             $stmt->close();
+
+            // Los wizards dinámicos pertenecen a esta lección concreta. El
+            // reemplazo es idempotente y también funciona en autoguardado.
+            $quizzesSeleccionados = array_values(array_unique(array_filter(array_map('intval', $_POST['quiz_dinamico_ids'] ?? []))));
+            $stmtQuiz = $conn->prepare("DELETE FROM quiz_dinamico_contenidos WHERE tipo_contenido = 'leccion' AND contenido_id = ?");
+            $stmtQuiz->bind_param('i', $leccionId);
+            $stmtQuiz->execute();
+            $stmtQuiz->close();
+            if ($quizzesSeleccionados) {
+                $stmtQuiz = $conn->prepare("INSERT INTO quiz_dinamico_contenidos (quiz_id, tipo_contenido, contenido_id) VALUES (?, 'leccion', ?)");
+                foreach ($quizzesSeleccionados as $quizSeleccionadoId) {
+                    $stmtQuiz->bind_param('ii', $quizSeleccionadoId, $leccionId);
+                    $stmtQuiz->execute();
+                }
+                $stmtQuiz->close();
+            }
 
             // Tema "ancla" de la lección en el foro — ver la misma nota junto
             // al INSERT de cursos/eventos en contenido_form.php.
@@ -262,6 +290,30 @@ include __DIR__ . '/_header.php';
     </div>
   <?php endif; ?>
 
+  <div class="col-12">
+    <details class="pf-editor-collapsible">
+      <summary><strong>🧭 Wizards</strong><span>Selecciona los formularios guiados que aparecerán dentro de esta lección</span></summary>
+      <div class="p-3">
+        <div class="row row-cols-1 row-cols-md-3 g-2 mb-3">
+          <?php foreach ($quizzesDinamicos as $quizDinamico): ?>
+            <label class="col">
+              <span class="border rounded p-2 d-block h-100">
+                <input type="checkbox" class="form-check-input me-1" name="quiz_dinamico_ids[]" value="<?= (int) $quizDinamico['id'] ?>" <?= in_array((int) $quizDinamico['id'], $quizzesDinamicosVinculados, true) ? 'checked' : '' ?>>
+                <?= htmlspecialchars($quizDinamico['titulo']) ?>
+                <small class="text-muted">(<?= htmlspecialchars($quizDinamico['estado']) ?>)</small>
+              </span>
+            </label>
+          <?php endforeach; ?>
+          <?php if (!$quizzesDinamicos): ?><p class="text-muted mb-0">Aún no hay wizards creados.</p><?php endif; ?>
+        </div>
+        <div class="d-flex gap-2 flex-wrap">
+          <a href="quiz_dinamico_form.php" target="_blank" class="btn btn-sm btn-outline-primary">+ Crear wizard</a>
+          <a href="quiz_dinamico.php" target="_blank" class="btn btn-sm btn-outline-secondary">Administrar wizards</a>
+        </div>
+      </div>
+    </details>
+  </div>
+
   <div class="col-12 d-flex gap-2 flex-wrap align-items-center">
     <button type="submit" class="btn btn-success" id="btnGuardarPublicar">Guardar y publicar</button>
     <button type="button" class="btn btn-outline-secondary" id="btnGuardarBorrador">Guardar borrador</button>
@@ -283,7 +335,7 @@ include __DIR__ . '/_header.php';
      protegido (blot personalizado: sube el archivo y deja un bloque no
      editable con data-audio-id, que content/leccion.php convierte en el
      reproductor real al mostrarse). -->
-<script src="../../assets/pf_editor.js?v=3"></script>
+<script src="../../assets/pf_editor.js?v=27"></script>
 <script>
 // Aviso VISIBLE de cualquier error de JS sin capturar en esta página — la
 // vez pasada un bug real en el editor quedó invisible hasta que se abrió la

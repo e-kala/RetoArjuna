@@ -1,0 +1,110 @@
+<?php
+$apkNombre = 'academia-arjuna.apk';
+$apkRuta = dirname(__DIR__) . '/downloads/' . $apkNombre;
+$apkDisponible = is_file($apkRuta) && filesize($apkRuta) > 0;
+$apkUrl = BASE_URL . '/downloads/' . $apkNombre;
+$apkTamano = $apkDisponible ? number_format(filesize($apkRuta) / 1048576, 1) . ' MB' : '';
+$apkVersion = '1.2';
+?>
+
+<main class="pf-app-page">
+  <section class="pf-app-hero">
+    <div class="pf-container pf-app-hero-grid">
+      <div class="pf-app-copy">
+        <span class="pf-eyebrow"><i class="bi bi-android2"></i> Academia Arjuna para Android</span>
+        <h1>Tu camino, siempre contigo.</h1>
+        <p class="pf-app-lead">Entra a tus cursos, descubre próximos eventos y mantente cerca de la comunidad desde una experiencia creada para tu teléfono.</p>
+
+        <div class="pf-app-actions">
+          <?php if ($apkDisponible): ?>
+            <a class="pf-btn pf-btn-primary pf-btn-lg pf-app-download" href="<?= htmlspecialchars($apkUrl) ?>" download>
+              <i class="bi bi-download"></i>
+              <span><small>Descarga directa</small>Descargar para Android</span>
+            </a>
+          <?php else: ?>
+            <span class="pf-btn pf-btn-primary pf-btn-lg pf-app-download pf-app-download-disabled" aria-disabled="true">
+              <i class="bi bi-hourglass-split"></i>
+              <span><small>Muy pronto</small>Versión Android en preparación</span>
+            </span>
+          <?php endif; ?>
+          <a class="pf-app-secondary-link" href="<?= htmlspecialchars(BASE_URL) ?>/index.php?action=inicio">Explorar la plataforma <span aria-hidden="true">→</span></a>
+        </div>
+
+        <div class="pf-app-trust" aria-label="Información de compatibilidad">
+          <span><i class="bi bi-shield-check"></i> Descarga oficial</span>
+          <span><i class="bi bi-phone"></i> Android 7 o superior</span>
+          <span><i class="bi bi-person-check"></i> Tu misma Cuenta Arjuna</span>
+          <?php if ($apkDisponible): ?><span><i class="bi bi-bell"></i> Versión <?= htmlspecialchars($apkVersion) ?> con notificaciones</span><?php endif; ?>
+          <?php if ($apkDisponible): ?><span><i class="bi bi-box-seam"></i> <?= htmlspecialchars($apkTamano) ?></span><?php endif; ?>
+        </div>
+      </div>
+
+      <div class="pf-app-showcase" aria-label="Vista de Academia Arjuna en un teléfono Android">
+        <div class="pf-app-orbit pf-app-orbit-one"></div>
+        <div class="pf-app-orbit pf-app-orbit-two"></div>
+        <div class="pf-app-phone">
+          <div class="pf-app-phone-speaker"></div>
+          <div class="pf-app-phone-screen">
+            <img class="pf-app-icon" src="assets/img/academia-arjuna-app.webp" alt="Ícono de Academia Arjuna">
+            <strong>Academia Arjuna</strong>
+            <span>Claridad · práctica · comunidad</span>
+            <div class="pf-app-phone-card">
+              <small>CONTINÚA TU CAMINO</small>
+              <b>Todo tu aprendizaje en un solo lugar</b>
+              <span>Abre la app y retoma desde donde te quedaste.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="pf-section pf-app-benefits">
+    <div class="pf-container">
+      <div class="pf-app-section-heading">
+        <span class="pf-eyebrow">Una entrada directa a Academia Arjuna</span>
+        <h2>Menos pasos. Más espacio para aprender.</h2>
+        <p>La plataforma que ya conoces, disponible desde el ícono de tu pantalla de inicio.</p>
+      </div>
+      <div class="pf-app-benefit-grid">
+        <article class="pf-app-benefit-card">
+          <i class="bi bi-mortarboard"></i>
+          <h3>Aprende a tu ritmo</h3>
+          <p>Consulta tus cursos, lecciones y materiales desde el teléfono.</p>
+        </article>
+        <article class="pf-app-benefit-card">
+          <i class="bi bi-calendar2-heart"></i>
+          <h3>Encuentra tu próximo evento</h3>
+          <p>Revisa encuentros, actividades y contenidos disponibles para ti.</p>
+        </article>
+        <article class="pf-app-benefit-card">
+          <i class="bi bi-people"></i>
+          <h3>Sigue cerca de la comunidad</h3>
+          <p>Entra al foro y continúa compartiendo con otros miembros.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="pf-section pf-app-install">
+    <div class="pf-container pf-app-install-grid">
+      <div>
+        <span class="pf-eyebrow">Instalación directa</span>
+        <h2>Lista en tres pasos</h2>
+        <p>Cuando la versión oficial esté disponible, podrás instalarla directamente desde arjuna.mx.</p>
+      </div>
+      <ol class="pf-app-steps">
+        <li><span>1</span><div><strong>Descarga la app</strong><small>Usa únicamente el botón oficial de esta página.</small></div></li>
+        <li><span>2</span><div><strong>Autoriza la instalación</strong><small>Android puede pedir permiso para instalar desde tu navegador.</small></div></li>
+        <li><span>3</span><div><strong>Inicia sesión</strong><small>Entra con tu Cuenta Arjuna habitual y continúa tu recorrido.</small></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="pf-app-security">
+    <div class="pf-container">
+      <i class="bi bi-patch-check-fill"></i>
+      <div><strong>Instala siempre desde el sitio oficial.</strong><span>La descarga legítima de Academia Arjuna se publicará únicamente en arjuna.mx.</span></div>
+    </div>
+  </section>
+</main>

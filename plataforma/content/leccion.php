@@ -1,4 +1,7 @@
 <?php
+require_once __DIR__ . '/../backend/audio_progreso.php';
+require_once __DIR__ . '/../backend/audio_marcadores.php';
+require_once __DIR__ . '/_contenido_like.php';
 // Una lección pertenece a un curso O a un evento (nunca ambos) — ver
 // schema_lecciones_compartidas.sql. Esto permite que "Convertir a evento"
 // reasigne las lecciones existentes sin perder el contenido.
@@ -7,25 +10,95 @@
 // contenido que no es quiz vive en un solo campo HTML (contenido_texto),
 // con audios protegidos referenciados por data-audio-id — se hidratan aquí
 // al reproductor real, nunca se reconstruyen aparte en otro lugar.
-function pf_hidratar_audios_embebidos(string $html, bool $esPreview): string
+function pf_hidratar_audios_embebidos(
+    string $html,
+    bool $esPreview,
+    array $progresoAudios = [],
+    array $marcadoresAudios = [],
+    bool $autenticado = false,
+    bool $esAdmin = false
+): string
 {
     return preg_replace_callback(
         '/<div class="pf-audio-embed" data-audio-id="(\d+)"[^>]*>.*?<\/div>/s',
-        function (array $m) use ($esPreview): string {
+        function (array $m) use ($esPreview, $progresoAudios, $marcadoresAudios, $autenticado, $esAdmin): string {
             $audioId = (int) $m[1];
+            $progreso = $progresoAudios[$audioId] ?? null;
+            $posicionInicial = $progreso && !$progreso['finalizado'] ? (int) $progreso['posicion_seg'] : 0;
+            $marcadores = $marcadoresAudios[$audioId] ?? [];
+            $marcadoresJson = htmlspecialchars(
+                json_encode($marcadores, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                ENT_QUOTES,
+                'UTF-8'
+            );
             ob_start();
             ?>
-            <div class="pf-audio-player" data-audio-id="<?= $audioId ?>" <?= $esPreview ? 'data-preview="1"' : '' ?>>
+            <div class="pf-audio-player" data-audio-id="<?= $audioId ?>" data-posicion-inicial="<?= $posicionInicial ?>"
+              data-marcadores="<?= $marcadoresJson ?>" data-autenticado="<?= $autenticado ? '1' : '0' ?>"
+              data-admin="<?= $esAdmin ? '1' : '0' ?>" data-marcadores-endpoint="<?= htmlspecialchars(BASE_URL . '/backend/audio_marcador_guardar.php', ENT_QUOTES) ?>"
+              data-csrf="<?= htmlspecialchars(csrf_token(), ENT_QUOTES) ?>" <?= $esPreview ? 'data-preview="1"' : '' ?>>
               <button type="button" class="pf-audio-player-boton btn-cargar-audio" data-audio-id="<?= $audioId ?>" <?= $esPreview ? 'data-preview="1"' : '' ?> aria-label="Reproducir audio">
                 <i class="bi bi-play-fill"></i>
               </button>
               <div class="pf-audio-player-cuerpo">
                 <div class="pf-audio-player-barra" role="slider" aria-label="Progreso del audio" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
                   <div class="pf-audio-player-barra-relleno"></div>
+                  <div class="pf-audio-marcadores-pistas"></div>
                 </div>
                 <div class="pf-audio-player-tiempos">
-                  <span class="pf-audio-player-actual">0:00</span>
+                  <span class="pf-audio-player-actual"><?= floor($posicionInicial / 60) ?>:<?= str_pad((string) ($posicionInicial % 60), 2, '0', STR_PAD_LEFT) ?></span>
                   <span class="pf-audio-player-total">&nbsp;</span>
+                </div>
+                <div class="pf-audio-player-controles" aria-label="Controles de reproduccion">
+                  <button type="button" class="pf-audio-salto" data-segundos="-5" disabled aria-label="Retroceder 5 segundos"><i class="bi bi-arrow-counterclockwise"></i><span>5 s</span></button>
+                  <button type="button" class="pf-audio-salto" data-segundos="5" disabled aria-label="Avanzar 5 segundos"><span>5 s</span><i class="bi bi-arrow-clockwise"></i></button>
+                  <label class="pf-audio-velocidad-label">Velocidad
+                    <select class="pf-audio-velocidad" disabled aria-label="Velocidad de reproduccion">
+                      <option value="0.75">0.75x</option>
+                      <option value="1" selected>1x</option>
+                      <option value="1.25">1.25x</option>
+                      <option value="1.5">1.5x</option>
+                      <option value="1.75">1.75x</option>
+                      <option value="2">2x</option>
+                    </select>
+                  </label>
+                  <?php if ($autenticado): ?>
+                    <button type="button" class="pf-audio-marcador-agregar" disabled><i class="bi bi-bookmark-plus"></i> Añadir marcador</button>
+                  <?php endif; ?>
+                </div>
+                <div class="pf-audio-marcadores-panel">
+                  <div class="pf-audio-marcadores-lista" aria-live="polite"></div>
+                  <?php if ($autenticado): ?>
+                    <form class="pf-audio-marcador-form" hidden>
+                      <input type="hidden" name="marcador_id" value="">
+                      <div class="pf-audio-marcador-form-fila">
+                        <label>Segundo
+                          <input type="number" name="posicion_seg" min="0" max="604800" step="1" required>
+                        </label>
+                        <span class="pf-audio-marcador-tiempo"></span>
+                        <?php if ($esAdmin): ?>
+                          <label>Visibilidad
+                            <select name="alcance">
+                              <option value="publico">Para todos</option>
+                              <option value="personal">Solo para mí</option>
+                            </select>
+                          </label>
+                        <?php else: ?>
+                          <input type="hidden" name="alcance" value="personal">
+                        <?php endif; ?>
+                      </div>
+                      <label>Título
+                        <input type="text" name="titulo" maxlength="120" placeholder="Ej. Idea clave">
+                      </label>
+                      <label>Anotación
+                        <textarea name="nota" maxlength="2000" rows="2" placeholder="Escribe una nota sobre este momento"></textarea>
+                      </label>
+                      <div class="pf-audio-marcador-form-acciones">
+                        <button type="submit" class="btn btn-sm" style="background:var(--pf-accent,#f7931e);color:#fff;">Guardar marcador</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary pf-audio-marcador-cancelar">Cancelar</button>
+                      </div>
+                    </form>
+                  <?php endif; ?>
                 </div>
               </div>
               <audio class="d-none" controlsList="nodownload noremoteplayback" oncontextmenu="return false;" preload="none"></audio>
@@ -34,6 +107,86 @@ function pf_hidratar_audios_embebidos(string $html, bool $esPreview): string
             return (string) ob_get_clean();
         },
         $html
+    );
+}
+
+function pf_url_adjunto_leccion_protegido(string $url, int $leccionId): string
+{
+    $ruta = (string) parse_url(html_entity_decode($url, ENT_QUOTES | ENT_HTML5, 'UTF-8'), PHP_URL_PATH);
+    if (!preg_match('~/uploads/lecciones_adjuntos/([a-f0-9]{32}\.[a-z0-9]+)$~i', $ruta, $m)) {
+        return $url;
+    }
+
+    return BASE_URL . '/backend/leccion_adjunto.php?leccion_id=' . $leccionId
+        . '&archivo=' . rawurlencode($m[1]);
+}
+
+function pf_hidratar_pdfs_embebidos(string $html, int $leccionId): string
+{
+    $renderPdf = static function (string $url, string $nombre) use ($leccionId): string {
+        $nombre = trim($nombre) ?: 'Documento PDF';
+        $url = pf_url_adjunto_leccion_protegido($url, $leccionId);
+        $urlHtml = htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
+        $nombreHtml = htmlspecialchars($nombre, ENT_QUOTES, 'UTF-8');
+        return '<section class="pf-pdf-leccion">'
+            . '<div class="pf-pdf-leccion-cabecera"><strong><i class="bi bi-file-earmark-pdf"></i> ' . $nombreHtml . '</strong>'
+            . '<div class="pf-pdf-leccion-acciones"><button type="button" class="btn btn-sm btn-outline-dark pf-pdf-ampliar" aria-pressed="false"><i class="bi bi-arrows-fullscreen"></i> <span>Ampliar</span></button>'
+            . '<button type="button" class="btn btn-sm btn-outline-dark pf-pdf-descargar-relleno" disabled><i class="bi bi-download"></i> <span>Descargar PDF rellenado</span></button></div></div>'
+            . '<div class="pf-pdf-leccion-visor" data-pdf-url="' . $urlHtml . '" data-pdf-nombre="' . $nombreHtml . '">'
+            . '<div class="pf-pdf-leccion-estado" role="status" aria-live="polite"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Cargando documento…</div>'
+            . '<div class="pf-pdf-leccion-lienzo"><div class="pf-pdf-pagina-capa">'
+            . '<canvas hidden aria-label="Página del documento ' . $nombreHtml . '"></canvas>'
+            . '<div class="annotationLayer pf-pdf-anotaciones" aria-label="Campos editables del documento"></div>'
+            . '</div></div>'
+            . '<div class="pf-pdf-leccion-controles" hidden><button type="button" class="btn btn-sm btn-outline-dark pf-pdf-anterior"><i class="bi bi-chevron-left"></i> Anterior</button>'
+            . '<span class="pf-pdf-pagina" aria-live="polite">Página 1</span>'
+            . '<button type="button" class="btn btn-sm btn-outline-dark pf-pdf-siguiente">Siguiente <i class="bi bi-chevron-right"></i></button></div>'
+            . '</div>'
+            . '<p class="pf-pdf-leccion-respaldo">La descarga incluirá los campos que rellenes en este visor.</p>'
+            . '</section>';
+    };
+
+    // Compatibilidad con PDFs que el editor anterior guardó como un enlace
+    // normal: también se convierten en visor sin tener que volverlos a subir.
+    $html = preg_replace_callback(
+        '~<a\b[^>]*href="([^"]+\.pdf(?:\?[^"#]*)?)"[^>]*>(.*?)</a>~si',
+        static function (array $m) use ($renderPdf): string {
+            $url = html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $nombre = trim(strip_tags(html_entity_decode($m[2], ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+            $nombre = preg_replace('/^\s*📎\s*/u', '', $nombre);
+            if ($nombre === '') $nombre = basename((string) parse_url($url, PHP_URL_PATH));
+            return $renderPdf($url, $nombre);
+        },
+        $html
+    );
+
+    return preg_replace_callback(
+        '~<div\b(?=[^>]*class="[^"]*\bpf-pdf-embed\b[^"]*")([^>]*)>.*?</div>~si',
+        static function (array $m) use ($renderPdf): string {
+            preg_match('~\bdata-pdf-url="([^"]+)"~i', $m[1], $urlMatch);
+            preg_match('~\bdata-pdf-name="([^"]*)"~i', $m[1], $nombreMatch);
+            $url = html_entity_decode($urlMatch[1] ?? '', ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $nombre = html_entity_decode($nombreMatch[1] ?? '', ENT_QUOTES | ENT_HTML5, 'UTF-8') ?: 'Documento PDF';
+            if ($url === '') return $m[0];
+            return $renderPdf($url, $nombre);
+        },
+        $html
+    );
+}
+
+function pf_hidratar_contenido_leccion(
+    string $html,
+    bool $esPreview,
+    array $progresoAudios = [],
+    int $leccionId = 0,
+    array $marcadoresAudios = [],
+    bool $autenticado = false,
+    bool $esAdmin = false
+): string
+{
+    return pf_hidratar_pdfs_embebidos(
+        pf_hidratar_audios_embebidos($html, $esPreview, $progresoAudios, $marcadoresAudios, $autenticado, $esAdmin),
+        $leccionId
     );
 }
 
@@ -114,6 +267,14 @@ if (!$tieneAcceso && !$esDemo) {
     header('Location: ' . BASE_URL . '/index.php?action=' . $volverAccion . '&slug=' . urlencode($padreSlug));
     exit;
 }
+
+$progresoAudios = $usuario ? audio_progreso_de_leccion($conn, (int) $usuario['id'], $leccionId) : [];
+$marcadoresAudios = audio_marcadores_de_leccion(
+    $conn,
+    $leccionId,
+    $usuario ? (int) $usuario['id'] : null,
+    (bool) $esAdmin
+);
 
 $stmt = $esDeCurso
     ? $conn->prepare('SELECT id, titulo FROM lecciones WHERE curso_id = ? AND estado_publicacion = "publicado" ORDER BY orden')
@@ -220,6 +381,7 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
           <h1 class="pf-leccion-titulo"><?= htmlspecialchars($leccion['titulo']) ?><?php if ($completada): ?> <i class="bi bi-check-circle-fill text-success" title="Completada"></i><?php endif; ?></h1>
         </div>
         <div class="d-flex align-items-center gap-2">
+          <?php pf_contenido_like_boton($conn, 'leccion', $leccionId, $usuario); ?>
           <?php if ($esAdmin): ?>
             <?php $parametroPadre = $leccion['evento_id'] ? 'evento_id=' . (int) $leccion['evento_id'] : 'curso_id=' . (int) $leccion['curso_id']; ?>
             <a href="panel/admin/leccion_form.php?<?= $parametroPadre ?>&id=<?= $leccionId ?>" class="btn btn-outline-secondary btn-sm"><i class="bi bi-pencil-square"></i> Editar</a>
@@ -269,13 +431,23 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
                 <div id="quizResultado" class="mt-3"></div>
               </form>
             <?php else: ?>
-              <div class="pf-contenido-html"><?= pf_hidratar_audios_embebidos((string) $leccion['contenido_texto'], $esPreview) ?></div>
+              <div class="pf-contenido-html"><?= pf_hidratar_contenido_leccion(
+                  (string) $leccion['contenido_texto'],
+                  $esPreview,
+                  $progresoAudios,
+                  $leccionId,
+                  $marcadoresAudios,
+                  (bool) $usuario,
+                  (bool) $esAdmin
+              ) ?></div>
               <?php if (trim((string) $leccion['contenido_texto']) === ''): ?>
                 <p class="text-muted">Esta lección todavía no tiene contenido.</p>
               <?php endif; ?>
             <?php endif; ?>
 
-            <?php if ($tieneAcceso || $esDemo): ?>
+            <?php $pfTipoQuiz = 'leccion'; $pfContenidoQuizId = $leccionId; $pfQuizModal = true; include __DIR__ . '/_quiz_dinamico_contexto.php'; ?>
+
+            <?php if ($tieneAcceso): ?>
               <div class="mt-4">
                 <a href="<?= htmlspecialchars($foroLeccionUrl) ?>" class="btn btn-outline-dark btn-sm">
                   <i class="bi bi-chat-square-text"></i> Discutir esta lección en el foro
@@ -305,7 +477,7 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
           <?php endif; ?>
         </div>
 
-        <?php if ($tieneAcceso || $esDemo): ?>
+        <?php if ($tieneAcceso): ?>
           <div class="pf-leccion-card mt-3">
             <div class="pf-leccion-card-body">
               <h2 class="h5 fw-bold mb-3"><i class="bi bi-chat-square-text"></i> Preguntas y respuestas <?php if ($respuestasLeccion): ?><span class="badge bg-secondary"><?= count($respuestasLeccion) ?></span><?php endif; ?></h2>
@@ -341,11 +513,12 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
 <script>
   const CSRF_TOKEN = <?= json_encode(csrf_token()) ?>;
 
-  // El audio no lleva una URL directa en el HTML (ver .btn-cargar-audio) —
-  // se pide por fetch con la cookie de sesión y se reproduce como blob: en
-  // memoria, para que no quede un link real que se pueda copiar del
-  // inspector y pegar en otra pestaña o descargar directo. Delegado en
-  // document porque puede haber cualquier cantidad de audios embebidos.
+  // El audio no lleva una URL hasta que el usuario pulsa reproducir. En ese
+  // momento el <audio> apunta al endpoint protegido: el navegador solicita
+  // rangos y puede empezar a escuchar mientras sigue descargando. No usar
+  // fetch(...).blob(): obliga a esperar el archivo completo y rompe la UX en
+  // audios largos. Copiar la URL no evita el control de acceso; el endpoint
+  // revalida sesión/inscripción en cada solicitud.
   //
   // Reproductor propio (botón circular + barra de progreso con seek) en vez
   // del <audio controls> nativo — ese control se ve distinto en cada
@@ -357,7 +530,294 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
     return m + ':' + String(s).padStart(2, '0');
   }
 
+  function pfMarcadoresDe(jugador) {
+    if (Array.isArray(jugador.pfMarcadores)) return jugador.pfMarcadores;
+    try {
+      jugador.pfMarcadores = JSON.parse(jugador.dataset.marcadores || '[]');
+    } catch (e) {
+      jugador.pfMarcadores = [];
+    }
+    return jugador.pfMarcadores;
+  }
+
+  function pfMarcadorBoton(clase, icono, texto, titulo) {
+    const boton = document.createElement('button');
+    boton.type = 'button';
+    boton.className = clase;
+    boton.title = titulo || texto;
+    boton.setAttribute('aria-label', titulo || texto);
+    const i = document.createElement('i');
+    i.className = 'bi ' + icono;
+    boton.append(i);
+    if (texto) boton.append(document.createTextNode(' ' + texto));
+    return boton;
+  }
+
+  function pfRenderMarcadores(jugador) {
+    const marcadores = pfMarcadoresDe(jugador);
+    const lista = jugador.querySelector('.pf-audio-marcadores-lista');
+    const panel = jugador.querySelector('.pf-audio-marcadores-panel');
+    const audioEl = jugador.querySelector('audio');
+    const pistas = jugador.querySelector('.pf-audio-marcadores-pistas');
+    const autenticado = jugador.dataset.autenticado === '1';
+    if (!lista || !panel || !pistas) return;
+
+    lista.replaceChildren();
+    pistas.replaceChildren();
+    panel.hidden = !autenticado && marcadores.length === 0;
+
+    const grupos = [
+      { alcance: 'publico', titulo: 'Marcadores compartidos', icono: 'bi-people-fill' },
+      { alcance: 'personal', titulo: 'Mis marcadores', icono: 'bi-person-fill' },
+    ];
+    grupos.forEach(function (grupo) {
+      const elementos = marcadores.filter(function (m) { return m.alcance === grupo.alcance; });
+      if (!elementos.length) return;
+      const seccion = document.createElement('section');
+      seccion.className = 'pf-audio-marcadores-grupo';
+      const encabezado = document.createElement('h3');
+      encabezado.className = 'pf-audio-marcadores-titulo';
+      const icono = document.createElement('i');
+      icono.className = 'bi ' + grupo.icono;
+      encabezado.append(icono, document.createTextNode(' ' + grupo.titulo));
+      seccion.append(encabezado);
+
+      elementos.forEach(function (marcador) {
+        const fila = document.createElement('div');
+        fila.className = 'pf-audio-marcador' + (marcador.activo ? '' : ' pf-audio-marcador-inactivo');
+
+        const ir = document.createElement('button');
+        ir.type = 'button';
+        ir.className = 'pf-audio-marcador-ir';
+        ir.dataset.posicion = String(marcador.posicion_seg);
+        const tiempo = document.createElement('span');
+        tiempo.className = 'pf-audio-marcador-hora';
+        tiempo.textContent = pfFormatoTiempo(marcador.posicion_seg);
+        const contenido = document.createElement('span');
+        contenido.className = 'pf-audio-marcador-contenido';
+        const titulo = document.createElement('strong');
+        titulo.textContent = marcador.titulo;
+        contenido.append(titulo);
+        if (marcador.nota) {
+          const nota = document.createElement('small');
+          nota.textContent = marcador.nota;
+          contenido.append(nota);
+        }
+        ir.append(tiempo, contenido);
+        fila.append(ir);
+
+        if (!marcador.activo) {
+          const estado = document.createElement('span');
+          estado.className = 'badge text-bg-secondary';
+          estado.textContent = 'Desactivado';
+          fila.append(estado);
+        }
+        if (marcador.editable || marcador.puede_toggle) {
+          const acciones = document.createElement('div');
+          acciones.className = 'pf-audio-marcador-acciones';
+          if (marcador.editable) {
+            const editar = pfMarcadorBoton('pf-audio-marcador-editar', 'bi-pencil', '', 'Editar marcador');
+            editar.dataset.marcadorId = String(marcador.id);
+            acciones.append(editar);
+          }
+          if (marcador.puede_toggle) {
+            const toggle = pfMarcadorBoton(
+              'pf-audio-marcador-toggle',
+              marcador.activo ? 'bi-eye-slash' : 'bi-eye',
+              '',
+              marcador.activo ? 'Desactivar para los usuarios' : 'Activar para los usuarios'
+            );
+            toggle.dataset.marcadorId = String(marcador.id);
+            acciones.append(toggle);
+          }
+          if (marcador.editable) {
+            const eliminar = pfMarcadorBoton('pf-audio-marcador-eliminar', 'bi-trash', '', 'Eliminar marcador');
+            eliminar.dataset.marcadorId = String(marcador.id);
+            acciones.append(eliminar);
+          }
+          fila.append(acciones);
+        }
+        seccion.append(fila);
+
+        if (marcador.activo && audioEl.duration && isFinite(audioEl.duration)) {
+          const punto = document.createElement('button');
+          punto.type = 'button';
+          punto.className = 'pf-audio-marcador-pista pf-audio-marcador-ir pf-audio-marcador-' + marcador.alcance;
+          punto.dataset.posicion = String(marcador.posicion_seg);
+          punto.style.left = Math.min(100, Math.max(0, marcador.posicion_seg / audioEl.duration * 100)) + '%';
+          punto.title = pfFormatoTiempo(marcador.posicion_seg) + ' · ' + marcador.titulo;
+          punto.setAttribute('aria-label', punto.title);
+          pistas.append(punto);
+        }
+      });
+      lista.append(seccion);
+    });
+
+    if (autenticado && marcadores.length === 0) {
+      const vacio = document.createElement('p');
+      vacio.className = 'pf-audio-marcadores-vacio';
+      vacio.textContent = 'Aún no hay marcadores. Reproduce el audio y guarda un momento importante.';
+      lista.append(vacio);
+    }
+  }
+
+  function pfAbrirFormularioMarcador(jugador, marcador) {
+    const form = jugador.querySelector('.pf-audio-marcador-form');
+    const audioEl = jugador.querySelector('audio');
+    if (!form) return;
+    const posicion = marcador ? Number(marcador.posicion_seg) : Math.max(0, Math.floor(audioEl.currentTime || 0));
+    form.elements.marcador_id.value = marcador ? marcador.id : '';
+    form.elements.posicion_seg.value = posicion;
+    form.elements.titulo.value = marcador ? marcador.titulo : '';
+    form.elements.nota.value = marcador ? marcador.nota : '';
+    if (form.elements.alcance) form.elements.alcance.value = marcador ? marcador.alcance : (jugador.dataset.admin === '1' ? 'publico' : 'personal');
+    form.querySelector('.pf-audio-marcador-tiempo').textContent = pfFormatoTiempo(posicion);
+    form.hidden = false;
+    form.elements.titulo.focus();
+  }
+
+  function pfMensajeAudio(texto, tipo) {
+    if (window.jQuery && typeof window.jQuery.notify === 'function') {
+      window.jQuery.notify(texto, { className: tipo || 'error', position: 'top right' });
+    } else {
+      alert(texto);
+    }
+  }
+
+  async function pfEnviarMarcador(jugador, datos) {
+    datos.audio_id = jugador.dataset.audioId;
+    datos.csrf_token = jugador.dataset.csrf;
+    const respuesta = await fetch(jugador.dataset.marcadoresEndpoint, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+      body: new URLSearchParams(datos),
+    });
+    const resultado = await respuesta.json();
+    if (!respuesta.ok || !resultado.success) throw new Error(resultado.message || 'No fue posible guardar el marcador.');
+    jugador.pfMarcadores = resultado.marcadores || [];
+    jugador.dataset.marcadores = JSON.stringify(jugador.pfMarcadores);
+    pfRenderMarcadores(jugador);
+  }
+
+  function pfIrAMarcador(jugador, posicion) {
+    const audioEl = jugador.querySelector('audio');
+    const destino = Math.max(0, Number(posicion) || 0);
+    if (!audioEl.src) {
+      jugador.dataset.saltoPendiente = String(destino);
+      jugador.querySelector('.pf-audio-player-boton').click();
+      return;
+    }
+    if (audioEl.duration && isFinite(audioEl.duration)) audioEl.currentTime = Math.min(audioEl.duration, destino);
+    audioEl.play().catch(function () {});
+    pfGuardarProgresoAudio(audioEl, true, false);
+  }
+
+  const PF_AUDIO_GUARDAR_ACTIVO = <?= $usuario ? 'true' : 'false' ?>;
+  const pfAudioUltimoEnvio = new WeakMap();
+
+  function pfGuardarProgresoAudio(audioEl, forzar = false, finalizado = false) {
+    if (!PF_AUDIO_GUARDAR_ACTIVO || !audioEl.duration || !isFinite(audioEl.duration)) return;
+    const ahora = Date.now();
+    const ultimo = pfAudioUltimoEnvio.get(audioEl) || 0;
+    if (!forzar && ahora - ultimo < 8000) return;
+    pfAudioUltimoEnvio.set(audioEl, ahora);
+
+    const jugador = audioEl.closest('.pf-audio-player');
+    const body = new URLSearchParams({
+      audio_id: jugador.dataset.audioId,
+      posicion_seg: Math.max(0, Math.floor(audioEl.currentTime)),
+      duracion_seg: Math.max(0, Math.floor(audioEl.duration)),
+      finalizado: finalizado ? '1' : '0',
+      csrf_token: CSRF_TOKEN,
+    });
+    fetch('backend/audio_progreso_guardar.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body,
+      credentials: 'same-origin',
+      keepalive: forzar,
+    }).catch(() => {});
+  }
+
+  function pfEsperarMetadatos(audioEl) {
+    if (audioEl.readyState >= 1) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const listo = () => { limpiar(); resolve(); };
+      const error = () => { limpiar(); reject(new Error('No se pudo leer el audio')); };
+      const limpiar = () => {
+        audioEl.removeEventListener('loadedmetadata', listo);
+        audioEl.removeEventListener('error', error);
+      };
+      audioEl.addEventListener('loadedmetadata', listo, { once: true });
+      audioEl.addEventListener('error', error, { once: true });
+    });
+  }
+
   document.addEventListener('click', async function (event) {
+    const marcadorIr = event.target.closest('.pf-audio-marcador-ir');
+    if (marcadorIr) {
+      pfIrAMarcador(marcadorIr.closest('.pf-audio-player'), marcadorIr.dataset.posicion);
+      return;
+    }
+
+    const agregarMarcador = event.target.closest('.pf-audio-marcador-agregar');
+    if (agregarMarcador) {
+      pfAbrirFormularioMarcador(agregarMarcador.closest('.pf-audio-player'), null);
+      return;
+    }
+
+    const cancelarMarcador = event.target.closest('.pf-audio-marcador-cancelar');
+    if (cancelarMarcador) {
+      cancelarMarcador.closest('form').hidden = true;
+      return;
+    }
+
+    const editarMarcador = event.target.closest('.pf-audio-marcador-editar');
+    if (editarMarcador) {
+      const jugador = editarMarcador.closest('.pf-audio-player');
+      const marcador = pfMarcadoresDe(jugador).find(function (m) { return String(m.id) === editarMarcador.dataset.marcadorId; });
+      if (marcador) pfAbrirFormularioMarcador(jugador, marcador);
+      return;
+    }
+
+    const toggleMarcador = event.target.closest('.pf-audio-marcador-toggle');
+    if (toggleMarcador) {
+      const jugador = toggleMarcador.closest('.pf-audio-player');
+      toggleMarcador.disabled = true;
+      try {
+        await pfEnviarMarcador(jugador, { accion: 'toggle', marcador_id: toggleMarcador.dataset.marcadorId });
+      } catch (e) {
+        pfMensajeAudio(e.message);
+      } finally {
+        toggleMarcador.disabled = false;
+      }
+      return;
+    }
+
+    const eliminarMarcador = event.target.closest('.pf-audio-marcador-eliminar');
+    if (eliminarMarcador) {
+      if (!confirm('¿Eliminar este marcador?')) return;
+      const jugador = eliminarMarcador.closest('.pf-audio-player');
+      try {
+        await pfEnviarMarcador(jugador, { accion: 'eliminar', marcador_id: eliminarMarcador.dataset.marcadorId });
+      } catch (e) {
+        pfMensajeAudio(e.message);
+      }
+      return;
+    }
+
+    const salto = event.target.closest('.pf-audio-salto');
+    if (salto) {
+      const jugador = salto.closest('.pf-audio-player');
+      const audioEl = jugador ? jugador.querySelector('audio') : null;
+      if (!audioEl || !audioEl.duration || !isFinite(audioEl.duration)) return;
+      const segundos = Number(salto.dataset.segundos) || 0;
+      audioEl.currentTime = Math.min(audioEl.duration, Math.max(0, audioEl.currentTime + segundos));
+      pfGuardarProgresoAudio(audioEl, true, false);
+      return;
+    }
+
     // Una vez cargado, el mismo botón alterna play/pausa — se revisa ANTES
     // que el caso "cargar" porque el botón conserva .btn-cargar-audio (así
     // el selector del CSS no cambia), solo cambia el estado del contenedor
@@ -378,16 +838,27 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
       boton.innerHTML = '<i class="bi bi-hourglass-split"></i>';
       try {
         const urlAudio = 'backend/audio_stream.php?id=' + boton.dataset.audioId + (boton.dataset.preview ? '&preview=1' : '');
-        const res = await fetch(urlAudio, { credentials: 'same-origin' });
-        if (!res.ok) {
-          throw new Error('No autorizado');
+        audioEl.preload = 'auto';
+        audioEl.src = urlAudio;
+        audioEl.load();
+        const posicionInicial = Math.max(0, Number(jugador.dataset.posicionInicial) || 0);
+        const saltoPendiente = Number(jugador.dataset.saltoPendiente);
+        // Un audio nuevo puede empezar apenas haya suficientes bytes; no se
+        // espera ni metadata completa ni descarga total. Solo al reanudar una
+        // posición guardada hace falta conocer primero la duración.
+        if (posicionInicial > 0 || isFinite(saltoPendiente)) {
+          await pfEsperarMetadatos(audioEl);
+          const destino = isFinite(saltoPendiente) ? saltoPendiente : posicionInicial;
+          if (destino < audioEl.duration) audioEl.currentTime = Math.max(0, destino);
+          delete jugador.dataset.saltoPendiente;
         }
-        const blob = await res.blob();
-        audioEl.src = URL.createObjectURL(blob);
         jugador.classList.add('pf-audio-player-cargado');
+        jugador.querySelectorAll('.pf-audio-salto,.pf-audio-velocidad,.pf-audio-marcador-agregar').forEach(function (control) {
+          control.disabled = false;
+        });
         boton.disabled = false;
         boton.innerHTML = '<i class="bi bi-pause-fill"></i>';
-        audioEl.play();
+        await audioEl.play();
       } catch (e) {
         boton.disabled = false;
         boton.innerHTML = textoOriginal;
@@ -405,13 +876,53 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
       const rect = barra.getBoundingClientRect();
       const fraccion = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
       audioEl.currentTime = fraccion * audioEl.duration;
+      pfGuardarProgresoAudio(audioEl, true, false);
+    }
+  });
+
+  document.addEventListener('change', function (event) {
+    if (event.target.matches('.pf-audio-marcador-form [name="posicion_seg"]')) {
+      const form = event.target.closest('form');
+      form.querySelector('.pf-audio-marcador-tiempo').textContent = pfFormatoTiempo(Number(event.target.value) || 0);
+      return;
+    }
+    if (!event.target.matches('.pf-audio-velocidad')) return;
+    const jugador = event.target.closest('.pf-audio-player');
+    const audioEl = jugador ? jugador.querySelector('audio') : null;
+    if (!audioEl) return;
+    const velocidad = Number(event.target.value);
+    audioEl.playbackRate = velocidad >= 0.5 && velocidad <= 3 ? velocidad : 1;
+  });
+
+  document.addEventListener('submit', async function (event) {
+    if (!event.target.matches('.pf-audio-marcador-form')) return;
+    event.preventDefault();
+    const form = event.target;
+    const jugador = form.closest('.pf-audio-player');
+    const submit = form.querySelector('[type="submit"]');
+    submit.disabled = true;
+    try {
+      await pfEnviarMarcador(jugador, {
+        accion: 'guardar',
+        marcador_id: form.elements.marcador_id.value,
+        posicion_seg: form.elements.posicion_seg.value,
+        alcance: form.elements.alcance.value,
+        titulo: form.elements.titulo.value,
+        nota: form.elements.nota.value,
+      });
+      form.hidden = true;
+      pfMensajeAudio('Marcador guardado.', 'success');
+    } catch (e) {
+      pfMensajeAudio(e.message);
+    } finally {
+      submit.disabled = false;
     }
   });
 
   // Sincroniza ícono/barra/tiempos con el estado real del <audio> — delegado
   // una sola vez por evento, en vez de un listener por reproductor (puede
   // haber cualquier cantidad embebidos en una misma lección).
-  ['play', 'pause', 'timeupdate', 'loadedmetadata', 'ended'].forEach(function (evento) {
+  ['play', 'playing', 'waiting', 'canplay', 'pause', 'timeupdate', 'loadedmetadata', 'ended'].forEach(function (evento) {
     document.addEventListener(evento, function (e) {
       if (e.target.tagName !== 'AUDIO') return;
       const jugador = e.target.closest('.pf-audio-player');
@@ -423,17 +934,34 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
       const total = jugador.querySelector('.pf-audio-player-total');
       const audioEl = e.target;
 
-      if (evento === 'play') boton.innerHTML = '<i class="bi bi-pause-fill"></i>';
+      if (evento === 'play' || evento === 'playing' || (evento === 'canplay' && !audioEl.paused)) boton.innerHTML = '<i class="bi bi-pause-fill"></i>';
+      if (evento === 'waiting' && !audioEl.paused) boton.innerHTML = '<i class="bi bi-hourglass-split"></i>';
       if (evento === 'pause' || evento === 'ended') boton.innerHTML = '<i class="bi bi-play-fill"></i>';
       if (audioEl.duration) {
         const pct = (audioEl.currentTime / audioEl.duration) * 100;
         relleno.style.width = pct + '%';
         sliderBarra.setAttribute('aria-valuenow', Math.round(pct));
         total.textContent = pfFormatoTiempo(audioEl.duration);
+        if (evento === 'loadedmetadata') pfRenderMarcadores(jugador);
       }
       actual.textContent = pfFormatoTiempo(audioEl.currentTime);
+      if (evento === 'timeupdate' && !audioEl.paused) pfGuardarProgresoAudio(audioEl);
+      if (evento === 'pause' && !audioEl.ended) pfGuardarProgresoAudio(audioEl, true);
+      if (evento === 'ended') pfGuardarProgresoAudio(audioEl, true, true);
     }, true);
   });
+
+  function pfGuardarAudiosCargados() {
+    document.querySelectorAll('.pf-audio-player-cargado audio').forEach(function (audioEl) {
+      pfGuardarProgresoAudio(audioEl, true, false);
+    });
+  }
+  window.addEventListener('pagehide', pfGuardarAudiosCargados);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') pfGuardarAudiosCargados();
+  });
+
+  document.querySelectorAll('.pf-audio-player').forEach(pfRenderMarcadores);
 
   <?php if ($usuario && $tieneAcceso && $leccion['tipo_contenido'] !== 'quiz'): ?>
   document.getElementById('btnCompletar')?.addEventListener('click', async function () {
@@ -557,6 +1085,254 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
   })();
   <?php endif; ?>
 </script>
+<script type="module">
+  const pfVisoresPdf = [...document.querySelectorAll('.pf-pdf-leccion-visor')];
+  if (pfVisoresPdf.length) {
+    const pfPdfBase = <?= json_encode(BASE_URL . '/assets/pdfjs/', JSON_UNESCAPED_SLASHES) ?>;
+    try {
+      // PDF.js mantiene soporte para navegadores modernos; estos dos polyfills
+      // cubren WebViews que aún no exponen las versiones estáticas recientes.
+      if (!Promise.withResolvers) {
+        Promise.withResolvers = function () {
+          let resolve, reject;
+          const promise = new Promise(function (ok, fail) { resolve = ok; reject = fail; });
+          return { promise, resolve, reject };
+        };
+      }
+      if (!URL.parse) {
+        URL.parse = function (url, base) {
+          try { return new URL(url, base); } catch (_) { return null; }
+        };
+      }
+      // Se publican con extensión .js porque algunos Apache/cPanel no declaran
+      // MIME para .mjs y el navegador rechaza el módulo antes de ejecutarlo.
+      const pdfjsLib = await import(pfPdfBase + 'pdf.min.js');
+      pdfjsLib.GlobalWorkerOptions.workerSrc = pfPdfBase + 'pdf.worker.min.js';
+      const pfPdfCsrf = <?= json_encode(csrf_token()) ?>;
+
+      pfVisoresPdf.forEach(async function (visor) {
+        const estado = visor.querySelector('.pf-pdf-leccion-estado');
+        const canvas = visor.querySelector('canvas');
+        const paginaCapa = visor.querySelector('.pf-pdf-pagina-capa');
+        const anotacionesCapa = visor.querySelector('.pf-pdf-anotaciones');
+        const controles = visor.querySelector('.pf-pdf-leccion-controles');
+        const paginaTexto = visor.querySelector('.pf-pdf-pagina');
+        const anterior = visor.querySelector('.pf-pdf-anterior');
+        const siguiente = visor.querySelector('.pf-pdf-siguiente');
+        const seccionPdf = visor.closest('.pf-pdf-leccion');
+        const botonAmpliar = seccionPdf?.querySelector('.pf-pdf-ampliar');
+        const botonDescargar = seccionPdf?.querySelector('.pf-pdf-descargar-relleno');
+        let documento = null;
+        let paginaActual = 1;
+        let tareaRender = null;
+        let capaAnotaciones = null;
+        let temporizadorResize = null;
+
+        async function renderPagina() {
+          if (!documento) return;
+          if (tareaRender) tareaRender.cancel();
+          const pagina = await documento.getPage(paginaActual);
+          const base = pagina.getViewport({ scale: 1 });
+          const margenVisor = seccionPdf?.classList.contains('pf-pdf-leccion-ampliado') ? 0 : 28;
+          const anchoDisponible = Math.max(240, visor.clientWidth - margenVisor);
+          const escalaCss = anchoDisponible / base.width;
+          const densidad = Math.min(window.devicePixelRatio || 1, 2);
+          const viewportCss = pagina.getViewport({ scale: escalaCss });
+          const viewportRender = pagina.getViewport({ scale: escalaCss * densidad });
+          const contexto = canvas.getContext('2d', { alpha: false });
+          // PDF.js entrega las apariencias marcada/no marcada de checks y
+          // radios mediante este mapa. Debe compartirse entre el render del
+          // canvas y AnnotationLayer; crearlo después deja el control clicable
+          // pero la marca visual congelada en el estado inicial.
+          const annotationCanvasMap = new Map();
+          paginaCapa.style.setProperty('--total-scale-factor', String(viewportCss.scale));
+          anotacionesCapa.style.setProperty('--total-scale-factor', String(viewportCss.scale));
+          canvas.width = Math.floor(viewportRender.width);
+          canvas.height = Math.floor(viewportRender.height);
+          canvas.style.width = Math.floor(viewportCss.width) + 'px';
+          canvas.style.height = Math.floor(viewportCss.height) + 'px';
+          paginaCapa.style.width = Math.floor(viewportCss.width) + 'px';
+          paginaCapa.style.height = Math.floor(viewportCss.height) + 'px';
+          canvas.hidden = false;
+          tareaRender = pagina.render({
+            canvasContext: contexto,
+            viewport: viewportRender,
+            annotationMode: pdfjsLib.AnnotationMode.ENABLE_FORMS,
+            annotationCanvasMap,
+          });
+          try {
+            await tareaRender.promise;
+          } catch (error) {
+            if (error?.name !== 'RenderingCancelledException') throw error;
+            return;
+          }
+          capaAnotaciones?.destroy();
+          anotacionesCapa.replaceChildren();
+          capaAnotaciones = new pdfjsLib.AnnotationLayer({
+            div: anotacionesCapa,
+            page: pagina,
+            viewport: viewportCss.clone({ dontFlip: true }),
+            annotationStorage: documento.annotationStorage,
+            annotationCanvasMap,
+            accessibilityManager: null,
+            annotationEditorUIManager: null,
+            structTreeLayer: null,
+            commentManager: null,
+            linkService: null,
+          });
+          await capaAnotaciones.render({
+            annotations: await pagina.getAnnotations({ intent: 'display' }),
+            renderForms: true,
+            enableScripting: false,
+            imageResourcesPath: pfPdfBase + 'images/',
+          });
+          estado.hidden = true;
+          controles.hidden = documento.numPages <= 1;
+          paginaTexto.textContent = 'Página ' + paginaActual + ' de ' + documento.numPages;
+          anterior.disabled = paginaActual <= 1;
+          siguiente.disabled = paginaActual >= documento.numPages;
+        }
+
+        function cambiarVistaAmplia(forzarCerrar = false) {
+          if (!seccionPdf || !botonAmpliar) return;
+          const ampliar = !forzarCerrar && !seccionPdf.classList.contains('pf-pdf-leccion-ampliado');
+          document.querySelectorAll('.pf-pdf-leccion-ampliado').forEach(function (otra) {
+            if (otra === seccionPdf) return;
+            otra.classList.remove('pf-pdf-leccion-ampliado');
+            const otroBoton = otra.querySelector('.pf-pdf-ampliar');
+            if (otroBoton) {
+              otroBoton.setAttribute('aria-pressed', 'false');
+              otroBoton.innerHTML = '<i class="bi bi-arrows-fullscreen"></i> <span>Ampliar</span>';
+            }
+          });
+          seccionPdf.classList.toggle('pf-pdf-leccion-ampliado', ampliar);
+          document.body.classList.toggle('pf-pdf-vista-amplia', ampliar);
+          botonAmpliar.setAttribute('aria-pressed', ampliar ? 'true' : 'false');
+          botonAmpliar.innerHTML = ampliar
+            ? '<i class="bi bi-fullscreen-exit"></i> <span>Vista normal</span>'
+            : '<i class="bi bi-arrows-fullscreen"></i> <span>Ampliar</span>';
+          if (ampliar) seccionPdf.scrollTop = 0;
+          clearTimeout(temporizadorResize);
+          temporizadorResize = setTimeout(renderPagina, 220);
+        }
+
+        function descargarBlobLocal(blob, nombre) {
+          const urlTemporal = URL.createObjectURL(blob);
+          const enlace = document.createElement('a');
+          enlace.href = urlTemporal;
+          enlace.download = nombre;
+          enlace.style.display = 'none';
+          document.body.append(enlace);
+          enlace.click();
+          enlace.remove();
+          setTimeout(function () { URL.revokeObjectURL(urlTemporal); }, 30000);
+        }
+
+        async function descargarPdfRellenado() {
+          if (!documento || !botonDescargar) return;
+          const texto = botonDescargar.querySelector('span');
+          const textoAnterior = texto?.textContent || 'Descargar PDF rellenado';
+          botonDescargar.disabled = true;
+          if (texto) texto.textContent = 'Preparando…';
+          try {
+            // saveDocument incorpora al archivo las respuestas que
+            // AnnotationLayer mantiene en annotationStorage, incluso las de
+            // paginas que ya no estan visibles en el canvas.
+            const bytes = await documento.saveDocument();
+            const blob = new Blob([bytes], { type: 'application/pdf' });
+            const base = (visor.dataset.pdfNombre || 'documento.pdf').replace(/\.pdf$/i, '');
+            const nombre = (base + '_rellenado.pdf').replace(/[\\/:*?"<>|]+/g, '-');
+
+            // Una URL blob descarga bien en navegadores, pero Android WebView
+            // no siempre la entrega al gestor de descargas. Se prepara una
+            // copia temporal ligada a esta sesion y se descarga por HTTPS.
+            const datos = new FormData();
+            datos.append('csrf_token', pfPdfCsrf);
+            datos.append('nombre', nombre);
+            datos.append('pdf', blob, nombre);
+            const respuesta = await fetch('backend/pdf_rellenado_preparar.php', {
+              method: 'POST', body: datos, credentials: 'same-origin'
+            });
+            const resultado = await respuesta.json();
+            if (!respuesta.ok || !resultado.success || !resultado.url) {
+              throw new Error(resultado.message || 'No se pudo preparar la descarga.');
+            }
+            const enlace = document.createElement('a');
+            enlace.href = resultado.url;
+            enlace.download = nombre;
+            enlace.style.display = 'none';
+            document.body.append(enlace);
+            enlace.click();
+            enlace.remove();
+          } catch (error) {
+            console.error('[PDF] No se pudo generar la copia rellenada', error);
+            try {
+              const bytes = await documento.saveDocument();
+              const blob = new Blob([bytes], { type: 'application/pdf' });
+              const base = (visor.dataset.pdfNombre || 'documento.pdf').replace(/\.pdf$/i, '');
+              descargarBlobLocal(blob, base + '_rellenado.pdf');
+            } catch (_) {
+              alert('No se pudo generar el PDF rellenado. Intenta nuevamente.');
+            }
+          } finally {
+            botonDescargar.disabled = false;
+            if (texto) texto.textContent = textoAnterior;
+          }
+        }
+
+        botonAmpliar?.addEventListener('click', function () { cambiarVistaAmplia(); });
+        botonDescargar?.addEventListener('click', descargarPdfRellenado);
+        document.addEventListener('keydown', function (event) {
+          if (event.key === 'Escape' && seccionPdf?.classList.contains('pf-pdf-leccion-ampliado')) {
+            cambiarVistaAmplia(true);
+          }
+        });
+
+        try {
+          const url = new URL(visor.dataset.pdfUrl, document.baseURI).href;
+          documento = await pdfjsLib.getDocument({
+            url,
+            standardFontDataUrl: pfPdfBase + 'standard_fonts/',
+            wasmUrl: pfPdfBase + 'wasm/',
+            iccUrl: pfPdfBase + 'iccs/',
+          }).promise;
+          await renderPagina();
+          if (botonDescargar) botonDescargar.disabled = false;
+          anterior.addEventListener('click', async function () {
+            if (paginaActual <= 1) return;
+            paginaActual--;
+            await renderPagina();
+          });
+          siguiente.addEventListener('click', async function () {
+            if (paginaActual >= documento.numPages) return;
+            paginaActual++;
+            await renderPagina();
+          });
+          const alCambiarTamano = function () {
+            clearTimeout(temporizadorResize);
+            temporizadorResize = setTimeout(renderPagina, 180);
+          };
+          if ('ResizeObserver' in window) {
+            new ResizeObserver(alCambiarTamano).observe(visor);
+          } else {
+            window.addEventListener('resize', alCambiarTamano, { passive: true });
+          }
+        } catch (error) {
+          console.error('[PDF] No se pudo cargar el documento', error);
+          estado.innerHTML = '<i class="bi bi-exclamation-triangle"></i> No se pudo mostrar este PDF aquí. Usa el botón “Descargar PDF”.';
+          estado.classList.add('pf-pdf-leccion-error');
+        }
+      });
+    } catch (error) {
+      console.error('[PDF] No se pudo iniciar el visor', error);
+      pfVisoresPdf.forEach(function (visor) {
+        const estado = visor.querySelector('.pf-pdf-leccion-estado');
+        estado.innerHTML = '<i class="bi bi-exclamation-triangle"></i> No se pudo iniciar el visor. Usa el botón “Descargar PDF”.';
+        estado.classList.add('pf-pdf-leccion-error');
+      });
+    }
+  }
+</script>
 <style>
   /* Reproductor de audio embebido en el contenido de la lección — grande,
      con la paleta del sitio, igual en todos los navegadores (el <audio
@@ -608,6 +1384,22 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
     border-radius: 6px 0 0 6px;
     transition: width .1s linear;
   }
+  .pf-audio-marcadores-pistas { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+  .pf-audio-marcador-pista {
+    position: absolute;
+    top: 50%;
+    width: 14px;
+    height: 14px;
+    padding: 0;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    box-shadow: 0 1px 5px rgba(0,0,0,.3);
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+    cursor: pointer;
+  }
+  .pf-audio-marcador-publico { background: #0d6efd; }
+  .pf-audio-marcador-personal { background: #8b5cf6; }
   .pf-audio-player:not(.pf-audio-player-cargado) .pf-audio-player-barra { opacity: .5; cursor: default; }
   .pf-audio-player-tiempos {
     display: flex;
@@ -617,9 +1409,112 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
     color: var(--pf-muted, #6d6a63);
     font-variant-numeric: tabular-nums;
   }
+  .pf-audio-player-controles {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .pf-audio-salto {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    min-height: 34px;
+    padding: 5px 10px;
+    border: 1px solid var(--pf-line, #d9d1c5);
+    border-radius: 999px;
+    background: var(--pf-surface, #fffdfa);
+    color: var(--pf-text, #25221e);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .pf-audio-salto:hover:not(:disabled) { border-color: var(--pf-accent, #f7931e); color: var(--pf-accent-strong, #c6650c); }
+  .pf-audio-salto:disabled, .pf-audio-velocidad:disabled, .pf-audio-marcador-agregar:disabled { opacity: .45; cursor: default; }
+  .pf-audio-velocidad-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin-left: 4px;
+    color: var(--pf-muted, #6d6a63);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .pf-audio-velocidad {
+    min-height: 34px;
+    padding: 4px 28px 4px 9px;
+    border: 1px solid var(--pf-line, #d9d1c5);
+    border-radius: 9px;
+    background-color: var(--pf-surface, #fffdfa);
+    color: var(--pf-text, #25221e);
+  }
+  .pf-audio-marcador-agregar {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 34px;
+    padding: 5px 11px;
+    border: 1px solid var(--pf-accent, #f7931e);
+    border-radius: 999px;
+    background: #fff7ed;
+    background: color-mix(in srgb, var(--pf-accent, #f7931e) 10%, #fff);
+    color: var(--pf-accent-strong, #a65309);
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .pf-audio-marcadores-panel { margin-top: 12px; border-top: 1px solid var(--pf-line, #e6ded1); padding-top: 10px; }
+  .pf-audio-marcadores-panel[hidden] { display: none; }
+  .pf-audio-marcadores-grupo + .pf-audio-marcadores-grupo { margin-top: 10px; }
+  .pf-audio-marcadores-titulo { margin: 0 0 6px; color: var(--pf-muted, #6d6a63); font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
+  .pf-audio-marcador {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 0;
+    border-bottom: 1px solid var(--pf-line, #e6ded1);
+    border-bottom-color: color-mix(in srgb, var(--pf-line, #e6ded1) 70%, transparent);
+  }
+  .pf-audio-marcador:last-child { border-bottom: 0; }
+  .pf-audio-marcador-inactivo { opacity: .62; }
+  .pf-audio-marcador-ir {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 auto;
+    padding: 3px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+  }
+  .pf-audio-marcador-ir:hover strong { color: var(--pf-accent-strong, #c6650c); text-decoration: underline; }
+  .pf-audio-marcador-hora { flex: 0 0 auto; padding: 2px 7px; border-radius: 999px; background: var(--pf-surface-soft, #f1eadf); color: var(--pf-text, #25221e); font-size: 12px; font-variant-numeric: tabular-nums; font-weight: 800; }
+  .pf-audio-marcador-contenido { display: flex; min-width: 0; flex-direction: column; line-height: 1.25; }
+  .pf-audio-marcador-contenido strong { font-size: 13px; }
+  .pf-audio-marcador-contenido small { margin-top: 2px; color: var(--pf-muted, #6d6a63); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .pf-audio-marcador-acciones { display: inline-flex; flex: 0 0 auto; gap: 3px; }
+  .pf-audio-marcador-acciones button { width: 31px; height: 31px; padding: 0; border: 1px solid var(--pf-line, #d9d1c5); border-radius: 8px; background: var(--pf-surface, #fffdfa); color: var(--pf-muted, #6d6a63); }
+  .pf-audio-marcador-acciones button:hover { color: var(--pf-accent-strong, #c6650c); border-color: var(--pf-accent, #f7931e); }
+  .pf-audio-marcadores-vacio { margin: 0; color: var(--pf-muted, #6d6a63); font-size: 13px; }
+  .pf-audio-marcador-form { margin-top: 10px; padding: 12px; border: 1px solid var(--pf-line, #e6ded1); border-radius: 12px; background: var(--pf-surface-soft, #faf6ef); }
+  .pf-audio-marcador-form[hidden] { display: none; }
+  .pf-audio-marcador-form > label, .pf-audio-marcador-form-fila label { display: flex; flex-direction: column; gap: 4px; color: var(--pf-muted, #6d6a63); font-size: 12px; font-weight: 700; }
+  .pf-audio-marcador-form > label { margin-top: 8px; }
+  .pf-audio-marcador-form input, .pf-audio-marcador-form textarea, .pf-audio-marcador-form select { width: 100%; border: 1px solid var(--pf-line, #d9d1c5); border-radius: 8px; background: #fff; color: var(--pf-text, #25221e); padding: 7px 9px; font: inherit; }
+  .pf-audio-marcador-form-fila { display: grid; grid-template-columns: minmax(85px,120px) auto minmax(150px,1fr); align-items: end; gap: 10px; }
+  .pf-audio-marcador-tiempo { align-self: center; color: var(--pf-text, #25221e); font-size: 13px; font-weight: 800; }
+  .pf-audio-marcador-form-acciones { display: flex; gap: 8px; margin-top: 10px; }
   @media (max-width: 480px) {
     .pf-audio-player { padding: 14px 16px; gap: 14px; }
     .pf-audio-player-boton { width: 52px; height: 52px; font-size: 22px; }
+    .pf-audio-player-controles { justify-content: flex-start; }
+    .pf-audio-velocidad-label { margin-left: 0; }
+    .pf-audio-marcador { align-items: flex-start; flex-wrap: wrap; }
+    .pf-audio-marcador-acciones { margin-left: auto; }
+    .pf-audio-marcador-form-fila { grid-template-columns: 1fr auto; }
+    .pf-audio-marcador-form-fila label:last-child { grid-column: 1 / -1; }
   }
 
   .pf-detalle-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 28px; align-items: start; }

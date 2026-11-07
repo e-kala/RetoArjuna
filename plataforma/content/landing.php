@@ -5,6 +5,10 @@
 // subido en medio. El HTML no se escapa/sanitiza: ya se validó como
 // contenido de confianza al subirse (solo un admin puede llegar ahí).
 require_once __DIR__ . '/../backend/embeds.php';
+require_once __DIR__ . '/../backend/landing_pages.php';
+require_once __DIR__ . '/../backend/landing_dinamica.php';
+$slugEsMembresia = ($_GET['slug'] ?? '') === 'membresia-camino-arjuna';
+if (!$slugEsMembresia) landing_asegurar_esquema($conn);
 $slug = $_GET['slug'] ?? '';
 
 // La membresía tiene una landing base versionada junto al proyecto para que
@@ -17,8 +21,16 @@ if ($slug === 'membresia-camino-arjuna' && is_file($landingMembresiaPath)) {
     return;
 }
 
-$stmt = $conn->prepare('SELECT * FROM landing_pages WHERE slug = ? AND activo = 1');
-$stmt->bind_param('s', $slug);
+$previewId = (int) ($_GET['preview'] ?? 0);
+$usuarioPreview = current_user();
+$puedePreview = $previewId > 0 && $usuarioPreview && ($usuarioPreview['rol'] ?? '') === 'admin';
+if ($puedePreview) {
+    $stmt = $conn->prepare('SELECT * FROM landing_pages WHERE id = ?');
+    $stmt->bind_param('i', $previewId);
+} else {
+    $stmt = $conn->prepare('SELECT * FROM landing_pages WHERE slug = ? AND activo = 1');
+    $stmt->bind_param('s', $slug);
+}
 $stmt->execute();
 $landing = $stmt->get_result()->fetch_assoc();
 $stmt->close();
@@ -28,4 +40,24 @@ if (!$landing) {
     return;
 }
 
-echo reemplazar_embeds_curso_evento($conn, (string) $landing['contenido_html']);
+if (($landing['modo'] ?? 'html') === 'dinamica') {
+    if ($puedePreview) echo '<div class="alert alert-warning rounded-0 mb-0 text-center"><strong>Vista previa:</strong> esta landing puede seguir como borrador.</div>';
+    echo landing_render_dinamica($conn, $landing);
+} else {
+    // Las landings HTML históricas también pueden contener grids y avisos creados
+    // por el editor visual. El marco evita que el tamaño intrínseco de una columna
+    // ensanche el lienzo en Firefox, sin limitar los fondos de ancho completo.
+    echo '<style>
+    .pf-landing-publicada{width:100%;max-width:100%;min-width:0;overflow-x:clip}
+    .pf-landing-publicada [class*="grid"]{min-width:0;max-width:100%}
+    .pf-landing-publicada [class*="grid"]>*{min-width:0;max-width:100%}
+    .pf-landing-publicada h1,.pf-landing-publicada h2,.pf-landing-publicada h3,
+    .pf-landing-publicada h4,.pf-landing-publicada h5,.pf-landing-publicada h6,
+    .pf-landing-publicada p{max-width:100%;overflow-wrap:anywhere}
+    .pf-landing-publicada .landing-temporizador-flotante{max-width:calc(100vw - 36px)}
+    .pf-landing-publicada .landing-temporizador-flotante[data-posicion="bottom-right"]{right:max(18px,calc((100vw - 1180px)/2))}
+    .pf-landing-publicada .landing-temporizador-flotante[data-posicion="bottom-left"]{left:max(18px,calc((100vw - 1180px)/2))}
+    </style><div class="pf-landing-publicada">';
+    echo reemplazar_embeds_curso_evento($conn, (string) $landing['contenido_html']);
+    echo '</div>';
+}

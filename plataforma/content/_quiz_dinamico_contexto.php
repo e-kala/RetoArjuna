@@ -113,6 +113,13 @@ document.addEventListener('DOMContentLoaded', function(){
     // ya no hace hover").
     const audioEl = Array.from(document.querySelectorAll('.pf-audio-player audio')).find(function (a) { return !a.paused; });
     const jugador = audioEl ? audioEl.closest('.pf-audio-player') : null;
+    // Pausar NO debe soltar el anclaje — el reproductor debe seguir "sticky"
+    // aunque esté en pausa (pedido explícito: "aunque esté en pausa debe
+    // estar sticky"). Solo se reemplaza el candidato anclado cuando otro
+    // audio DISTINTO empieza a sonar; si lo que pasó fue que el candidato
+    // actual se pausó (jugador=null porque nada está sonando ya), se deja
+    // tal cual estaba anclado.
+    if (!jugador) { actualizarAnclaje(); return; }
     if (jugador === audioCandidato) { actualizarAnclaje(); return; }
     if (audioCandidato && audioCandidato.classList.contains('pf-audio-player-anclado')) {
       audioCandidato.classList.remove('pf-audio-player-anclado');
@@ -198,7 +205,10 @@ document.addEventListener('DOMContentLoaded', function(){
   // estaba abierto, dar play ANTES de abrir el Wizard dejaba audioCandidato
   // en null para siempre y el scroll nunca anclaba nada (bug reportado: "le
   // doy play y ya no hace hover"). actualizarAnclaje() es quien decide si el
-  // anclaje visual corresponde mostrarse (ver guard de panel ahí mismo).
+  // anclaje visual corresponde mostrarse (ver guard de panel ahí mismo). El
+  // evento 'pause' también pasa por aquí para detectar cuando un audio
+  // DISTINTO al anclado empieza a sonar, pero anclarAudioActivo() ignora el
+  // caso de que el propio candidato se pause (debe seguir "sticky" en pausa).
   document.addEventListener('play', anclarAudioActivo, true);
   document.addEventListener('pause', anclarAudioActivo, true);
 

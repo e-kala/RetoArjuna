@@ -2,6 +2,7 @@
 // Sistema de notificaciones unificado para toda la plataforma (no solo el
 // foro) — una sola tabla `notificaciones`, un solo punto de creación/lectura.
 // Requiere backend/auth.php (conexión, $conn) ya incluido antes.
+require_once __DIR__ . '/push.php';
 
 /**
  * Crea una notificación individual para un usuario. No hace nada si el
@@ -27,6 +28,8 @@ function notificacion_crear(int $usuarioId, string $tipo, string $titulo, ?strin
     $stmt->bind_param('issssi', $usuarioId, $tipo, $titulo, $mensaje, $enlace, $actorUsuarioId);
     $stmt->execute();
     $stmt->close();
+
+    push_enviar_usuario($usuarioId, $titulo, $mensaje, $enlace);
 
     // Canal extra opcional (experimental, ver backend/whatsapp.php) — no hace
     // nada salvo que el tipo tenga una plantilla activa configurada en
@@ -102,6 +105,8 @@ function notificacion_difundir_insertar(string $tipo, string $titulo, ?string $m
     $stmt->bind_param('ii', $totalDestinatarios, $difusionId);
     $stmt->execute();
     $stmt->close();
+
+    push_enviar_general($titulo, $mensaje, $enlace);
 
     return $totalDestinatarios;
 }

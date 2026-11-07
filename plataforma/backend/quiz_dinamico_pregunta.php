@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/quiz_dinamico.php';
+require_once __DIR__ . '/wizard_ia.php';
 header('Content-Type: application/json');
 
 if (!is_logged_in()) {
@@ -13,7 +14,7 @@ $sesionId = (int) ($_GET['sesion_id'] ?? 0);
 $preguntaId = (int) ($_GET['pregunta_id'] ?? 0);
 $usuarioId = (int) $_SESSION['usuario_perfil_id'];
 
-$stmt = $conn->prepare('SELECT quiz_id FROM quiz_dinamico_sesiones WHERE id = ? AND usuario_id = ?');
+$stmt = $conn->prepare("SELECT quiz_id,pregunta_actual_id,ia_paso_pendiente_json FROM quiz_dinamico_sesiones WHERE id = ? AND usuario_id = ? AND estado='en_progreso'");
 $stmt->bind_param('ii', $sesionId, $usuarioId);
 $stmt->execute();
 $sesion = $stmt->get_result()->fetch_assoc();
@@ -22,9 +23,24 @@ if (!$sesion) {
     echo json_encode(['success' => false, 'message' => 'Sesión no encontrada.']);
     exit;
 }
+if ((int)$sesion['pregunta_actual_id'] !== $preguntaId) {
+    echo json_encode(['success' => false, 'message' => 'Esta ya no es la pregunta actual.']);
+    exit;
+}
+$confirmacion = json_decode((string)($sesion['ia_paso_pendiente_json'] ?? ''), true);
+if ($confirmacion && (int)($confirmacion['pregunta_id'] ?? 0) === $preguntaId) {
+    // Compatibilidad con sesiones que quedaron justo en el antiguo paso
+    // "Entendí": se confirman en silencio y continúan sin mostrarlo.
+    $resultado = wizard_ia_confirmar_paso($conn, $sesionId, $usuarioId, false);
+    if (($resultado['success'] ?? false) && ($resultado['completado'] ?? false)) {
+        $resultado['ia_estado'] = wizard_ia_procesar_sesion($conn, $sesionId, $usuarioId);
+    }
+    echo json_encode($resultado);
+    exit;
+}
 
-$stmt = $conn->prepare('SELECT * FROM quiz_dinamico_preguntas WHERE id = ? AND quiz_id = ?');
-$stmt->bind_param('ii', $preguntaId, $sesion['quiz_id']);
+$stmt = $conn->prepare('SELECT * FROM quiz_dinamico_preguntas WHERE id = ? AND quiz_id = ? AND (sesion_id IS NULL OR sesion_id = ?)');
+$stmt->bind_param('iii', $preguntaId, $sesion['quiz_id'], $sesionId);
 $stmt->execute();
 $pregunta = $stmt->get_result()->fetch_assoc();
 $stmt->close();
@@ -39,8 +55,15 @@ $stmt->execute();
 $opciones = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmt->close();
 
+$stmt = $conn->prepare('SELECT COUNT(*) FROM quiz_dinamico_respuestas WHERE sesion_id=?');
+$stmt->bind_param('i', $sesionId);
+$stmt->execute();
+$puedeRegresar = (int)$stmt->get_result()->fetch_row()[0] > 0;
+$stmt->close();
+
 echo json_encode([
     'success' => true,
+    'puede_regresar' => $puedeRegresar,
     'pregunta' => [
         'id' => (int) $pregunta['id'],
         'tipo' => $pregunta['tipo'],

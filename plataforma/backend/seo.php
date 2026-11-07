@@ -28,6 +28,13 @@ function seo_datos_pagina(mysqli $conn): array
         'tipo' => 'website',
     ];
     $action = (string) ($_GET['action'] ?? 'inicio');
+    if ($action === 'app') {
+        $datos['titulo'] = 'Academia Arjuna para Android — Reto Arjuna';
+        $datos['descripcion'] = 'Lleva cursos, eventos, comunidad y recursos de Academia Arjuna contigo desde la app para Android.';
+        $datos['imagen'] = seo_url_absoluta('assets/img/academia-arjuna-app-social.jpg');
+        $datos['imagen_optimizada'] = true;
+        return $datos;
+    }
     $slug = trim((string) ($_GET['slug'] ?? ''));
     if ($slug === '') return $datos;
 
@@ -62,15 +69,44 @@ function seo_datos_pagina(mysqli $conn): array
             $datos['descripcion'] = 'Acompañamiento, práctica continua y comunidad para sostener tu camino.';
             $datos['imagen'] = seo_url_absoluta('img/logo-membresia-camino-arjuna.png');
         } else {
-            $stmt = $conn->prepare('SELECT id, titulo, contenido_html FROM landing_pages WHERE slug = ? AND activo = 1 LIMIT 1');
+            // Compatibilidad durante despliegue: el admin agrega las columnas
+            // dinámicas al abrir Landing pages. Hasta entonces el frontend
+            // debe seguir sirviendo las landings HTML existentes.
+            $tieneEditorDinamico = (bool) $conn->query("SHOW COLUMNS FROM landing_pages LIKE 'modo'")->fetch_assoc();
+            $tieneSeoTitulo = (bool) $conn->query("SHOW COLUMNS FROM landing_pages LIKE 'seo_titulo'")->fetch_assoc();
+            $sqlLandingSeo = $tieneEditorDinamico
+                ? 'SELECT id,titulo,' . ($tieneSeoTitulo ? 'seo_titulo' : 'NULL seo_titulo') . ',contenido_html,contenido_json,modo,item_tipo,item_id,seo_descripcion,seo_imagen FROM landing_pages WHERE slug=? AND activo=1 LIMIT 1'
+                : "SELECT id,titulo,NULL seo_titulo,contenido_html,NULL contenido_json,'html' modo,NULL item_tipo,NULL item_id,NULL seo_descripcion,NULL seo_imagen FROM landing_pages WHERE slug=? AND activo=1 LIMIT 1";
+            $stmt = $conn->prepare($sqlLandingSeo);
             $stmt->bind_param('s', $slug);
             $stmt->execute();
             $fila = $stmt->get_result()->fetch_assoc();
             $stmt->close();
             if ($fila) {
-                $datos['titulo'] = trim((string) $fila['titulo']) . ' — Reto Arjuna';
-                $resumen = seo_resumen((string) $fila['contenido_html']);
+                $tituloCompartir = trim((string) ($fila['seo_titulo'] ?? '')) ?: trim((string) $fila['titulo']);
+                $datos['titulo'] = $tituloCompartir . ' — Reto Arjuna';
+                $resumen = trim((string) ($fila['seo_descripcion'] ?? ''));
+                if ($resumen === '' && ($fila['modo'] ?? 'html') === 'dinamica') {
+                    $partes = [];
+                    foreach (json_decode((string) ($fila['contenido_json'] ?? '[]'), true) ?: [] as $bloque) {
+                        $partes[] = (string) ($bloque['titulo'] ?? ''); $partes[] = (string) ($bloque['contenido'] ?? '');
+                    }
+                    $resumen = seo_resumen(implode(' ', $partes));
+                } elseif ($resumen === '') {
+                    $resumen = seo_resumen((string) $fila['contenido_html']);
+                }
                 if ($resumen !== '') $datos['descripcion'] = $resumen;
+
+                if (!empty($fila['seo_imagen'])) {
+                    $imagenSeo = (string) $fila['seo_imagen'];
+                    if (!preg_match('~^(https?:)?//~i', $imagenSeo)) {
+                        $versionImagen = substr(sha1($imagenSeo), 0, 10);
+                        $datos['imagen'] = SITE_URL . '/backend/og_imagen.php?tipo=landing&id=' . (int) $fila['id'] . '&v=' . $versionImagen;
+                        $datos['imagen_optimizada'] = true;
+                    } else {
+                        $datos['imagen'] = seo_url_absoluta($imagenSeo);
+                    }
+                }
 
                 // Una landing comercial vinculada a un curso/evento (ver
                 // curso_detalle.php/evento_detalle.php, landing_page_id) no
@@ -80,18 +116,24 @@ function seo_datos_pagina(mysqli $conn): array
                 // real en WhatsApp en vez del banner genérico del sitio.
                 // cursos.landing_page_id es UNIQUE en la práctica (una
                 // landing por producto), así que un LEFT JOIN+COALESCE basta.
+                if (($fila['modo'] ?? 'html') === 'html') {
                 $stmtImgLanding = $conn->prepare(
                     "SELECT COALESCE(
+                        (SELECT imagen_portada FROM cursos WHERE ? = 'curso' AND id = ? AND activo = 1 LIMIT 1),
+                        (SELECT imagen_portada FROM eventos WHERE ? = 'evento' AND id = ? AND activo = 1 LIMIT 1),
+                        (SELECT imagen FROM productos WHERE ? = 'producto' AND id = ? AND activo = 1 LIMIT 1),
                         (SELECT imagen_portada FROM cursos WHERE landing_page_id = ? AND activo = 1 LIMIT 1),
                         (SELECT imagen_portada FROM eventos WHERE landing_page_id = ? AND activo = 1 LIMIT 1)
                     ) AS imagen"
                 );
-                $stmtImgLanding->bind_param('ii', $fila['id'], $fila['id']);
+                $tipoItem=(string)($fila['item_tipo']??''); $itemId=(int)($fila['item_id']??0);
+                $stmtImgLanding->bind_param('sisisiii', $tipoItem,$itemId,$tipoItem,$itemId,$tipoItem,$itemId,$fila['id'],$fila['id']);
                 $stmtImgLanding->execute();
                 $imagenLanding = $stmtImgLanding->get_result()->fetch_assoc()['imagen'] ?? null;
                 $stmtImgLanding->close();
-                if (!empty($imagenLanding)) {
+                if (empty($fila['seo_imagen']) && !empty($imagenLanding)) {
                     $datos['imagen'] = seo_url_absoluta((string) $imagenLanding);
+                }
                 }
             }
         }

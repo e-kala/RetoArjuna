@@ -7,6 +7,7 @@ require_once __DIR__ . '/../auth.php';
 require_once __DIR__ . '/../ofertas.php';
 require_once __DIR__ . '/../uploads.php';
 require_once __DIR__ . '/stripe_helper.php';
+require_once __DIR__ . '/../comisiones.php';
 header('Content-Type: application/json');
 requerir_csrf_form();
 
@@ -94,6 +95,7 @@ $existente = $stmt->get_result()->fetch_assoc();
 $stmt->close();
 
 if ($existente) {
+    comisiones_vincular_membresia($conn,(int)$existente['id'],(float)$oferta['precio_final']);
     if ($comprobante !== null) {
         $stmt = $conn->prepare('UPDATE membresia_suscripciones SET comprobante_url = ? WHERE id = ?');
         $stmt->bind_param('si', $comprobante, $existente['id']);
@@ -110,6 +112,8 @@ $stmt = $conn->prepare(
 );
 $stmt->bind_param('iis', $usuarioPerfilId, $membresiaId, $comprobante);
 $stmt->execute();
+$suscripcionComisionId=(int)$stmt->insert_id;
 $stmt->close();
+comisiones_vincular_membresia($conn,$suscripcionComisionId,(float)$oferta['precio_final']);
 
 echo json_encode(['success' => true]);

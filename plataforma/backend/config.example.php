@@ -97,6 +97,24 @@
 // ambiente. Si no se define, cae de vuelta a EMAIL_REMITENTE.
 // define('EMAIL_ADMIN_CONTACTO', 'admin@...');
 
+// --- Notificaciones push Android (Firebase Cloud Messaging) ---
+// La clave JSON de la cuenta de servicio debe quedar FUERA del DocumentRoot y
+// con permisos privados; nunca se sube al repositorio ni a plataforma/.
+// Los defaults de conexion.php usan el proyecto academia-arjuna y buscan en
+// dirname(DOCUMENT_ROOT)/firebase-private/academia-arjuna-service-account.json.
+// Solo definir estas constantes si el entorno necesita otra ubicación/proyecto.
+// define('FCM_PROJECT_ID', 'academia-arjuna');
+// define('FCM_SERVICE_ACCOUNT_FILE', '/ruta/privada/academia-arjuna-service-account.json');
+
+// --- IA para Wizards ---
+// Se usa una sola llamada a Responses API al terminar cada ejercicio. La clave
+// es independiente de una suscripción de ChatGPT y nunca debe versionarse.
+// define('OPENAI_API_KEY', 'sk-...');
+// define('OPENAI_MODEL', 'gpt-6-luna'); // modelo económico; se puede cambiar por entorno
+// Alternativa recomendada en hosting: crear fuera del DocumentRoot el archivo
+// firebase-private/openai-wizard.env con únicamente OPENAI_API_KEY y
+// OPENAI_MODEL. conexion.php lo detecta sin exponerlo por HTTP.
+
 // --- Analítica Matomo (self-hosted) ---
 // Cada entorno (local/pruebas.arjuna.mx/producción) tiene su PROPIA
 // instalación de Matomo (matomo/ vive fuera de git, ver .gitignore) — nunca

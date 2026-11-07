@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/quiz_dinamico.php';
+require_once __DIR__ . '/wizard_ia.php';
 header('Content-Type: application/json');
 requerir_csrf_json();
 
@@ -13,10 +14,12 @@ if (!is_logged_in()) {
 $sesionId = (int) ($_POST['sesion_id'] ?? 0);
 $preguntaId = (int) ($_POST['pregunta_id'] ?? 0);
 $opcionId = isset($_POST['opcion_id']) && $_POST['opcion_id'] !== '' ? (int) $_POST['opcion_id'] : null;
+$opcionIds = json_decode((string)($_POST['opcion_ids'] ?? '[]'), true);
+$opcionIds = is_array($opcionIds) ? array_values(array_unique(array_filter(array_map('intval', $opcionIds), static fn($id) => $id > 0))) : [];
 $texto = isset($_POST['texto_respuesta']) ? trim((string) $_POST['texto_respuesta']) : null;
 $usuarioId = (int) $_SESSION['usuario_perfil_id'];
 
-$stmt = $conn->prepare("SELECT id, pregunta_actual_id FROM quiz_dinamico_sesiones WHERE id = ? AND usuario_id = ? AND estado = 'en_progreso'");
+$stmt = $conn->prepare("SELECT s.id,s.pregunta_actual_id,p.tipo FROM quiz_dinamico_sesiones s JOIN quiz_dinamico_preguntas p ON p.id=s.pregunta_actual_id WHERE s.id = ? AND s.usuario_id = ? AND s.estado = 'en_progreso'");
 $stmt->bind_param('ii', $sesionId, $usuarioId);
 $stmt->execute();
 $sesion = $stmt->get_result()->fetch_assoc();
@@ -27,5 +30,56 @@ if (!$sesion || (int) $sesion['pregunta_actual_id'] !== $preguntaId) {
     exit;
 }
 
-$siguienteId = quiz_dinamico_responder($conn, $sesionId, $preguntaId, $opcionId, $texto !== '' ? $texto : null);
-echo json_encode(['success' => true, 'siguiente_pregunta_id' => $siguienteId, 'completado' => $siguienteId === null]);
+$tipo = (string)$sesion['tipo'];
+if (in_array($tipo, ['opcion_unica','lista'], true)) {
+    if ($opcionId === null || quiz_dinamico_valor_respuesta($conn, $preguntaId, $opcionId, null) === '') {
+        echo json_encode(['success' => false, 'message' => 'Selecciona una opción antes de continuar.']); exit;
+    }
+    $opcionIds = [];
+    $texto = null;
+} elseif ($tipo === 'opcion_multiple') {
+    $seleccionadas = quiz_dinamico_opciones_seleccionadas($conn, $preguntaId, $opcionIds);
+    if (!$opcionIds || count($seleccionadas) !== count($opcionIds)) {
+        echo json_encode(['success' => false, 'message' => 'Selecciona al menos una opción válida.']); exit;
+    }
+    $opcionId = null;
+    $texto = null;
+} else {
+    $opcionId = null;
+    $opcionIds = [];
+    if ($texto === null || $texto === '') {
+        echo json_encode(['success' => false, 'message' => 'Escribe una respuesta antes de continuar.']); exit;
+    }
+    if ($tipo === 'numero' && !is_numeric($texto)) {
+        echo json_encode(['success' => false, 'message' => 'Escribe un número válido.']); exit;
+    }
+    if ($tipo === 'fecha') {
+        $fecha = DateTimeImmutable::createFromFormat('!Y-m-d', $texto);
+        if (!$fecha || $fecha->format('Y-m-d') !== $texto) {
+            echo json_encode(['success' => false, 'message' => 'Selecciona una fecha válida.']); exit;
+        }
+    }
+}
+
+$textoNormalizado = $texto !== '' ? $texto : null;
+$pasoIa = wizard_ia_preparar_paso($conn, $sesionId, $usuarioId, $preguntaId, $opcionId, $textoNormalizado, '', $opcionIds);
+if (($pasoIa['estado'] ?? '') === 'error') {
+    echo json_encode(['success' => false, 'message' => $pasoIa['mensaje'] ?? 'No se pudo interpretar la respuesta.']);
+    exit;
+}
+if (($pasoIa['estado'] ?? '') === 'pendiente') {
+    // La orientación es automática: la interpretación se conserva como dato
+    // interno, pero ya no interrumpe el recorrido con un paso de confirmación.
+    $resultado = wizard_ia_confirmar_paso($conn, $sesionId, $usuarioId, false);
+    if (($resultado['success'] ?? false) && ($resultado['completado'] ?? false)) {
+        $resultado['ia_estado'] = wizard_ia_procesar_sesion($conn, $sesionId, $usuarioId);
+    }
+    echo json_encode($resultado);
+    exit;
+}
+
+// IA no aplicable, no configurada, con límite alcanzado o temporalmente
+// indisponible: guardar la respuesta y continuar por la ruta de respaldo.
+$siguienteId = quiz_dinamico_responder($conn, $sesionId, $preguntaId, $opcionId, $textoNormalizado, $opcionIds);
+$iaEstado = $siguienteId === null ? wizard_ia_procesar_sesion($conn, $sesionId, $usuarioId) : 'no_aplica';
+echo json_encode(['success' => true, 'siguiente_pregunta_id' => $siguienteId, 'completado' => $siguienteId === null, 'ia_estado' => $iaEstado]);

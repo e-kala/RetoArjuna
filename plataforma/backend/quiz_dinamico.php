@@ -2,8 +2,177 @@
 // Quiz dinámico: cuestionario con ramificación real (cualquier opción puede
 // apuntar a cualquier otra pregunta del mismo quiz). Distinto del sistema
 // `quizzes` (evaluación con puntaje, 1-a-1 con una lección) — este es
-// reflexión/acompañamiento repetible, anexable a varios cursos/eventos.
+// reflexión/acompañamiento repetible, anexable a lecciones individuales.
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/wizard_procesos.php';
+
+/**
+ * Crea el módulo en instalaciones que todavía no lo tienen y amplía la
+ * asociación polimórfica para aceptar lecciones. Se llama solo desde las
+ * superficies del propio módulo, no durante cada página general del sitio.
+ */
+function quiz_dinamico_asegurar_esquema(mysqli $conn): void
+{
+    static $preparado = false;
+    if ($preparado) return;
+
+    $sentencias = [
+        "CREATE TABLE IF NOT EXISTS quiz_dinamico (
+          id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          titulo VARCHAR(180) NOT NULL,
+          descripcion TEXT DEFAULT NULL,
+          pregunta_inicial_id INT UNSIGNED DEFAULT NULL,
+          estado ENUM('borrador','publicado') NOT NULL DEFAULT 'borrador',
+          ia_activa TINYINT(1) NOT NULL DEFAULT 0,
+          ia_objetivo TEXT DEFAULT NULL,
+          ia_reglas MEDIUMTEXT DEFAULT NULL,
+          ia_max_preguntas SMALLINT UNSIGNED NOT NULL DEFAULT 6,
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS quiz_dinamico_preguntas (
+          id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          quiz_id INT UNSIGNED NOT NULL,
+          tipo ENUM('opcion_unica','opcion_multiple','lista','texto_corto','texto_libre','numero','fecha') NOT NULL DEFAULT 'opcion_unica',
+          enunciado TEXT NOT NULL,
+          ayuda TEXT DEFAULT NULL,
+          orden INT NOT NULL DEFAULT 0,
+          siguiente_pregunta_id INT UNSIGNED DEFAULT NULL,
+          sesion_id INT UNSIGNED DEFAULT NULL,
+          pregunta_origen_id INT UNSIGNED DEFAULT NULL,
+          es_generada_ia TINYINT(1) NOT NULL DEFAULT 0,
+          ia_adaptativa TINYINT(1) NOT NULL DEFAULT 0,
+          ia_instrucciones TEXT DEFAULT NULL,
+          PRIMARY KEY (id), KEY idx_qdp_quiz (quiz_id), KEY idx_qdp_sesion (sesion_id),
+          CONSTRAINT fk_qdp_quiz FOREIGN KEY (quiz_id) REFERENCES quiz_dinamico (id) ON DELETE CASCADE,
+          CONSTRAINT fk_qdp_siguiente FOREIGN KEY (siguiente_pregunta_id) REFERENCES quiz_dinamico_preguntas (id) ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS quiz_dinamico_opciones (
+          id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          pregunta_id INT UNSIGNED NOT NULL,
+          texto VARCHAR(500) NOT NULL,
+          orden INT NOT NULL DEFAULT 0,
+          siguiente_pregunta_id INT UNSIGNED DEFAULT NULL,
+          PRIMARY KEY (id), KEY idx_qdo_pregunta (pregunta_id),
+          CONSTRAINT fk_qdo_pregunta FOREIGN KEY (pregunta_id) REFERENCES quiz_dinamico_preguntas (id) ON DELETE CASCADE,
+          CONSTRAINT fk_qdo_siguiente FOREIGN KEY (siguiente_pregunta_id) REFERENCES quiz_dinamico_preguntas (id) ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS quiz_dinamico_contenidos (
+          id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          quiz_id INT UNSIGNED NOT NULL,
+          tipo_contenido ENUM('curso','evento','leccion') NOT NULL,
+          contenido_id INT UNSIGNED NOT NULL,
+          PRIMARY KEY (id),
+          UNIQUE KEY uq_qdc (quiz_id,tipo_contenido,contenido_id),
+          KEY idx_qdc_contenido (tipo_contenido,contenido_id),
+          CONSTRAINT fk_qdc_quiz FOREIGN KEY (quiz_id) REFERENCES quiz_dinamico (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS quiz_dinamico_sesiones (
+          id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          usuario_id INT UNSIGNED NOT NULL,
+          quiz_id INT UNSIGNED NOT NULL,
+          pregunta_actual_id INT UNSIGNED DEFAULT NULL,
+          estado ENUM('en_progreso','completada') NOT NULL DEFAULT 'en_progreso',
+          es_preview TINYINT(1) NOT NULL DEFAULT 0,
+          iniciada_at DATETIME NOT NULL,
+          completada_at DATETIME DEFAULT NULL,
+          consentimiento_ia_at DATETIME DEFAULT NULL,
+          ia_estado ENUM('no_aplica','pendiente','procesando','completada','error','no_configurada') NOT NULL DEFAULT 'no_aplica',
+          ia_resumen MEDIUMTEXT DEFAULT NULL,
+          ia_preguntas_json LONGTEXT DEFAULT NULL,
+          ia_modelo VARCHAR(100) DEFAULT NULL,
+          ia_error VARCHAR(500) DEFAULT NULL,
+          ia_paso_pendiente_json MEDIUMTEXT DEFAULT NULL,
+          ia_variables_json MEDIUMTEXT DEFAULT NULL,
+          PRIMARY KEY (id), KEY idx_qds_usuario_quiz (usuario_id,quiz_id),
+          CONSTRAINT fk_qds_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios_perfil (id) ON DELETE CASCADE,
+          CONSTRAINT fk_qds_quiz FOREIGN KEY (quiz_id) REFERENCES quiz_dinamico (id) ON DELETE CASCADE,
+          CONSTRAINT fk_qds_pregunta FOREIGN KEY (pregunta_actual_id) REFERENCES quiz_dinamico_preguntas (id) ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS quiz_dinamico_respuestas (
+          id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          sesion_id INT UNSIGNED NOT NULL,
+          pregunta_id INT UNSIGNED NOT NULL,
+          opcion_id INT UNSIGNED DEFAULT NULL,
+          opciones_json LONGTEXT DEFAULT NULL,
+          texto_respuesta TEXT DEFAULT NULL,
+          texto_reformulado TEXT DEFAULT NULL,
+          ia_variables_antes_json MEDIUMTEXT DEFAULT NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (id), KEY idx_qdr_sesion (sesion_id),
+          CONSTRAINT fk_qdr_sesion FOREIGN KEY (sesion_id) REFERENCES quiz_dinamico_sesiones (id) ON DELETE CASCADE,
+          CONSTRAINT fk_qdr_pregunta FOREIGN KEY (pregunta_id) REFERENCES quiz_dinamico_preguntas (id) ON DELETE CASCADE,
+          CONSTRAINT fk_qdr_opcion FOREIGN KEY (opcion_id) REFERENCES quiz_dinamico_opciones (id) ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS usuario_wizard_perfil (
+          usuario_id INT UNSIGNED NOT NULL,
+          resumen MEDIUMTEXT DEFAULT NULL,
+          logros_json LONGTEXT DEFAULT NULL,
+          motivaciones_json LONGTEXT DEFAULT NULL,
+          enfoques_json LONGTEXT DEFAULT NULL,
+          preguntas_json LONGTEXT DEFAULT NULL,
+          sesiones_procesadas INT UNSIGNED NOT NULL DEFAULT 0,
+          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (usuario_id),
+          CONSTRAINT fk_uwp_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios_perfil (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    ];
+    foreach ($sentencias as $sql) {
+        if (!$conn->query($sql)) {
+            throw new RuntimeException('No se pudo preparar el módulo de quizzes dinámicos: ' . $conn->error);
+        }
+    }
+
+    $columnasNuevas = [
+        ['quiz_dinamico', 'ia_activa', "ALTER TABLE quiz_dinamico ADD COLUMN ia_activa TINYINT(1) NOT NULL DEFAULT 0 AFTER estado"],
+        ['quiz_dinamico', 'ia_objetivo', "ALTER TABLE quiz_dinamico ADD COLUMN ia_objetivo TEXT DEFAULT NULL AFTER ia_activa"],
+        ['quiz_dinamico', 'ia_reglas', "ALTER TABLE quiz_dinamico ADD COLUMN ia_reglas MEDIUMTEXT DEFAULT NULL AFTER ia_objetivo"],
+        ['quiz_dinamico', 'ia_max_preguntas', "ALTER TABLE quiz_dinamico ADD COLUMN ia_max_preguntas SMALLINT UNSIGNED NOT NULL DEFAULT 6 AFTER ia_reglas"],
+        ['quiz_dinamico_preguntas', 'sesion_id', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN sesion_id INT UNSIGNED DEFAULT NULL AFTER siguiente_pregunta_id, ADD KEY idx_qdp_sesion (sesion_id)"],
+        ['quiz_dinamico_preguntas', 'pregunta_origen_id', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN pregunta_origen_id INT UNSIGNED DEFAULT NULL AFTER sesion_id"],
+        ['quiz_dinamico_preguntas', 'es_generada_ia', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN es_generada_ia TINYINT(1) NOT NULL DEFAULT 0 AFTER pregunta_origen_id"],
+        ['quiz_dinamico_preguntas', 'ia_adaptativa', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN ia_adaptativa TINYINT(1) NOT NULL DEFAULT 0 AFTER es_generada_ia"],
+        ['quiz_dinamico_preguntas', 'ia_instrucciones', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN ia_instrucciones TEXT DEFAULT NULL AFTER ia_adaptativa"],
+        ['quiz_dinamico_sesiones', 'consentimiento_ia_at', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN consentimiento_ia_at DATETIME DEFAULT NULL AFTER completada_at"],
+        ['quiz_dinamico_sesiones', 'es_preview', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN es_preview TINYINT(1) NOT NULL DEFAULT 0 AFTER estado"],
+        ['quiz_dinamico_sesiones', 'ia_estado', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN ia_estado ENUM('no_aplica','pendiente','procesando','completada','error','no_configurada') NOT NULL DEFAULT 'no_aplica' AFTER consentimiento_ia_at"],
+        ['quiz_dinamico_sesiones', 'ia_resumen', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN ia_resumen MEDIUMTEXT DEFAULT NULL AFTER ia_estado"],
+        ['quiz_dinamico_sesiones', 'ia_preguntas_json', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN ia_preguntas_json LONGTEXT DEFAULT NULL AFTER ia_resumen"],
+        ['quiz_dinamico_sesiones', 'ia_modelo', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN ia_modelo VARCHAR(100) DEFAULT NULL AFTER ia_preguntas_json"],
+        ['quiz_dinamico_sesiones', 'ia_error', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN ia_error VARCHAR(500) DEFAULT NULL AFTER ia_modelo"],
+        ['quiz_dinamico_sesiones', 'ia_paso_pendiente_json', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN ia_paso_pendiente_json MEDIUMTEXT DEFAULT NULL AFTER ia_error"],
+        ['quiz_dinamico_sesiones', 'ia_variables_json', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN ia_variables_json MEDIUMTEXT DEFAULT NULL AFTER ia_paso_pendiente_json"],
+        ['quiz_dinamico_respuestas', 'texto_reformulado', "ALTER TABLE quiz_dinamico_respuestas ADD COLUMN texto_reformulado TEXT DEFAULT NULL AFTER texto_respuesta"],
+        ['quiz_dinamico_respuestas', 'opciones_json', "ALTER TABLE quiz_dinamico_respuestas ADD COLUMN opciones_json LONGTEXT DEFAULT NULL AFTER opcion_id"],
+        ['quiz_dinamico_respuestas', 'ia_variables_antes_json', "ALTER TABLE quiz_dinamico_respuestas ADD COLUMN ia_variables_antes_json MEDIUMTEXT DEFAULT NULL AFTER texto_reformulado"],
+    ];
+    foreach ($columnasNuevas as [$tabla, $columnaNueva, $alter]) {
+        $columnaExiste = $conn->query("SHOW COLUMNS FROM `$tabla` LIKE '" . $conn->real_escape_string($columnaNueva) . "'");
+        if (!$columnaExiste || $columnaExiste->num_rows === 0) {
+            if (!$conn->query($alter)) {
+                throw new RuntimeException('No se pudo ampliar el esquema de Wizards: ' . $conn->error);
+            }
+        }
+    }
+
+    $columna = $conn->query("SHOW COLUMNS FROM quiz_dinamico_contenidos LIKE 'tipo_contenido'")->fetch_assoc();
+    if (!$columna || !str_contains((string) $columna['Type'], "'leccion'")) {
+        if (!$conn->query("ALTER TABLE quiz_dinamico_contenidos MODIFY tipo_contenido ENUM('curso','evento','leccion') NOT NULL")) {
+            throw new RuntimeException('No se pudo habilitar quizzes por lección: ' . $conn->error);
+        }
+    }
+    $columnaTipoPregunta = $conn->query("SHOW COLUMNS FROM quiz_dinamico_preguntas LIKE 'tipo'")->fetch_assoc();
+    if (!$columnaTipoPregunta || !str_contains((string) $columnaTipoPregunta['Type'], "'opcion_multiple'")) {
+        if (!$conn->query("ALTER TABLE quiz_dinamico_preguntas MODIFY tipo ENUM('opcion_unica','opcion_multiple','lista','texto_corto','texto_libre','numero','fecha') NOT NULL DEFAULT 'opcion_unica'")) {
+            throw new RuntimeException('No se pudieron habilitar los nuevos tipos de pregunta: ' . $conn->error);
+        }
+    }
+    // El registro transversal forma parte del mismo modulo y debe quedar
+    // migrado antes de que un Wizard intente leer o escribir su contexto.
+    wizard_procesos_asegurar_esquema($conn);
+    $preparado = true;
+}
 
 function quiz_dinamico_de_contenido(mysqli $conn, string $tipo, int $contenidoId): array
 {
@@ -22,7 +191,10 @@ function quiz_dinamico_de_contenido(mysqli $conn, string $tipo, int $contenidoId
 
 function quiz_dinamico_preguntas(mysqli $conn, int $quizId): array
 {
-    $stmt = $conn->prepare('SELECT * FROM quiz_dinamico_preguntas WHERE quiz_id = ? ORDER BY orden, id');
+    // El constructor solo debe ver las preguntas maestras. Las preguntas
+    // generadas/renderizadas para una sesión conservan el mismo quiz_id pero
+    // tienen sesion_id y forman parte del historial inmutable del usuario.
+    $stmt = $conn->prepare('SELECT * FROM quiz_dinamico_preguntas WHERE quiz_id = ? AND sesion_id IS NULL ORDER BY orden, id');
     $stmt->bind_param('i', $quizId);
     $stmt->execute();
     $preguntas = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
@@ -48,6 +220,82 @@ function quiz_dinamico_preguntas(mysqli $conn, int $quizId): array
     return $preguntas;
 }
 
+function quiz_dinamico_siguiente_predefinida(mysqli $conn, int $preguntaId, ?int $opcionId): ?int
+{
+    if ($opcionId !== null) {
+        $stmt = $conn->prepare('SELECT siguiente_pregunta_id FROM quiz_dinamico_opciones WHERE id = ? AND pregunta_id = ?');
+        $stmt->bind_param('ii', $opcionId, $preguntaId);
+    } else {
+        $stmt = $conn->prepare('SELECT siguiente_pregunta_id FROM quiz_dinamico_preguntas WHERE id = ?');
+        $stmt->bind_param('i', $preguntaId);
+    }
+    $stmt->execute();
+    $fila = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return isset($fila['siguiente_pregunta_id']) ? (int) $fila['siguiente_pregunta_id'] : null;
+}
+
+function quiz_dinamico_opciones_seleccionadas(mysqli $conn, int $preguntaId, array $opcionIds): array
+{
+    $ids = array_values(array_unique(array_filter(array_map('intval', $opcionIds), static fn ($id) => $id > 0)));
+    if (!$ids) return [];
+    $marcadores = implode(',', array_fill(0, count($ids), '?'));
+    $tipos = str_repeat('i', count($ids) + 1);
+    $parametros = array_merge([$preguntaId], $ids);
+    $stmt = $conn->prepare("SELECT id,texto FROM quiz_dinamico_opciones WHERE pregunta_id=? AND id IN ($marcadores) ORDER BY orden,id");
+    $stmt->bind_param($tipos, ...$parametros);
+    $stmt->execute();
+    $opciones = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+    return array_map(static fn ($op) => ['id' => (int)$op['id'], 'texto' => (string)$op['texto']], $opciones);
+}
+
+function quiz_dinamico_valor_respuesta(mysqli $conn, int $preguntaId, ?int $opcionId, ?string $texto, array $opcionIds = []): string
+{
+    if ($opcionIds) {
+        $opciones = quiz_dinamico_opciones_seleccionadas($conn, $preguntaId, $opcionIds);
+        return implode(', ', array_column($opciones, 'texto'));
+    }
+    if ($opcionId === null) return trim((string) $texto);
+    $stmt = $conn->prepare('SELECT texto FROM quiz_dinamico_opciones WHERE id = ? AND pregunta_id = ?');
+    $stmt->bind_param('ii', $opcionId, $preguntaId);
+    $stmt->execute();
+    $fila = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return trim((string) ($fila['texto'] ?? ''));
+}
+
+/** Guarda la respuesta y mueve atómicamente la sesión al destino indicado. */
+function quiz_dinamico_guardar_respuesta_y_avanzar(
+    mysqli $conn,
+    int $sesionId,
+    int $preguntaId,
+    ?int $opcionId,
+    ?string $texto,
+    ?int $siguienteId,
+    array $opcionIds = [],
+    ?string $iaVariablesAntesJson = null
+): ?int {
+    $opciones = quiz_dinamico_opciones_seleccionadas($conn, $preguntaId, $opcionIds);
+    $opcionesJson = $opciones ? json_encode($opciones, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
+    if ($opciones && trim((string)$texto) === '') $texto = implode(', ', array_column($opciones, 'texto'));
+    $stmt = $conn->prepare('INSERT INTO quiz_dinamico_respuestas (sesion_id, pregunta_id, opcion_id, opciones_json, texto_respuesta, ia_variables_antes_json) VALUES (?, ?, ?, ?, ?, ?)');
+    $stmt->bind_param('iiisss', $sesionId, $preguntaId, $opcionId, $opcionesJson, $texto, $iaVariablesAntesJson);
+    $stmt->execute();
+    $stmt->close();
+
+    if ($siguienteId === null) {
+        $stmt = $conn->prepare("UPDATE quiz_dinamico_sesiones SET pregunta_actual_id = NULL, estado = 'completada', completada_at = NOW(), ia_paso_pendiente_json=NULL WHERE id = ?");
+        $stmt->bind_param('i', $sesionId);
+    } else {
+        $stmt = $conn->prepare('UPDATE quiz_dinamico_sesiones SET pregunta_actual_id = ?, ia_paso_pendiente_json=NULL WHERE id = ?');
+        $stmt->bind_param('ii', $siguienteId, $sesionId);
+    }
+    $stmt->execute();
+    $stmt->close();
+    return $siguienteId;
+}
+
 // Recorrido DFS con pila de "en curso" para detectar ciclos reales (A->B->A),
 // y validación de que cada `siguiente_pregunta_id` apunte a una pregunta que
 // exista en este mismo quiz. $preguntas ya debe incluir 'opciones' (ver
@@ -69,7 +317,7 @@ function quiz_dinamico_validar_grafo(array $preguntas, ?int $preguntaInicialId):
     $siguientes = [];
     foreach ($preguntas as $p) {
         $destinos = [];
-        if ($p['tipo'] === 'texto_libre') {
+        if (in_array($p['tipo'], ['texto_corto','texto_libre','numero','fecha','opcion_multiple'], true)) {
             if ($p['siguiente_pregunta_id'] !== null) {
                 $destinos[] = (int) $p['siguiente_pregunta_id'];
             }
@@ -117,16 +365,54 @@ function quiz_dinamico_validar_grafo(array $preguntas, ?int $preguntaInicialId):
     return null;
 }
 
-function quiz_dinamico_iniciar_sesion(mysqli $conn, int $usuarioId, int $quizId): int
+/** Elimina sesiones de vista previa y cualquier pregunta IA ligada a ellas. */
+function quiz_dinamico_limpiar_previews(mysqli $conn, int $quizId, ?int $usuarioId = null): void
 {
-    $stmt = $conn->prepare('SELECT pregunta_inicial_id FROM quiz_dinamico WHERE id = ?');
+    if ($usuarioId !== null) {
+        $stmt = $conn->prepare('SELECT id FROM quiz_dinamico_sesiones WHERE usuario_id=? AND quiz_id=? AND es_preview=1');
+        $stmt->bind_param('ii', $usuarioId, $quizId);
+    } else {
+        $stmt = $conn->prepare('SELECT id FROM quiz_dinamico_sesiones WHERE quiz_id=? AND es_preview=1');
+        $stmt->bind_param('i', $quizId);
+    }
+    $stmt->execute();
+    $previews = array_map('intval', array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'id'));
+    $stmt->close();
+    if (!$previews) return;
+
+    $marcadores = implode(',', array_fill(0, count($previews), '?'));
+    $tipos = str_repeat('i', count($previews));
+    $stmt = $conn->prepare("DELETE FROM quiz_dinamico_preguntas WHERE sesion_id IN ($marcadores)");
+    $stmt->bind_param($tipos, ...$previews); $stmt->execute(); $stmt->close();
+    $stmt = $conn->prepare("DELETE FROM quiz_dinamico_sesiones WHERE id IN ($marcadores)");
+    $stmt->bind_param($tipos, ...$previews); $stmt->execute(); $stmt->close();
+}
+
+function quiz_dinamico_iniciar_sesion(mysqli $conn, int $usuarioId, int $quizId, bool $consentimientoIa = false, bool $esPreview = false): int
+{
+    $stmt = $conn->prepare('SELECT pregunta_inicial_id, ia_activa FROM quiz_dinamico WHERE id = ?');
     $stmt->bind_param('i', $quizId);
     $stmt->execute();
-    $preguntaInicial = $stmt->get_result()->fetch_assoc()['pregunta_inicial_id'] ?? null;
+    $configuracion = $stmt->get_result()->fetch_assoc() ?: [];
+    $preguntaInicial = $configuracion['pregunta_inicial_id'] ?? null;
+    $iaActiva = (int) ($configuracion['ia_activa'] ?? 0) === 1;
     $stmt->close();
+    if ($iaActiva && !$consentimientoIa) {
+        throw new InvalidArgumentException('Se requiere consentimiento para iniciar este Wizard con IA.');
+    }
 
-    $stmt = $conn->prepare("INSERT INTO quiz_dinamico_sesiones (usuario_id, quiz_id, pregunta_actual_id, estado, iniciada_at) VALUES (?, ?, ?, 'en_progreso', NOW())");
-    $stmt->bind_param('iii', $usuarioId, $quizId, $preguntaInicial);
+    if ($esPreview) {
+        // Una nueva prueba reemplaza las anteriores del mismo admin/Wizard.
+        // Primero se eliminan preguntas materializadas por IA para no dejar
+        // registros de sesión huérfanos.
+        quiz_dinamico_limpiar_previews($conn, $quizId, $usuarioId);
+    }
+
+    $iaEstado = $iaActiva ? 'pendiente' : 'no_aplica';
+    $consentimientoSql = ($iaActiva && $consentimientoIa) ? date('Y-m-d H:i:s') : null;
+    $previewValor = $esPreview ? 1 : 0;
+    $stmt = $conn->prepare("INSERT INTO quiz_dinamico_sesiones (usuario_id, quiz_id, pregunta_actual_id, estado, es_preview, iniciada_at, consentimiento_ia_at, ia_estado) VALUES (?, ?, ?, 'en_progreso', ?, NOW(), ?, ?)");
+    $stmt->bind_param('iiiiss', $usuarioId, $quizId, $preguntaInicial, $previewValor, $consentimientoSql, $iaEstado);
     $stmt->execute();
     $sesionId = $stmt->insert_id;
     $stmt->close();
@@ -138,48 +424,71 @@ function quiz_dinamico_iniciar_sesion(mysqli $conn, int $usuarioId, int $quizId)
 // siguiente_pregunta_id de la propia pregunta si es texto_libre), y marca la
 // sesión como completada cuando no hay siguiente. Devuelve el id de la
 // siguiente pregunta o null si el quiz terminó.
-function quiz_dinamico_responder(mysqli $conn, int $sesionId, int $preguntaId, ?int $opcionId, ?string $texto): ?int
+function quiz_dinamico_responder(mysqli $conn, int $sesionId, int $preguntaId, ?int $opcionId, ?string $texto, array $opcionIds = []): ?int
 {
-    $stmt = $conn->prepare('INSERT INTO quiz_dinamico_respuestas (sesion_id, pregunta_id, opcion_id, texto_respuesta) VALUES (?, ?, ?, ?)');
-    $stmt->bind_param('iiis', $sesionId, $preguntaId, $opcionId, $texto);
-    $stmt->execute();
-    $stmt->close();
+    $siguienteId = quiz_dinamico_siguiente_predefinida($conn, $preguntaId, $opcionId);
+    return quiz_dinamico_guardar_respuesta_y_avanzar($conn, $sesionId, $preguntaId, $opcionId, $texto, $siguienteId, $opcionIds);
+}
 
-    $siguienteId = null;
-    if ($opcionId !== null) {
-        $stmt = $conn->prepare('SELECT siguiente_pregunta_id FROM quiz_dinamico_opciones WHERE id = ? AND pregunta_id = ?');
-        $stmt->bind_param('ii', $opcionId, $preguntaId);
+/** Deshace el último paso de una sesión activa y devuelve la pregunta anterior. */
+function quiz_dinamico_regresar_una_pregunta(mysqli $conn, int $sesionId, int $usuarioId): int
+{
+    $conn->begin_transaction();
+    try {
+        $stmt = $conn->prepare("SELECT pregunta_actual_id FROM quiz_dinamico_sesiones WHERE id=? AND usuario_id=? AND estado='en_progreso' FOR UPDATE");
+        $stmt->bind_param('ii', $sesionId, $usuarioId);
         $stmt->execute();
-        $siguienteId = $stmt->get_result()->fetch_assoc()['siguiente_pregunta_id'] ?? null;
+        $sesion = $stmt->get_result()->fetch_assoc();
         $stmt->close();
-    } else {
-        $stmt = $conn->prepare('SELECT siguiente_pregunta_id FROM quiz_dinamico_preguntas WHERE id = ?');
-        $stmt->bind_param('i', $preguntaId);
-        $stmt->execute();
-        $siguienteId = $stmt->get_result()->fetch_assoc()['siguiente_pregunta_id'] ?? null;
-        $stmt->close();
-    }
-    $siguienteId = $siguienteId !== null ? (int) $siguienteId : null;
+        if (!$sesion) throw new RuntimeException('La sesión ya no está disponible.');
 
-    if ($siguienteId === null) {
-        $stmt = $conn->prepare("UPDATE quiz_dinamico_sesiones SET pregunta_actual_id = NULL, estado = 'completada', completada_at = NOW() WHERE id = ?");
+        $stmt = $conn->prepare('SELECT id,pregunta_id,ia_variables_antes_json FROM quiz_dinamico_respuestas WHERE sesion_id=? ORDER BY id DESC LIMIT 1');
         $stmt->bind_param('i', $sesionId);
-    } else {
-        $stmt = $conn->prepare('UPDATE quiz_dinamico_sesiones SET pregunta_actual_id = ? WHERE id = ?');
-        $stmt->bind_param('ii', $siguienteId, $sesionId);
-    }
-    $stmt->execute();
-    $stmt->close();
+        $stmt->execute();
+        $respuesta = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        if (!$respuesta) throw new RuntimeException('Ya estás en la primera pregunta.');
 
-    return $siguienteId;
+        $preguntaAnteriorId = (int)$respuesta['pregunta_id'];
+        $variablesAntes = $respuesta['ia_variables_antes_json'];
+        if ($variablesAntes !== null) {
+            $stmt = $conn->prepare("UPDATE quiz_dinamico_sesiones SET pregunta_actual_id=?,ia_paso_pendiente_json=NULL,ia_variables_json=?,ia_estado='pendiente' WHERE id=? AND usuario_id=?");
+            $stmt->bind_param('isii', $preguntaAnteriorId, $variablesAntes, $sesionId, $usuarioId);
+        } else {
+            $stmt = $conn->prepare("UPDATE quiz_dinamico_sesiones SET pregunta_actual_id=?,ia_paso_pendiente_json=NULL WHERE id=? AND usuario_id=?");
+            $stmt->bind_param('iii', $preguntaAnteriorId, $sesionId, $usuarioId);
+        }
+        $stmt->execute();
+        $stmt->close();
+
+        $respuestaId = (int)$respuesta['id'];
+        $stmt = $conn->prepare('DELETE FROM quiz_dinamico_respuestas WHERE id=? AND sesion_id=?');
+        $stmt->bind_param('ii', $respuestaId, $sesionId);
+        $stmt->execute();
+        $stmt->close();
+
+        $preguntaActualId = (int)($sesion['pregunta_actual_id'] ?? 0);
+        if ($preguntaActualId > 0 && $preguntaActualId !== $preguntaAnteriorId) {
+            $stmt = $conn->prepare('DELETE FROM quiz_dinamico_preguntas WHERE id=? AND sesion_id=? AND es_generada_ia=1');
+            $stmt->bind_param('ii', $preguntaActualId, $sesionId);
+            $stmt->execute();
+            $stmt->close();
+        }
+
+        $conn->commit();
+        return $preguntaAnteriorId;
+    } catch (Throwable $e) {
+        $conn->rollback();
+        throw $e;
+    }
 }
 
 function quiz_dinamico_sesiones_usuario(mysqli $conn, int $usuarioId, int $limite = 10): array
 {
     $stmt = $conn->prepare(
-        "SELECT s.id, s.estado, s.iniciada_at, s.completada_at, q.titulo AS quiz_titulo
+        "SELECT s.id, s.estado, s.ia_estado, s.iniciada_at, s.completada_at, q.titulo AS quiz_titulo
          FROM quiz_dinamico_sesiones s JOIN quiz_dinamico q ON q.id = s.quiz_id
-         WHERE s.usuario_id = ? ORDER BY s.iniciada_at DESC LIMIT ?"
+         WHERE s.usuario_id = ? AND s.es_preview=0 ORDER BY s.iniciada_at DESC LIMIT ?"
     );
     $stmt->bind_param('ii', $usuarioId, $limite);
     $stmt->execute();
@@ -198,7 +507,7 @@ function quiz_dinamico_sesion_detalle(mysqli $conn, int $sesionId, int $usuarioI
     if (!$sesion) return [];
 
     $stmt = $conn->prepare(
-        "SELECT r.id, r.texto_respuesta, p.enunciado AS pregunta_enunciado, o.texto AS opcion_texto
+        "SELECT r.id, r.texto_respuesta, r.texto_reformulado, r.opciones_json, p.enunciado AS pregunta_enunciado, o.texto AS opcion_texto
          FROM quiz_dinamico_respuestas r
          JOIN quiz_dinamico_preguntas p ON p.id = r.pregunta_id
          LEFT JOIN quiz_dinamico_opciones o ON o.id = r.opcion_id
@@ -213,13 +522,26 @@ function quiz_dinamico_sesion_detalle(mysqli $conn, int $sesionId, int $usuarioI
     return $sesion;
 }
 
+function quiz_dinamico_perfil_usuario(mysqli $conn, int $usuarioId): array
+{
+    $stmt = $conn->prepare('SELECT * FROM usuario_wizard_perfil WHERE usuario_id = ?');
+    $stmt->bind_param('i', $usuarioId);
+    $stmt->execute();
+    $perfil = $stmt->get_result()->fetch_assoc() ?: [];
+    $stmt->close();
+    foreach (['logros_json', 'motivaciones_json', 'enfoques_json', 'preguntas_json'] as $campo) {
+        $perfil[str_replace('_json', '', $campo)] = json_decode((string) ($perfil[$campo] ?? '[]'), true) ?: [];
+    }
+    return $perfil;
+}
+
 // Un quiz con al menos una sesión de un usuario real ya no puede tener su
 // estructura de preguntas/opciones editada (el guardado hace DELETE+reinsert
 // total, que dejaría huérfanas las respuestas históricas vía CASCADE) — solo
 // título/descripción/estado permanecen editables desde ese punto.
 function quiz_dinamico_tiene_sesiones(mysqli $conn, int $quizId): bool
 {
-    $stmt = $conn->prepare('SELECT 1 FROM quiz_dinamico_sesiones WHERE quiz_id = ? LIMIT 1');
+    $stmt = $conn->prepare('SELECT 1 FROM quiz_dinamico_sesiones WHERE quiz_id = ? AND es_preview=0 LIMIT 1');
     $stmt->bind_param('i', $quizId);
     $stmt->execute();
     $existe = (bool) $stmt->get_result()->fetch_row();

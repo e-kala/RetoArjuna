@@ -32,6 +32,49 @@ $esquema = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https:/
 $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
 define('SITE_URL', $esquema . $host . BASE_URL);
 
+// --- Push Android con Firebase Cloud Messaging ---
+// La cuenta de servicio vive FUERA del DocumentRoot. En producción y pruebas,
+// dirname(DOCUMENT_ROOT) apunta a la raíz privada de la cuenta de hosting; en
+// local apunta a /opt/lampp. Puede sobreescribirse desde config.local.php si
+// un entorno necesita otra ruta.
+if (!defined('FCM_PROJECT_ID')) define('FCM_PROJECT_ID', 'academia-arjuna');
+if (!defined('FCM_SERVICE_ACCOUNT_FILE')) define(
+    'FCM_SERVICE_ACCOUNT_FILE',
+    dirname($raiz_publica) . '/firebase-private/academia-arjuna-service-account.json'
+);
+
+// --- IA de Wizards (OpenAI Responses API) ---
+// Además de config.local.php se admite un fragmento privado compartido fuera
+// del DocumentRoot. Esto permite provisionar la misma credencial en pruebas y
+// producción sin subirla al repo ni dejarla bajo una URL pública.
+$wizard_ia_env_candidatos = [dirname($raiz_publica) . '/firebase-private/openai-wizard.env'];
+// En el entorno XAMPP local reutiliza la fuente que indicó el propietario; en
+// hosting esa ruta no existe y solo se considera el archivo privado anterior.
+$wizard_ia_env_local_compartido = realpath(__DIR__ . '/../../../nuywame/agente/.env');
+if ($wizard_ia_env_local_compartido) $wizard_ia_env_candidatos[] = $wizard_ia_env_local_compartido;
+$wizard_ia_env_privado = null;
+foreach ($wizard_ia_env_candidatos as $wizard_ia_env_candidato) {
+    if (is_readable($wizard_ia_env_candidato)) { $wizard_ia_env_privado = $wizard_ia_env_candidato; break; }
+}
+if ((!defined('OPENAI_API_KEY') || !defined('OPENAI_MODEL')) && $wizard_ia_env_privado !== null) {
+    $wizard_ia_vars = [];
+    foreach (file($wizard_ia_env_privado, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $wizard_ia_linea) {
+        $wizard_ia_linea = trim($wizard_ia_linea);
+        if ($wizard_ia_linea === '' || str_starts_with($wizard_ia_linea, '#') || !str_contains($wizard_ia_linea, '=')) continue;
+        [$wizard_ia_clave, $wizard_ia_valor] = explode('=', $wizard_ia_linea, 2);
+        $wizard_ia_clave = trim($wizard_ia_clave);
+        if (!in_array($wizard_ia_clave, ['OPENAI_API_KEY', 'OPENAI_MODEL'], true)) continue;
+        $wizard_ia_vars[$wizard_ia_clave] = trim($wizard_ia_valor, " \t\n\r\0\x0B\"'");
+    }
+    if (!defined('OPENAI_API_KEY') && !empty($wizard_ia_vars['OPENAI_API_KEY'])) define('OPENAI_API_KEY', $wizard_ia_vars['OPENAI_API_KEY']);
+    if (!defined('OPENAI_MODEL') && !empty($wizard_ia_vars['OPENAI_MODEL'])) define('OPENAI_MODEL', $wizard_ia_vars['OPENAI_MODEL']);
+    unset($wizard_ia_vars, $wizard_ia_linea, $wizard_ia_clave, $wizard_ia_valor);
+}
+unset($wizard_ia_env_candidatos, $wizard_ia_env_candidato, $wizard_ia_env_local_compartido, $wizard_ia_env_privado);
+// Los Wizards siguen funcionando y guardando respuestas si la IA no está lista.
+if (!defined('OPENAI_API_KEY')) define('OPENAI_API_KEY', 'reemplazar_openai_api_key');
+if (!defined('OPENAI_MODEL')) define('OPENAI_MODEL', 'gpt-6-luna');
+
 // --- Base de datos de la plataforma de cursos ---
 // DB_HOST/DB_USER/DB_NAME antes se fijaban sin guardia — un config.local.php de
 // otro entorno (ej. pruebas.arjuna.mx con retoarju_pruebas) no podía cambiarlos.

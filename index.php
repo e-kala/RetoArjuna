@@ -27,7 +27,7 @@ $productosDestacados = $conn->query(
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <?php seo_render_meta([
     'titulo' => 'Reto Arjuna — claridad para avanzar',
     'descripcion' => 'Aprendizaje, práctica y acompañamiento para comprender lo que estás viviendo y dar un siguiente paso posible.',
@@ -39,9 +39,9 @@ $productosDestacados = $conn->query(
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.5/dist/css/bootstrap.min.css" rel="stylesheet"
     integrity="sha384-SgOJa3DmI69IUzQ2PVdRZhwQ+dy64/BUtbMJw1MZ8t5HZApcHrRKUc4W0kG879m7" crossorigin="anonymous">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.12.1/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="plataforma/assets/css/platform.css?v=3.4">
+  <link rel="stylesheet" href="plataforma/assets/css/platform.css?v=3.18">
 </head>
-<body class="pf-body pf-home-body">
+<body class="pf-body pf-home-body<?= es_app_android() ? ' pf-app-shell' : '' ?>">
 
   <?php $navPrefijo = ''; include 'plataforma/content/navbar.php'; ?>
 

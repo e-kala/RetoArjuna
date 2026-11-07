@@ -63,6 +63,22 @@ window.PfEditor = (function () {
     return 'pf' + Math.random().toString(36).slice(2) + Date.now().toString(36);
   }
 
+  // Firefox puede conservar fugazmente una selección cuyo ancestro es
+  // `window` al cambiar el foco entre un input y contenteditable. contains()
+  // solo acepta Node y en ese instante lanzaba TypeError, deteniendo toolbar
+  // y autoguardado. Esta guarda también cubre selecciones de otro documento.
+  function contieneNodo(raiz, candidato) {
+    // En Firefox un WindowProxy de otro origen puede lanzar SecurityError
+    // incluso al LEER nodeType. Por eso ninguna propiedad del candidato se
+    // toca fuera del try/catch (la versión anterior solo protegía contains()).
+    try {
+      if (!raiz || !candidato || typeof candidato.nodeType !== 'number') return false;
+      return raiz === candidato || raiz.contains(candidato);
+    } catch (e) {
+      return false;
+    }
+  }
+
   // === CSS de la toolbar/editor — inyectado una sola vez desde JS, para no
   // depender de que cada una de las 6 páginas cargue un <link> adicional. ===
   let cssInstalado = false;
@@ -85,6 +101,8 @@ window.PfEditor = (function () {
       .pf-editor-boton:hover { background:#e9e9e9; }
       .pf-editor-boton.activo { background:#dbe7ff; border-color:#a9c4ff; }
       .pf-editor-select { border:1px solid #ccc; border-radius:4px; height:30px; font-size:13px; background:#fff; color:#333; padding:0 4px; }
+      .pf-editor-select-fuente { width:142px; max-width:32vw; }
+      .pf-editor-color { width:30px; height:30px; padding:3px; border:1px solid #ccc; border-radius:4px; background:#fff; cursor:pointer; }
       .pf-editor-superficie { min-height:120px; max-height:520px; overflow-y:auto; padding:12px 14px; outline:none; font-size:14.5px; line-height:1.55; }
       .pf-editor-superficie:empty::before { content: attr(data-placeholder); color:#999; pointer-events:none; }
       .pf-editor-superficie p { margin:0 0 10px; }
@@ -95,6 +113,8 @@ window.PfEditor = (function () {
       .pf-editor-superficie ul, .pf-editor-superficie ol { margin:0 0 10px; padding-left:22px; }
       .pf-editor-codigo { width:100%; min-height:200px; border:none; padding:12px 14px; font-family:monospace; font-size:13px; resize:vertical; outline:none; }
       .pf-audio-embed { background:#fff3e0; border:1px solid #ffcc80; border-radius:6px; padding:8px 12px; margin:6px 0; display:block; user-select:none; }
+      .pf-pdf-embed { background:#f8f9fa; border:1px solid #ced4da; border-radius:8px; padding:12px 14px; margin:8px 0; display:block; user-select:none; }
+      .pf-pdf-embed::before { content:'PDF dentro de la lección'; display:block; margin-bottom:3px; color:#6c757d; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; }
       /* Botón "eliminar sección" — solo dentro del editor (fuera de aquí, en
          la página ya publicada, .pf-colapsable-embed nunca tiene este botón
          porque este CSS no se carga ahí). Position:relative es exclusivo del
@@ -110,11 +130,13 @@ window.PfEditor = (function () {
          pasar el mouse sobre el bloque, para no ensuciar visualmente el
          contenido mientras se lee/escribe normalmente. */
       .pf-editor-superficie[data-arrastre-activo] > * { position:relative; }
-      .pf-editor-drag-handle { display:none; position:absolute; left:-22px; top:2px; width:18px; height:22px; cursor:grab; color:#999; font-size:13px; align-items:center; justify-content:center; user-select:none; }
+      .pf-editor-drag-handle { display:none; position:absolute; left:-22px; top:2px; z-index:8; width:18px; height:22px; cursor:grab; color:#999; font-size:13px; align-items:center; justify-content:center; user-select:none; touch-action:none; }
+      .pf-editor-drag-handle:active { cursor:grabbing; }
       .pf-editor-superficie[data-arrastre-activo] > *:hover > .pf-editor-drag-handle { display:flex; }
       .pf-editor-drag-handle:hover { color:#333; }
       .pf-editor-superficie > .pf-arrastrando { opacity:.4; }
       .pf-editor-superficie > .pf-arrastre-indicador { border-top:2px solid #f7931e; }
+      .pf-editor-superficie.pf-formato-pincel-activo { cursor:copy; }
     `;
     document.head.appendChild(style);
   }
@@ -127,7 +149,7 @@ window.PfEditor = (function () {
     const seleccion = window.getSelection();
     if (!seleccion.rangeCount) return null;
     const rango = seleccion.getRangeAt(0);
-    if (!raiz.contains(rango.commonAncestorContainer)) return null;
+    if (!contieneNodo(raiz, rango.commonAncestorContainer)) return null;
     return rango;
   }
 
@@ -400,6 +422,14 @@ window.PfEditor = (function () {
             hijo.removeAttribute(atributo.name);
             return;
           }
+          // Un navegador no puede cargar file:/// desde una página HTTPS.
+          // Esas rutas suelen llegar al pegar contenido desde Word/Writer;
+          // se retiran antes de insertarlo para no guardar enlaces rotos ni
+          // provocar el error de seguridad de Firefox.
+          if ((nombre === 'src' || nombre === 'href') && /^file:\/\//i.test(atributo.value.trim())) {
+            hijo.removeAttribute(atributo.name);
+            return;
+          }
           if (contexto !== 'admin' && (nombre === 'style' || nombre === 'class') && tag !== 'img') {
             hijo.removeAttribute(atributo.name);
           }
@@ -416,18 +446,62 @@ window.PfEditor = (function () {
     document.execCommand(nombre, false, valor || null);
   }
 
-  // Envuelve la selección actual en <span style="font-size:Npx">. Se usa
-  // Range.extractContents()+insertNode en vez del truco clásico de
-  // execCommand('fontSize','7')+reemplazo de <font> — más predecible y no
-  // deja tags <font> residuales si algo falla a mitad de camino.
-  function aplicarTamanoFuente(raiz, px) {
-    const rango = obtenerRangoActual(raiz);
-    if (!rango || rango.collapsed) return;
+  // Aplica una propiedad tipográfica a la selección con HTML moderno. Se usa
+  // Range.extractContents()+insertNode en vez de execCommand('fontSize' o
+  // 'fontName'), que genera tags <font> obsoletos y resultados distintos entre
+  // Chromium y Firefox.
+  function aplicarEstiloFuente(raiz, propiedad, valor, reinstalarControles) {
+    let rango = obtenerRangoActual(raiz);
+    if (!rango) return false;
+
+    // Si solo hay cursor, aplicar el tamaño al bloque de texto actual. Antes
+    // no ocurría nada y parecía que el selector fallaba. Se limita a
+    // bloques textuales para no terminar envolviendo una sección/tarjeta
+    // completa por accidente.
+    if (rango.collapsed) {
+      let elemento = rango.startContainer;
+      if (elemento.nodeType === Node.TEXT_NODE) elemento = elemento.parentElement;
+      const bloque = elemento && elemento.closest(
+        'p,h1,h2,h3,h4,h5,h6,li,blockquote,summary,td,th,a,.landing-badge,.landing-cta'
+      );
+      if (!bloque || !raiz.contains(bloque)) return false;
+      rango = document.createRange();
+      rango.selectNodeContents(bloque);
+    }
+
     const span = document.createElement('span');
-    span.style.fontSize = px;
-    span.appendChild(rango.extractContents());
+    span.style.setProperty(propiedad, valor);
+    const contenido = rango.extractContents();
+    // Las asas de arrastre viven dentro de los bloques solo como controles
+    // del editor. Una selección de bloque completo puede incluirlas en el
+    // Range; nunca deben quedar dentro del span tipográfico ni duplicarse.
+    contenido.querySelectorAll('.pf-editor-drag-handle, .pf-colapsable-embed-eliminar').forEach(function (control) {
+      control.remove();
+    });
+
+    // Un span interior con la misma propiedad ganaría en la cascada y haría
+    // parecer que el selector no funcionó. Se retira solo esa propiedad; color,
+    // negrita, tamaño/familia y los demás formatos se conservan por separado.
+    contenido.querySelectorAll('[style]').forEach(function (nodo) {
+      nodo.style.removeProperty(propiedad);
+      if (!nodo.getAttribute('style')) nodo.removeAttribute('style');
+      if (nodo.tagName === 'SPAN' && nodo.attributes.length === 0) {
+        nodo.replaceWith.apply(nodo, Array.from(nodo.childNodes));
+      }
+    });
+    span.appendChild(contenido);
     rango.insertNode(span);
-    colocarCursorDespuesDe(span);
+    if (typeof reinstalarControles === 'function') reinstalarControles();
+    seleccionarTextoDe(span);
+    return true;
+  }
+
+  function aplicarTamanoFuente(raiz, px, reinstalarControles) {
+    return aplicarEstiloFuente(raiz, 'font-size', px, reinstalarControles);
+  }
+
+  function aplicarFamiliaFuente(raiz, familia, reinstalarControles) {
+    return aplicarEstiloFuente(raiz, 'font-family', familia, reinstalarControles);
   }
 
   function insertarBloqueCodigo(raiz) {
@@ -615,7 +689,7 @@ window.PfEditor = (function () {
    *   endpointImagen (default según contexto)
    *   endpointAudio / endpointAdjunto (requeridos si esas capacidades están activas)
    *   contenidoInicialHtml (se asigna como HTML inicial de la superficie)
-   *   capacidades: { video, colapsables, audio, adjuntos, tamanoAlineacion, undoRedo, codeBlock }
+   *   capacidades: { video, colapsables, audio, adjuntos, tamanoAlineacion, familiasFuente, colorTexto, copiarFormato, undoRedo, codeBlock }
    */
   function crear(opciones) {
     if (!opciones || !opciones.contenedor) throw new Error('PfEditor.crear: falta "contenedor".');
@@ -623,7 +697,7 @@ window.PfEditor = (function () {
     const contexto = opciones.contexto === 'admin' ? 'admin' : 'foro';
     const cap = Object.assign({
       video: false, colapsables: false, audio: false, adjuntos: false,
-      tamanoAlineacion: false, undoRedo: false, codeBlock: false,
+      tamanoAlineacion: false, familiasFuente: false, colorTexto: false, copiarFormato: false, undoRedo: false, codeBlock: false,
     }, opciones.capacidades || {});
 
     if (contexto !== 'admin' && (cap.audio || cap.adjuntos || cap.tamanoAlineacion)) {
@@ -667,7 +741,11 @@ window.PfEditor = (function () {
     contenedorEl.appendChild(wrap);
 
     if (typeof opciones.contenidoInicialHtml === 'string' && opciones.contenidoInicialHtml !== '') {
-      raiz.innerHTML = opciones.contenidoInicialHtml;
+      // Pasar el contenido inicial por la misma superficie inerte usada al
+      // pegar evita que referencias file:/// previamente guardadas intenten
+      // cargarse al abrir el editor.
+      const inicialLimpio = limpiarFragmentoPegado(opciones.contenidoInicialHtml, contexto);
+      raiz.appendChild(inicialLimpio);
       if (cap.colapsables) reinstalarBotonesEliminarColapsable(raiz);
       reinstalarHandlesDeArrastre();
     }
@@ -830,6 +908,47 @@ window.PfEditor = (function () {
       dispararTextChange();
     }
 
+    // Crea un enlace nuevo o edita el que contiene el cursor. El diálogo
+    // pide por separado el texto visible y la URL; antes solo pedía la URL
+    // y obligaba a borrar/recrear el enlace para cambiar lo que se leía.
+    function insertarOEditarEnlace() {
+      const rangoOriginal = obtenerRangoActual(raiz);
+      let enlaceExistente = null;
+      if (rangoOriginal) {
+        let nodo = rangoOriginal.commonAncestorContainer;
+        if (nodo.nodeType === Node.TEXT_NODE) nodo = nodo.parentElement;
+        enlaceExistente = nodo && nodo.closest ? nodo.closest('a') : null;
+        if (enlaceExistente && !raiz.contains(enlaceExistente)) enlaceExistente = null;
+      }
+      const textoPredeterminado = enlaceExistente
+        ? enlaceExistente.textContent
+        : (rangoOriginal && !rangoOriginal.collapsed ? rangoOriginal.toString() : 'Texto del enlace');
+      const textoVisible = prompt('Texto visible del hipervínculo:', textoPredeterminado);
+      if (textoVisible === null) return;
+      const url = prompt('Pega el enlace:', enlaceExistente ? (enlaceExistente.getAttribute('href') || '') : 'https://');
+      if (url === null || url.trim() === '') return;
+
+      historial.registrarCheckpoint();
+      if (enlaceExistente) {
+        enlaceExistente.textContent = textoVisible.trim() || url.trim();
+        enlaceExistente.setAttribute('href', url.trim());
+        seleccionarTextoDe(enlaceExistente);
+      } else {
+        const enlace = document.createElement('a');
+        enlace.href = url.trim();
+        enlace.textContent = textoVisible.trim() || url.trim();
+        if (rangoOriginal && contieneNodo(raiz, rangoOriginal.commonAncestorContainer)) {
+          rangoOriginal.deleteContents();
+          rangoOriginal.insertNode(enlace);
+          seleccionarTextoDe(enlace);
+        } else {
+          insertarNodoEnCursor(raiz, enlace);
+        }
+      }
+      historial.registrarCheckpoint();
+      dispararTextChange();
+    }
+
     // --- Audio protegido (admin-only) ---
     function subirAudioProtegido() {
       const input = document.createElement('input');
@@ -880,10 +999,22 @@ window.PfEditor = (function () {
           const data = await res.json();
           if (data.success) {
             historial.registrarCheckpoint();
-            const enlace = document.createElement('a');
-            enlace.href = data.url;
-            enlace.textContent = '📎 ' + data.nombre;
-            insertarNodoEnCursor(raiz, enlace);
+            const esPdf = archivo.type === 'application/pdf' || /\.pdf$/i.test(data.nombre || archivo.name || '');
+            if (esPdf) {
+              const bloque = document.createElement('div');
+              bloque.className = 'pf-pdf-embed';
+              bloque.setAttribute('data-pdf-url', data.url);
+              bloque.setAttribute('data-pdf-name', data.nombre || archivo.name || 'Documento PDF');
+              bloque.setAttribute('contenteditable', 'false');
+              bloque.textContent = '📄 ' + (data.nombre || archivo.name || 'Documento PDF') + ' · se mostrará aquí con un botón de descarga';
+              insertarNodoEnCursor(raiz, bloque);
+            } else {
+              const enlace = document.createElement('a');
+              enlace.href = data.url;
+              enlace.setAttribute('download', '');
+              enlace.textContent = '📎 ' + data.nombre;
+              insertarNodoEnCursor(raiz, enlace);
+            }
             historial.registrarCheckpoint();
             dispararTextChange();
           } else {
@@ -1078,23 +1209,53 @@ window.PfEditor = (function () {
     // Cada hijo de nivel superior de `raiz` (párrafo, imagen, colapsable,
     // video, lista, etc.) es una unidad arrastrable — un "handle" (⠿)
     // aparece a su izquierda al pasar el mouse encima (ver CSS en
-    // instalarCss) y se usa Drag and Drop nativo del navegador (no una
-    // librería) para reordenar. El handle mismo tiene draggable=true (no el
-    // bloque completo) para no competir con la selección normal de texto o
-    // el drag nativo de una <img> dentro del contenido.
+    // instalarCss) para reordenar. Se usa Pointer Events en lugar del Drag and
+    // Drop HTML5 nativo: los elementos draggable dentro de un contenteditable
+    // no inician el gesto de manera consistente en todos los navegadores.
     let nodoArrastrado = null;
 
+    function normalizarSeccionesLanding() {
+      const anidadas = Array.from(raiz.querySelectorAll('.landing-editor-seccion')).filter(function (seccion) {
+        return seccion.parentElement !== raiz;
+      });
+      // Una sección de landing es siempre una unidad del lienzo. Versiones
+      // anteriores podían insertarla en la posición del cursor y terminar
+      // creando cadenas de secciones anidadas, sin hermanos entre los que
+      // reordenar. Se promueven al lienzo conservando su orden de documento.
+      anidadas.forEach(function (seccion) { raiz.appendChild(seccion); });
+      return anidadas.length;
+    }
+
     function reinstalarHandlesDeArrastre() {
-      Array.prototype.forEach.call(raiz.children, function (bloque) {
+      normalizarSeccionesLanding();
+      const candidatos = Array.from(raiz.children);
+      raiz.querySelectorAll('.landing-editor-seccion').forEach(function (seccion) {
+        if (candidatos.indexOf(seccion) === -1) candidatos.push(seccion);
+      });
+      candidatos.forEach(function (bloque) {
+        // Los elementos vacíos de HTML (img, iframe, hr, etc.) no admiten
+        // hijos. Intentar insertarles el asa lanzaba HierarchyRequestError y
+        // detenía la instalación de asas para todas las secciones siguientes.
+        if (/^(AREA|BASE|BR|COL|EMBED|HR|IMG|INPUT|LINK|META|PARAM|SOURCE|TRACK|WBR|IFRAME)$/i.test(bloque.tagName)) return;
         if (!bloque.querySelector(':scope > .pf-editor-drag-handle')) {
-          const handle = document.createElement('span');
+          const handle = document.createElement('button');
+          handle.type = 'button';
           handle.className = 'pf-editor-drag-handle';
           handle.setAttribute('contenteditable', 'false');
-          handle.setAttribute('draggable', 'true');
+          handle.setAttribute('draggable', 'false');
+          handle.setAttribute('role', 'button');
+          handle.setAttribute('aria-label', 'Mover bloque');
+          handle.tabIndex = -1;
           handle.title = 'Arrastra para reordenar';
           handle.textContent = '⠿';
           bloque.insertBefore(handle, bloque.firstChild);
         }
+      });
+      Array.from(raiz.querySelectorAll(':scope > .landing-editor-seccion')).forEach(function (seccion, indice) {
+        const handle = seccion.querySelector(':scope > .pf-editor-drag-handle');
+        if (!handle) return;
+        handle.dataset.label = 'Sección ' + (indice + 1) + ' · Mover';
+        handle.setAttribute('aria-label', 'Mover sección ' + (indice + 1));
       });
     }
     raiz.setAttribute('data-arrastre-activo', '');
@@ -1103,13 +1264,78 @@ window.PfEditor = (function () {
     // Sube desde `nodo` hasta encontrar el hijo directo de `raiz` que lo
     // contiene (o es él mismo) — closest(':scope > *') NO sirve aquí: el
     // ':scope' de closest() se ancla al propio nodo de partida, no a `raiz`.
-    function hijoDirectoDeRaizQueContiene(nodo) {
+    function hijoDirectoDeContenedorQueContiene(nodo, contenedor) {
       let actual = nodo;
-      while (actual && actual.parentElement !== raiz) {
+      while (actual && actual.parentElement !== contenedor) {
         actual = actual.parentElement;
       }
-      return actual && actual.parentElement === raiz ? actual : null;
+      return actual && actual.parentElement === contenedor ? actual : null;
     }
+
+    function diagnosticoArrastre(etapa, detalle) {
+      raiz.dispatchEvent(new CustomEvent('pf-editor-arrastre', { bubbles: true, detail: Object.assign({ etapa: etapa }, detalle || {}) }));
+    }
+
+    raiz.addEventListener('pointerdown', function (e) {
+      const handle = e.target.closest && e.target.closest('.pf-editor-drag-handle');
+      if (!handle || e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      nodoArrastrado = handle.parentElement;
+      if (!nodoArrastrado || !raiz.contains(nodoArrastrado)) return;
+      const contenedorArrastre = nodoArrastrado.parentElement;
+      diagnosticoArrastre('inicio', { bloque: nodoArrastrado.tagName, pointerType: e.pointerType });
+      historial.registrarCheckpoint();
+      nodoArrastrado.classList.add('pf-arrastrando');
+      let cambio = false;
+
+      function mover(ev) {
+        ev.preventDefault();
+        const bajoPuntero = document.elementFromPoint(ev.clientX, ev.clientY);
+        const destino = bajoPuntero ? hijoDirectoDeContenedorQueContiene(bajoPuntero, contenedorArrastre) : null;
+        raiz.querySelectorAll('.pf-arrastre-indicador').forEach(function (n) { n.classList.remove('pf-arrastre-indicador'); });
+        if (!destino || destino === nodoArrastrado) return;
+        diagnosticoArrastre('movimiento', { destino: destino.tagName, y: Math.round(ev.clientY) });
+        destino.classList.add('pf-arrastre-indicador');
+        const rectDestino = destino.getBoundingClientRect();
+        const insertarDespues = ev.clientY > rectDestino.top + rectDestino.height / 2;
+        try {
+          // En Firefox, contenteditable puede normalizar nodos entre calcular
+          // nextSibling y ejecutar insertBefore. before()/after() resuelven la
+          // referencia en el propio instante de la operación y evitan que una
+          // referencia ya movida dispare NotFoundError repetidamente.
+          if (insertarDespues) {
+            if (destino.nextSibling !== nodoArrastrado) destino.after(nodoArrastrado);
+            else return;
+          } else {
+            if (destino.previousSibling !== nodoArrastrado) destino.before(nodoArrastrado);
+            else return;
+          }
+          cambio = true;
+        } catch (error) {
+          diagnosticoArrastre('error', { nombre: error.name, mensaje: error.message });
+          terminar();
+        }
+      }
+
+      function terminar() {
+        document.removeEventListener('pointermove', mover, true);
+        document.removeEventListener('pointerup', terminar, true);
+        document.removeEventListener('pointercancel', terminar, true);
+        if (nodoArrastrado) nodoArrastrado.classList.remove('pf-arrastrando');
+        raiz.querySelectorAll('.pf-arrastre-indicador').forEach(function (n) { n.classList.remove('pf-arrastre-indicador'); });
+        nodoArrastrado = null;
+        if (cambio) {
+          historial.registrarCheckpoint();
+          dispararTextChange();
+        }
+        diagnosticoArrastre('fin', { cambio: cambio });
+      }
+
+      document.addEventListener('pointermove', mover, { capture: true, passive: false });
+      document.addEventListener('pointerup', terminar, true);
+      document.addEventListener('pointercancel', terminar, true);
+    }, true);
 
     raiz.addEventListener('dragstart', function (e) {
       const handle = e.target.closest && e.target.closest('.pf-editor-drag-handle');
@@ -1127,7 +1353,7 @@ window.PfEditor = (function () {
       if (!nodoArrastrado) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
-      const destino = e.target.nodeType === Node.ELEMENT_NODE ? hijoDirectoDeRaizQueContiene(e.target) : null;
+      const destino = e.target.nodeType === Node.ELEMENT_NODE ? hijoDirectoDeContenedorQueContiene(e.target, raiz) : null;
       raiz.querySelectorAll('.pf-arrastre-indicador').forEach(function (n) { n.classList.remove('pf-arrastre-indicador'); });
       if (destino && destino !== nodoArrastrado) {
         destino.classList.add('pf-arrastre-indicador');
@@ -1137,7 +1363,7 @@ window.PfEditor = (function () {
     raiz.addEventListener('drop', function (e) {
       if (!nodoArrastrado) return;
       e.preventDefault();
-      const destino = e.target.nodeType === Node.ELEMENT_NODE ? hijoDirectoDeRaizQueContiene(e.target) : null;
+      const destino = e.target.nodeType === Node.ELEMENT_NODE ? hijoDirectoDeContenedorQueContiene(e.target, raiz) : null;
       raiz.querySelectorAll('.pf-arrastre-indicador').forEach(function (n) { n.classList.remove('pf-arrastre-indicador'); });
       if (destino && destino !== nodoArrastrado) {
         historial.registrarCheckpoint();
@@ -1214,13 +1440,30 @@ window.PfEditor = (function () {
     // mano donde el mapeo no es 1:1 con queryCommandState).
     const indicadoresEstado = [];
     let temporizadorEstadoToolbar = null;
+    let ultimaPosicionEdicion = null;
+    function recordarSeleccionEditor() {
+      const posicion = guardarPosicionCursor(raiz);
+      if (posicion) ultimaPosicionEdicion = posicion;
+      return posicion;
+    }
+    function restaurarSeleccionEditor(posicion) {
+      const destino = posicion || ultimaPosicionEdicion;
+      if (!destino) return false;
+      try { raiz.focus({ preventScroll: true }); } catch (e) { raiz.focus(); }
+      restaurarPosicionCursor(raiz, destino);
+      return obtenerRangoActual(raiz) !== null;
+    }
     function actualizarEstadoToolbar() {
       // Solo tiene sentido reflejar el formato si el foco/selección está
       // realmente dentro de ESTE editor — con varias instancias en la misma
       // página (ej. foro/tema.php), "selectionchange" es un evento global
       // de `document`, no de cada editor.
       const seleccion = window.getSelection();
-      if (!seleccion.rangeCount || !raiz.contains(seleccion.getRangeAt(0).commonAncestorContainer)) return;
+      if (!seleccion || !seleccion.rangeCount) return;
+      let ancestro = null;
+      try { ancestro = seleccion.getRangeAt(0).commonAncestorContainer; } catch (e) { return; }
+      if (!contieneNodo(raiz, ancestro)) return;
+      recordarSeleccionEditor();
       indicadoresEstado.forEach(function (fn) { fn(); });
     }
     function actualizarEstadoToolbarDiferido() {
@@ -1258,9 +1501,15 @@ window.PfEditor = (function () {
         opt.textContent = par[1];
         selectEncabezado.appendChild(opt);
       });
-      selectEncabezado.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+      let posicionAntesDeEncabezado = null;
+      selectEncabezado.addEventListener('pointerdown', function (e) {
+        e.stopPropagation();
+        posicionAntesDeEncabezado = recordarSeleccionEditor() || ultimaPosicionEdicion;
+      });
       selectEncabezado.addEventListener('change', function () {
+        if (!restaurarSeleccionEditor(posicionAntesDeEncabezado)) return;
         comando('formatBlock', '<' + selectEncabezado.value + '>');
+        posicionAntesDeEncabezado = recordarSeleccionEditor();
       });
       grupoBloque.appendChild(selectEncabezado);
       // Refleja el bloque real del cursor en vez de resetear siempre a
@@ -1287,18 +1536,70 @@ window.PfEditor = (function () {
         opt.textContent = px;
         selectTamano.appendChild(opt);
       });
-      selectTamano.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+      let posicionAntesDeTamano = null;
+      selectTamano.addEventListener('pointerdown', function (e) {
+        e.stopPropagation();
+        posicionAntesDeTamano = recordarSeleccionEditor() || ultimaPosicionEdicion;
+      });
       selectTamano.addEventListener('change', function () {
-        if (selectTamano.value) {
+        const nuevoTamano = selectTamano.value;
+        if (nuevoTamano && restaurarSeleccionEditor(posicionAntesDeTamano)) {
           historial.registrarCheckpoint();
-          aplicarTamanoFuente(raiz, selectTamano.value);
-          historial.registrarCheckpoint();
-          dispararTextChange();
+          if (aplicarTamanoFuente(raiz, nuevoTamano, reinstalarHandlesDeArrastre)) {
+            historial.registrarCheckpoint();
+            dispararTextChange();
+            posicionAntesDeTamano = recordarSeleccionEditor();
+          }
         }
         selectTamano.value = '';
-        raiz.focus();
       });
       grupoBloque.appendChild(selectTamano);
+
+      if (cap.familiasFuente) {
+        const selectFuente = document.createElement('select');
+        selectFuente.className = 'pf-editor-select pf-editor-select-fuente';
+        selectFuente.title = 'Familia tipográfica';
+        selectFuente.setAttribute('aria-label', 'Familia tipográfica');
+        const fuentes = [
+          ['', 'Fuente'],
+          ['inherit', 'Fuente del diseño'],
+          ['system-ui, -apple-system, "Segoe UI", sans-serif', 'Moderna'],
+          ['Arial, Helvetica, sans-serif', 'Arial'],
+          ['Verdana, Geneva, sans-serif', 'Verdana'],
+          ['"Trebuchet MS", Arial, sans-serif', 'Trebuchet'],
+          ['Georgia, "Times New Roman", serif', 'Georgia'],
+          ['Garamond, "Palatino Linotype", serif', 'Garamond'],
+          ['"Palatino Linotype", "Book Antiqua", Palatino, serif', 'Palatino'],
+          ['"Times New Roman", Times, serif', 'Times'],
+          ['"Courier New", Courier, monospace', 'Monoespaciada'],
+          ['Impact, Haettenschweiler, "Arial Narrow Bold", sans-serif', 'Impacto'],
+        ];
+        fuentes.forEach(function (par) {
+          const opt = document.createElement('option');
+          opt.value = par[0];
+          opt.textContent = par[1];
+          if (par[0]) opt.style.fontFamily = par[0];
+          selectFuente.appendChild(opt);
+        });
+        let posicionAntesDeFuente = null;
+        selectFuente.addEventListener('pointerdown', function (e) {
+          e.stopPropagation();
+          posicionAntesDeFuente = recordarSeleccionEditor() || ultimaPosicionEdicion;
+        });
+        selectFuente.addEventListener('change', function () {
+          const nuevaFuente = selectFuente.value;
+          if (nuevaFuente && restaurarSeleccionEditor(posicionAntesDeFuente)) {
+            historial.registrarCheckpoint();
+            if (aplicarFamiliaFuente(raiz, nuevaFuente, reinstalarHandlesDeArrastre)) {
+              historial.registrarCheckpoint();
+              dispararTextChange();
+              posicionAntesDeFuente = recordarSeleccionEditor();
+            }
+          }
+          selectFuente.value = '';
+        });
+        grupoBloque.appendChild(selectFuente);
+      }
     }
 
     const grupoTexto = agregarGrupo();
@@ -1307,6 +1608,75 @@ window.PfEditor = (function () {
     if (cap.tamanoAlineacion) {
       agregarBoton(grupoTexto, 'U', 'Subrayado', function () { comando('underline'); }, 'underline');
       agregarBoton(grupoTexto, 'S', 'Tachado', function () { comando('strikeThrough'); }, 'strikeThrough');
+    }
+    if (cap.colorTexto) {
+      const colorTexto = document.createElement('input');
+      colorTexto.type = 'color';
+      colorTexto.value = '#111111';
+      colorTexto.className = 'pf-editor-color';
+      colorTexto.title = 'Color del texto seleccionado';
+      colorTexto.setAttribute('aria-label', 'Color del texto seleccionado');
+      let posicionAntesDeColor = null;
+      colorTexto.addEventListener('mousedown', function () { posicionAntesDeColor = guardarPosicionCursor(raiz); });
+      colorTexto.addEventListener('change', function () {
+        restaurarPosicionCursor(raiz, posicionAntesDeColor);
+        comando('foreColor', colorTexto.value);
+      });
+      grupoTexto.appendChild(colorTexto);
+    }
+    if (cap.copiarFormato) {
+      const propiedadesFormato = [
+        'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight',
+        'letterSpacing', 'textAlign', 'textDecoration', 'textTransform',
+        'color', 'backgroundColor', 'borderTopColor', 'borderRightColor',
+        'borderBottomColor', 'borderLeftColor', 'borderTopWidth',
+        'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
+        'borderTopStyle', 'borderRightStyle', 'borderBottomStyle',
+        'borderLeftStyle', 'borderRadius', 'boxShadow', 'paddingTop',
+        'paddingRight', 'paddingBottom', 'paddingLeft'
+      ];
+      let formatoCopiado = null;
+      let ultimoElementoFormato = null;
+      let botonPincel = null;
+      function elementoEditableDesde(nodo) {
+        const el = nodo && nodo.nodeType === Node.ELEMENT_NODE ? nodo : nodo && nodo.parentElement;
+        if (!el || !raiz.contains(el)) return null;
+        return el.closest('span,strong,b,em,i,u,p,h1,h2,h3,h4,h5,h6,li,blockquote,td,th,a,img,.landing-tarjeta,.landing-columna,.landing-columnas,.landing-tabla,.landing-temporizador-flotante,.landing-editor-seccion,div,section') || el;
+      }
+      raiz.addEventListener('pointerdown', function (e) {
+        if (!formatoCopiado) ultimoElementoFormato = elementoEditableDesde(e.target);
+      }, true);
+      function desactivarPincel() {
+        formatoCopiado = null;
+        raiz.classList.remove('pf-formato-pincel-activo');
+        if (botonPincel) botonPincel.classList.remove('activo');
+      }
+      botonPincel = agregarBoton(grupoTexto, '🖌', 'Copiar formato y aplicarlo al siguiente elemento', function () {
+        let origen = ultimoElementoFormato;
+        const seleccion = window.getSelection();
+        if (seleccion && seleccion.rangeCount) origen = elementoEditableDesde(seleccion.getRangeAt(0).commonAncestorContainer) || origen;
+        if (!origen) return;
+        const calculado = getComputedStyle(origen);
+        formatoCopiado = {};
+        propiedadesFormato.forEach(function (propiedad) { formatoCopiado[propiedad] = calculado[propiedad]; });
+        raiz.classList.add('pf-formato-pincel-activo');
+        botonPincel.classList.add('activo');
+        botonPincel.title = 'Formato copiado: haz clic en el elemento destino (Esc para cancelar)';
+      });
+      raiz.addEventListener('click', function (e) {
+        if (!formatoCopiado || e.target.closest('.pf-editor-drag-handle')) return;
+        const destino = elementoEditableDesde(e.target);
+        if (!destino) return;
+        if (destino.closest('a')) e.preventDefault();
+        historial.registrarCheckpoint();
+        propiedadesFormato.forEach(function (propiedad) { destino.style[propiedad] = formatoCopiado[propiedad]; });
+        historial.registrarCheckpoint();
+        dispararTextChange();
+        ultimoElementoFormato = destino;
+        desactivarPincel();
+        botonPincel.title = 'Copiar formato y aplicarlo al siguiente elemento';
+      }, true);
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape') desactivarPincel(); });
     }
 
     const grupoListas = agregarGrupo();
@@ -1330,10 +1700,7 @@ window.PfEditor = (function () {
         dispararTextChange();
       });
     }
-    agregarBoton(grupoInsercion, '🔗', 'Enlace', function () {
-      const url = prompt('Pega el link:');
-      if (url) comando('createLink', url);
-    });
+    agregarBoton(grupoInsercion, '🔗', 'Crear o editar hipervínculo y su texto visible', insertarOEditarEnlace);
     agregarBoton(grupoInsercion, '🖼', 'Insertar imagen', insertarImagenPorBoton);
     if (cap.video) agregarBoton(grupoInsercion, '▶', 'Insertar video de YouTube', insertarVideoPorBoton);
 

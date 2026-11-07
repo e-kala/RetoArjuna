@@ -1,9 +1,79 @@
 <?php
 // Emisión de certificados. Se invoca tras marcar una lección o aprobar un quiz.
 
-function verificar_y_emitir_certificado(int $usuarioPerfilId, int $cursoId): void
+/**
+ * Configuración por curso para evitar que un curso todavía incompleto (por
+ * ejemplo, una preventa con entregas progresivas) emita certificados solo
+ * porque el alumno terminó todo lo publicado hasta ese momento.
+ */
+function certificados_asegurar_configuracion(mysqli $conn): void
+{
+    static $listo = false;
+    if ($listo) return;
+
+    $columnaModo = $conn->query("SHOW COLUMNS FROM cursos LIKE 'certificado_modo'");
+    if (!$columnaModo || $columnaModo->num_rows === 0) {
+        $conn->query(
+            "ALTER TABLE cursos
+             ADD COLUMN certificado_modo ENUM('automatico','pausado','fecha')
+             NOT NULL DEFAULT 'pausado' AFTER mostrar_codigo_promocion"
+        );
+    } else {
+        $definicionModo = $columnaModo->fetch_assoc();
+        // Solo cambia el valor por defecto para cursos futuros; no altera el
+        // estado elegido en ningún curso que ya exista.
+        if (($definicionModo['Default'] ?? null) !== 'pausado') {
+            $conn->query(
+                "ALTER TABLE cursos
+                 MODIFY COLUMN certificado_modo ENUM('automatico','pausado','fecha')
+                 NOT NULL DEFAULT 'pausado'"
+            );
+        }
+    }
+    $columnaFecha = $conn->query("SHOW COLUMNS FROM cursos LIKE 'certificado_fecha'");
+    if (!$columnaFecha || $columnaFecha->num_rows === 0) {
+        $conn->query(
+            "ALTER TABLE cursos
+             ADD COLUMN certificado_fecha DATETIME NULL AFTER certificado_modo"
+        );
+    }
+    $listo = true;
+}
+
+/**
+ * Devuelve el estado público de la emisión. La comparación de fecha se hace
+ * en MySQL para respetar exactamente la zona horaria activa de la plataforma.
+ */
+function certificado_configuracion_curso(int $cursoId): ?array
 {
     global $conn;
+    certificados_asegurar_configuracion($conn);
+    $stmt = $conn->prepare(
+        'SELECT titulo, certificado_modo, certificado_fecha,
+                (certificado_fecha IS NOT NULL AND certificado_fecha <= NOW()) AS fecha_cumplida
+         FROM cursos WHERE id = ? LIMIT 1'
+    );
+    $stmt->bind_param('i', $cursoId);
+    $stmt->execute();
+    $curso = $stmt->get_result()->fetch_assoc() ?: null;
+    $stmt->close();
+    return $curso;
+}
+
+function certificado_emision_habilitada(array $curso): bool
+{
+    $modo = (string) ($curso['certificado_modo'] ?? 'automatico');
+    return $modo === 'automatico' || ($modo === 'fecha' && (int) ($curso['fecha_cumplida'] ?? 0) === 1);
+}
+
+function verificar_y_emitir_certificado(int $usuarioPerfilId, int $cursoId): bool
+{
+    global $conn;
+
+    $curso = certificado_configuracion_curso($cursoId);
+    if (!$curso || !certificado_emision_habilitada($curso)) {
+        return false;
+    }
 
     $stmt = $conn->prepare('SELECT COUNT(*) AS total FROM lecciones WHERE curso_id = ?');
     $stmt->bind_param('i', $cursoId);
@@ -12,11 +82,11 @@ function verificar_y_emitir_certificado(int $usuarioPerfilId, int $cursoId): voi
     $stmt->close();
 
     if ($total === 0) {
-        return;
+        return false;
     }
 
     $stmt = $conn->prepare(
-        "SELECT COUNT(*) AS completadas FROM progreso
+        "SELECT COUNT(DISTINCT leccion_id) AS completadas FROM progreso
          WHERE usuario_id = ? AND curso_id = ? AND completado = 1"
     );
     $stmt->bind_param('ii', $usuarioPerfilId, $cursoId);
@@ -25,7 +95,7 @@ function verificar_y_emitir_certificado(int $usuarioPerfilId, int $cursoId): voi
     $stmt->close();
 
     if ($completadas < $total) {
-        return;
+        return false;
     }
 
     $stmt = $conn->prepare('SELECT id FROM certificados WHERE usuario_id = ? AND curso_id = ? LIMIT 1');
@@ -33,7 +103,7 @@ function verificar_y_emitir_certificado(int $usuarioPerfilId, int $cursoId): voi
     $stmt->execute();
     if ($stmt->get_result()->fetch_assoc()) {
         $stmt->close();
-        return;
+        return false;
     }
     $stmt->close();
 
@@ -44,10 +114,9 @@ function verificar_y_emitir_certificado(int $usuarioPerfilId, int $cursoId): voi
     $stmt->close();
 
     $stmt = $conn->prepare(
-        'SELECT u.email_cache AS email, c.titulo FROM usuarios_perfil u, cursos c
-         WHERE u.id = ? AND c.id = ?'
+        'SELECT u.email_cache AS email FROM usuarios_perfil u WHERE u.id = ?'
     );
-    $stmt->bind_param('ii', $usuarioPerfilId, $cursoId);
+    $stmt->bind_param('i', $usuarioPerfilId);
     $stmt->execute();
     $info = $stmt->get_result()->fetch_assoc();
     $stmt->close();
@@ -57,10 +126,56 @@ function verificar_y_emitir_certificado(int $usuarioPerfilId, int $cursoId): voi
         enviar_email_finalizacion(
             $usuarioPerfilId,
             $info['email'],
-            $info['titulo'],
+            $curso['titulo'],
             SITE_URL . '/certificado.php?codigo=' . urlencode($codigo)
         );
     }
+    return true;
+}
+
+/** Emite los certificados pendientes de un curso al habilitarlo el admin. */
+function emitir_certificados_pendientes_curso(int $cursoId): int
+{
+    global $conn;
+    $curso = certificado_configuracion_curso($cursoId);
+    if (!$curso || !certificado_emision_habilitada($curso)) return 0;
+
+    $stmt = $conn->prepare(
+        'SELECT p.usuario_id
+         FROM progreso p
+         WHERE p.curso_id = ? AND p.completado = 1
+         GROUP BY p.usuario_id
+         HAVING COUNT(DISTINCT p.leccion_id) >=
+                (SELECT COUNT(*) FROM lecciones WHERE curso_id = ?)'
+    );
+    $stmt->bind_param('ii', $cursoId, $cursoId);
+    $stmt->execute();
+    $usuarios = array_map('intval', array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'usuario_id'));
+    $stmt->close();
+
+    $emitidos = 0;
+    foreach ($usuarios as $usuarioId) {
+        if (verificar_y_emitir_certificado($usuarioId, $cursoId)) $emitidos++;
+    }
+    return $emitidos;
+}
+
+/** Revisa fechas programadas cuando el alumno abre su área de cursos. */
+function emitir_certificados_pendientes_usuario(int $usuarioPerfilId): int
+{
+    global $conn;
+    certificados_asegurar_configuracion($conn);
+    $stmt = $conn->prepare('SELECT DISTINCT curso_id FROM progreso WHERE usuario_id = ? AND curso_id IS NOT NULL');
+    $stmt->bind_param('i', $usuarioPerfilId);
+    $stmt->execute();
+    $cursos = array_map('intval', array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'curso_id'));
+    $stmt->close();
+
+    $emitidos = 0;
+    foreach ($cursos as $cursoId) {
+        if (verificar_y_emitir_certificado($usuarioPerfilId, $cursoId)) $emitidos++;
+    }
+    return $emitidos;
 }
 
 /**

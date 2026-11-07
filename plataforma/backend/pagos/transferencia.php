@@ -1,7 +1,14 @@
 <?php
+// Recibe el comprobante por multipart/form-data — endpoint público de mayor
+// exposición del sitio (cualquier cuenta logueada, no solo admin). Ver
+// .htaccess de esta carpeta: límites de PHP reducidos ahí como mitigación
+// temporal de CVE-2026-109618/CVE-2026-109619 (RCE sin autenticar en el
+// parser multipart del núcleo de PHP) mientras el hosting publica
+// 8.2.35/8.3.36/8.4.27/8.5.12.
 require_once __DIR__ . '/../auth.php';
 require_once __DIR__ . '/../uploads.php';
 require_once __DIR__ . '/item_resolver.php';
+require_once __DIR__ . '/../comisiones.php';
 header('Content-Type: application/json');
 requerir_csrf_form();
 
@@ -77,6 +84,7 @@ $existente = $stmt->get_result()->fetch_assoc();
 $stmt->close();
 
 if ($existente) {
+    comisiones_vincular_pago($conn, (int) $existente['id']);
     if ($comprobante !== null || $whatsappTelefono !== null) {
         $stmt = $conn->prepare(
             'UPDATE pagos SET comprobante_url = COALESCE(?, comprobante_url), whatsapp_telefono = COALESCE(?, whatsapp_telefono) WHERE id = ?'
@@ -103,6 +111,7 @@ $stmt->bind_param('iiiiidisss', $usuarioPerfilId, $itemId, $cuponId, $promocionI
 $stmt->execute();
 $pagoId = $stmt->insert_id;
 $stmt->close();
+comisiones_vincular_pago($conn, (int) $pagoId);
 
 // Aviso a admins — se dispara en cuanto se crea el registro de pago, tenga
 // o no comprobante ya adjunto (puede subirse después, ver el bloque

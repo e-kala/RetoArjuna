@@ -72,6 +72,34 @@ Es un endpoint JSON puro, no una página con guard de "ya logueado" — siempre
 recibió y reenvió `$_POST['volver']` correctamente desde el principio, nunca
 tuvo el bug de B.
 
+### F — Google OAuth desde la app Android
+```
+ingreso.php / registro.php dentro del WebView
+  → clic "Continuar con Google"
+  → google_app.php?google_app=1 abre en el navegador del sistema
+  → muestra solamente el botón oficial de Google (sin login por correo)
+  → google_auth.php inicia/crea la sesión en el navegador
+  → app_handoff_generar.php crea token de un uso y 5 minutos
+  → academiaarjuna://auth devuelve el token a la APK
+  → app_handoff_consumir.php crea la sesión dentro del WebView
+```
+`google_app.php` conserva `volver` y `cupon` al llamar `google_auth.php`. El
+query `google_app=1` es parte del contrato con `MainActivity`: no quitarlo ni
+cambiarlo sin actualizar también `shouldOverrideUrlLoading` en la app.
+
+### G — Checkout abierto directamente sin sesión
+```
+backend/pagos/checkout.php?curso_id=13
+  → require_login() manda a ?action=registro&volver=<checkout completo>
+  → registro nativo / ingreso / Google conservan el mismo `volver`
+  → redirect_post_login() devuelve al checkout original
+```
+El mismo `checkout.php` recibe `curso_id`, `evento_id` o `producto_id`, por lo
+que esta regla cubre los tres tipos. `REQUEST_URI` conserva además `cupon` y
+`regalo`; si hay cupón también viaja como parámetro superior al registro para
+mantener la oferta durante todo el proceso. Los admins conservan la regla
+global de ir a `panel/index.php` y no regresan a comprar.
+
 ## Checklist antes de tocar `auth.php` (redirect_post_login/volver_validado)
 o cualquier página con guard de "ya tienes sesión" (`ingreso.php`,
 `registro.php`, `olvide_contrasena.php`, `restablecer_contrasena.php`)
@@ -101,6 +129,10 @@ o cualquier página con guard de "ya tienes sesión" (`ingreso.php`,
 **Tras autenticar de verdad (usan `redirect_post_login()`):**
 `backend/ingreso_back.php`, `backend/registro_back.php`, `backend/google_auth.php`,
 `backend/restablecer_contrasena_back.php`
+
+**Puente Google exclusivo de Android:**
+`google_app.php`, `backend/app_handoff_generar.php`,
+`backend/app_handoff_consumir.php`, `backend/app_handoff.php`
 
 **Generan el `volver` inicial con `&auto=1`:**
 `content/curso_detalle.php`, `content/evento_detalle.php`

@@ -3,6 +3,13 @@
 <IfModule mod_rewrite.c>
 RewriteEngine On
 RewriteRule ^\.git - [F,L]
+# Los adjuntos de lecciones pueden contener materiales de cursos/eventos de
+# pago. Nunca se sirven como archivo estatico: backend/leccion_adjunto.php
+# revalida en cada solicitud si la leccion es demo o si el usuario tiene
+# acceso real al contenido.
+RewriteRule ^plataforma/uploads/lecciones_adjuntos/ - [F,L]
+RewriteRule ^plataforma/uploads/productos_digital/ - [F,L]
+RewriteRule ^plataforma/uploads/pdf_temporales/ - [F,L]
 </IfModule>
 
 # BEGIN WordPress

@@ -154,6 +154,10 @@ a { text-decoration: none; }
   gap: 12px;
 }
 .pf-user-menu { position: relative; }
+.pf-user-menu > summary,
+.pf-nav-bell-menu > summary { list-style: none; }
+.pf-user-menu > summary::-webkit-details-marker,
+.pf-nav-bell-menu > summary::-webkit-details-marker { display: none; }
 /* Puente invisible sobre el espacio de 8px entre el botón y el menú: sin
    esto, al bajar el mouse del botón al menú se cruza una zona que no
    pertenece a ninguno de los dos, se pierde el :hover de .pf-user-menu y el
@@ -205,7 +209,8 @@ a { text-decoration: none; }
   padding: 8px;
 }
 .pf-user-menu:hover .pf-user-dropdown,
-.pf-user-menu:focus-within .pf-user-dropdown { display: block; }
+.pf-user-menu:focus-within .pf-user-dropdown,
+.pf-user-menu[open] .pf-user-dropdown { display: block; }
 .pf-user-dropdown a {
   display: flex;
   align-items: center;
@@ -588,7 +593,8 @@ a { text-decoration: none; }
   z-index: 50;
 }
 .pf-nav-bell-menu:hover .pf-nav-bell-dropdown,
-.pf-nav-bell-menu:focus-within .pf-nav-bell-dropdown { display: block; }
+.pf-nav-bell-menu:focus-within .pf-nav-bell-dropdown,
+.pf-nav-bell-menu[open] .pf-nav-bell-dropdown { display: block; }
 .pf-nav-bell-dropdown-header {
   display: flex;
   align-items: center;
@@ -883,6 +889,173 @@ a { text-decoration: none; }
   border-radius: 8px;
   margin: 0 0 14px;
 }
+.pf-pdf-leccion {
+  overflow: hidden;
+  margin: 18px 0;
+  border: 1px solid var(--pf-line);
+  border-radius: 14px;
+  background: var(--pf-surface);
+  box-shadow: var(--pf-shadow-sm);
+}
+.pf-pdf-leccion-cabecera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--pf-line);
+}
+.pf-pdf-leccion-cabecera > strong { min-width: 0; overflow-wrap: anywhere; }
+.pf-pdf-leccion-acciones { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
+.pf-contenido-html .pf-pdf-leccion-cabecera a {
+  flex: 0 0 auto;
+  color: var(--bs-btn-color, #212529);
+  text-decoration: none;
+}
+.pf-pdf-leccion-visor { padding: 14px; background: #e9e9e9; }
+.pf-pdf-leccion-estado {
+  display: flex;
+  min-height: 240px;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 22px;
+  color: #4d5155;
+  text-align: center;
+}
+.pf-pdf-leccion-estado[hidden] { display: none; }
+.pf-pdf-leccion-error { color: #842029; background: #f8d7da; border-radius: 10px; }
+.pf-pdf-leccion-lienzo { display: grid; place-items: center; width: 100%; overflow: auto; }
+.pf-pdf-pagina-capa {
+  position: relative;
+  flex: 0 0 auto;
+  background: #fff;
+  box-shadow: 0 3px 16px rgba(0,0,0,.18);
+}
+.pf-pdf-leccion-lienzo canvas {
+  display: block;
+  max-width: 100%;
+  background: #fff;
+}
+.pf-pdf-anotaciones {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color-scheme: only light;
+  pointer-events: none;
+  transform-origin: 0 0;
+  --annotation-unfocused-field-background: linear-gradient(rgba(0,54,255,.13), rgba(0,54,255,.13));
+  --annotation-unfocused-field-filter: none;
+  --input-focus-border-color: #0d6efd;
+  --input-focus-outline: 1px solid #fff;
+  --input-unfocused-border-color: transparent;
+  --input-disabled-border-color: transparent;
+  --input-hover-border-color: #1f2328;
+}
+.pf-pdf-anotaciones section {
+  position: absolute;
+  box-sizing: border-box;
+  text-align: initial;
+  pointer-events: auto;
+  transform-origin: 0 0;
+  user-select: none;
+}
+.pf-pdf-anotaciones .annotationContent { position: absolute; width: 100%; height: 100%; pointer-events: none; }
+.pf-pdf-anotaciones .textWidgetAnnotation :is(input, textarea),
+.pf-pdf-anotaciones .choiceWidgetAnnotation select,
+.pf-pdf-anotaciones .buttonWidgetAnnotation:is(.checkBox, .radioButton) input {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  border: 2px solid var(--input-unfocused-border-color);
+  background-image: var(--annotation-unfocused-field-background);
+  font: calc(9px * var(--total-scale-factor)) sans-serif;
+  vertical-align: top;
+}
+.pf-pdf-anotaciones .textWidgetAnnotation textarea { resize: none; }
+.pf-pdf-anotaciones .textWidgetAnnotation :is(input, textarea):hover,
+.pf-pdf-anotaciones .choiceWidgetAnnotation select:hover,
+.pf-pdf-anotaciones .buttonWidgetAnnotation:is(.checkBox, .radioButton) input:hover {
+  border-color: var(--input-hover-border-color);
+}
+.pf-pdf-anotaciones .textWidgetAnnotation :is(input, textarea):focus,
+.pf-pdf-anotaciones .choiceWidgetAnnotation select:focus,
+.pf-pdf-anotaciones .buttonWidgetAnnotation:is(.checkBox, .radioButton) input:focus {
+  border-color: var(--input-focus-border-color);
+  background: transparent;
+  outline: var(--input-focus-outline);
+}
+.pf-pdf-anotaciones .buttonWidgetAnnotation:is(.checkBox, .radioButton) input {
+  appearance: none;
+}
+.pf-pdf-anotaciones .buttonWidgetAnnotation:is(.checkBox, .radioButton) [data-canvas-name] {
+  filter: var(--annotation-unfocused-field-filter);
+}
+.pf-pdf-anotaciones .buttonWidgetAnnotation:is(.checkBox, .radioButton):focus-within [data-canvas-name] {
+  filter: none;
+}
+.pf-pdf-anotaciones .buttonWidgetAnnotation:is(.checkBox, .radioButton) [data-canvas-name="checked"]:has(~ input:checked),
+.pf-pdf-anotaciones .buttonWidgetAnnotation:is(.checkBox, .radioButton) [data-canvas-name="unchecked"]:has(~ input:not(:checked)) {
+  display: block;
+}
+.pf-pdf-anotaciones .buttonWidgetAnnotation:is(.checkBox, .radioButton) [data-canvas-name="checked"]:has(~ input:not(:checked)),
+.pf-pdf-anotaciones .buttonWidgetAnnotation:is(.checkBox, .radioButton) [data-canvas-name="unchecked"]:has(~ input:checked) {
+  display: none;
+}
+.pf-pdf-anotaciones .buttonWidgetAnnotation:is(.checkBox, .radioButton):has([data-canvas-name="checked"]) input:checked,
+.pf-pdf-anotaciones .buttonWidgetAnnotation:is(.checkBox, .radioButton):has([data-canvas-name="unchecked"]) input:not(:checked) {
+  background-image: none;
+}
+.pf-pdf-anotaciones :is(.linkAnnotation, .buttonWidgetAnnotation.pushButton) > a {
+  position: absolute;
+  inset: 0;
+}
+.pf-pdf-leccion-controles {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 14px 0 0;
+}
+.pf-pdf-leccion-controles[hidden] { display: none; }
+.pf-pdf-pagina { min-width: 105px; color: #30343a; font-size: .9rem; font-weight: 700; text-align: center; }
+.pf-pdf-leccion-respaldo { margin: 0; padding: 10px 14px; color: var(--pf-muted); font-size: .82rem; }
+body.pf-pdf-vista-amplia { overflow: hidden !important; }
+.pf-pdf-leccion.pf-pdf-leccion-ampliado {
+  position: fixed;
+  inset: 0;
+  z-index: 2200;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  overflow: auto;
+  border: 0;
+  border-radius: 0;
+  background: var(--pf-surface, #fff);
+}
+.pf-pdf-leccion-ampliado .pf-pdf-leccion-cabecera {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--pf-surface, #fff);
+  box-shadow: 0 2px 10px rgba(0,0,0,.09);
+}
+.pf-pdf-leccion-ampliado .pf-pdf-leccion-visor { width: 100%; padding: 8px 0 76px; }
+.pf-pdf-leccion-ampliado .pf-pdf-leccion-lienzo { overflow: visible; }
+.pf-pdf-leccion-ampliado .pf-pdf-pagina-capa { width: 100% !important; }
+.pf-pdf-leccion-ampliado .pf-pdf-leccion-lienzo canvas { width: 100% !important; height: 100% !important; max-width: none; }
+.pf-pdf-leccion-ampliado .pf-pdf-leccion-controles {
+  position: fixed;
+  right: 0;
+  left: 0;
+  bottom: 0;
+  z-index: 2;
+  padding: 12px 12px max(12px, env(safe-area-inset-bottom, 0px));
+  background: rgba(233,233,233,.96);
+  box-shadow: 0 -2px 10px rgba(0,0,0,.09);
+}
+.pf-pdf-leccion-ampliado .pf-pdf-leccion-respaldo { display: none; }
 .pf-contenido-html a { color: var(--pf-accent-ink); text-decoration: underline; }
 /* Bloque colapsable — un <details>/<summary> NATIVO del navegador, insertado
    como un embed opaco de Quill (igual que el audio protegido): Quill nunca
@@ -1402,6 +1575,173 @@ a { text-decoration: none; }
 .pf-editor-collapsible[open] > summary { background: var(--pf-accent-soft); border-bottom: 1px solid var(--pf-line); }
 .pf-editor-collapsible[open] > summary::after { content: "−"; }
 .pf-editor-collapsible > summary span { color: var(--pf-muted); font-size: .82rem; font-weight: 400; text-align: right; }
+
+/* Catálogo de cursos. Tarjetas propias para no depender de alturas/ancho
+   rígidos de Bootstrap y mantener una jerarquía clara también en móvil. */
+/* Lobby de curso: jerarquia centrada en siguiente paso y temario. */
+.pf-course-lobby { min-height: 70vh; margin-top: 0; padding: 28px 0 76px; background: linear-gradient(180deg, #fffaf2 0, var(--pf-bg) 520px); }
+.pf-course-lobby-back { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 18px; color: #4e4942; font-size: .86rem; font-weight: 750; text-decoration: none; }
+.pf-course-lobby-back:hover { color: var(--pf-accent); }
+.pf-course-welcome { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; padding: 13px 16px; border: 1px solid #b8dfc8; border-radius: 14px; color: #155b35; background: #eefaf3; }
+.pf-course-welcome > i { flex: 0 0 auto; font-size: 1.25rem; }
+.pf-course-welcome > div { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.pf-course-welcome span { color: #3f6650; }
+.pf-course-lobby-hero { display: grid; grid-template-columns: minmax(320px, .88fr) minmax(0, 1.12fr); overflow: hidden; margin-bottom: 30px; border: 1px solid rgba(207,194,174,.72); border-radius: 24px; background: #fff; box-shadow: 0 20px 55px rgba(35,38,43,.11); }
+.pf-course-lobby-cover { position: relative; min-height: 410px; overflow: hidden; background: #171717; }
+.pf-course-lobby-cover::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 56%, rgba(0,0,0,.56)); pointer-events: none; }
+.pf-course-lobby-cover img { width: 100%; height: 100%; object-fit: cover; }
+.pf-course-cover-label { position: absolute; z-index: 1; left: 20px; bottom: 18px; display: inline-flex; align-items: center; gap: 7px; padding: 7px 11px; border: 1px solid rgba(255,255,255,.35); border-radius: 999px; color: #fff; background: rgba(15,15,15,.68); backdrop-filter: blur(8px); font-size: .76rem; font-weight: 800; }
+.pf-course-lobby-summary { display: flex; flex-direction: column; min-width: 0; padding: clamp(24px, 3.2vw, 44px); }
+.pf-course-lobby-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+.pf-course-eyebrow { margin: 0 0 8px; color: #a65a08; font-size: .76rem; font-weight: 850; letter-spacing: .11em; text-transform: uppercase; }
+.pf-course-lobby-heading h1 { margin: 0; color: var(--pf-ink); font-size: clamp(1.9rem, 3.5vw, 3.25rem); font-weight: 850; line-height: 1.05; letter-spacing: -.042em; }
+.pf-course-heading-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; }
+.pf-course-badges { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 16px; }
+.pf-course-badges .badge { display: inline-flex; align-items: center; min-height: 27px; white-space: normal; }
+.pf-course-badge-neutral { color: #4f4941; background: #eee9e1; }
+.pf-course-facts { display: flex; flex-wrap: wrap; gap: 10px 20px; margin: 19px 0; padding-bottom: 18px; border-bottom: 1px solid var(--pf-line); color: var(--pf-muted); font-size: .82rem; }
+.pf-course-facts > span { display: inline-flex; align-items: center; gap: 6px; }
+.pf-course-facts i { color: #c96a00; }
+.pf-course-facts strong { color: var(--pf-ink); }
+.pf-course-progress-card, .pf-course-access-card { padding: 18px; border: 1px solid #f1d4ae; border-radius: 17px; background: linear-gradient(135deg, #fffaf1, #fff5e5); }
+.pf-course-progress-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; }
+.pf-course-progress-top > div { display: grid; gap: 2px; }
+.pf-course-progress-top span, .pf-course-next-step span { color: #7a7168; font-size: .74rem; font-weight: 750; }
+.pf-course-progress-top > div strong { font-size: .9rem; }
+.pf-course-progress-percent { color: #9b5200; font-size: 1.2rem; }
+.pf-course-progress-card .progress { height: 8px; margin: 10px 0 17px; overflow: hidden; border-radius: 999px; background: #eadfce; }
+.pf-course-progress-card .progress-bar { border-radius: inherit; background: linear-gradient(90deg, #f7931e, #f6c500); }
+.pf-course-next-step { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.pf-course-next-step > div { display: grid; min-width: 0; gap: 2px; }
+.pf-course-next-step > div strong { overflow-wrap: anywhere; font-size: .94rem; line-height: 1.35; }
+.pf-course-primary-cta { flex: 0 0 auto; padding: 10px 16px; border: 0; border-radius: 11px; color: #fff; background: linear-gradient(135deg, #f7931e, #df7800); box-shadow: 0 7px 16px rgba(223,120,0,.2); font-weight: 800; }
+.pf-course-primary-cta:hover, .pf-course-primary-cta:focus { color: #fff; background: #d87300; transform: translateY(-1px); }
+.pf-course-access-card p { margin: 0 0 13px; color: #5f574e; font-size: .9rem; line-height: 1.5; }
+.pf-course-outline-cta { align-self: flex-start; margin-top: 13px; padding: 6px 0; border: 0; color: #292622; background: transparent; font-size: .82rem; font-weight: 800; }
+.pf-course-outline-cta:hover { color: #c96a00; }
+.pf-course-content-pending { display: inline-flex; align-items: center; gap: 7px; margin-top: 14px; color: #756d64; font-size: .8rem; font-weight: 750; }
+.pf-detalle-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(330px, 390px); gap: 28px; align-items: start; }
+.pf-detalle-grid.pf-detalle-sin-sidebar { grid-template-columns: minmax(0, 1fr); }
+.pf-detalle-grid.pf-detalle-sin-sidebar > .pf-detalle-sidebar { display: none; }
+.pf-course-main-card { overflow: hidden; border: 1px solid rgba(207,194,174,.72); border-radius: 19px; background: #fff; box-shadow: 0 10px 30px rgba(35,38,43,.06); }
+.pf-detalle-tabs { padding: 0 22px; border-bottom-color: var(--pf-line); background: #fffdf9; }
+.pf-detalle-tabs .nav-link { display: inline-flex; align-items: center; gap: 7px; padding: 17px 12px 14px; border: 0; border-bottom: 3px solid transparent; color: var(--pf-muted); font-weight: 750; }
+.pf-detalle-tabs .nav-link.active { color: var(--pf-ink); border-bottom-color: #f7931e; background: transparent; }
+.pf-course-tab-content { padding: clamp(20px, 3vw, 32px); }
+.pf-course-tab-content .pf-contenido-html { color: #403b36; line-height: 1.75; }
+.pf-detalle-sidebar { position: sticky; top: 90px; max-height: calc(100vh - 110px); overflow: hidden auto; padding: 0; border: 1px solid rgba(207,194,174,.78); border-radius: 19px; background: #fff; box-shadow: 0 12px 34px rgba(35,38,43,.08); scrollbar-width: thin; }
+.pf-course-syllabus-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 20px 15px; }
+.pf-course-syllabus-header span { color: #a65a08; font-size: .7rem; font-weight: 850; letter-spacing: .1em; text-transform: uppercase; }
+.pf-course-syllabus-header h2 { margin: 2px 0 0; font-size: 1.15rem; font-weight: 850; }
+.pf-course-syllabus-close { display: none; }
+.pf-course-syllabus-progress { display: flex; justify-content: space-between; gap: 10px; margin: 0 20px 14px; padding: 9px 11px; border-radius: 10px; color: #625a51; background: #f7f2eb; font-size: .76rem; }
+.pf-course-syllabus-progress strong { color: #a65a08; }
+.pf-course-syllabus-list { border-top: 1px solid var(--pf-line); }
+.pf-course-lesson { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 9px 4px 10px; border-bottom: 1px solid #eee9e2; color: var(--pf-ink); background: #fff; transition: background .18s ease, box-shadow .18s ease; }
+.pf-course-lesson:last-child { border-bottom: 0; }
+.pf-course-lesson:hover { background: #fffaf3; }
+.pf-course-lesson.is-next { background: #fff8e9; box-shadow: inset 4px 0 #f7931e; }
+.pf-course-lesson.is-complete { background: #f5fbf7; }
+.pf-course-lesson.is-locked { padding-top: 13px; padding-bottom: 13px; color: #8a847c; background: #faf9f7; }
+.pf-course-lesson-main { display: flex; flex: 1 1 auto; align-items: center; gap: 11px; min-width: 0; padding: 10px 0; color: inherit; text-decoration: none; }
+.pf-course-lesson-main:hover { color: inherit; }
+.pf-course-lesson-number { display: grid; flex: 0 0 30px; width: 30px; height: 30px; place-items: center; border: 1px solid #d9d1c6; border-radius: 50%; color: #645d54; background: #fff; font-size: .75rem; font-weight: 850; }
+.pf-course-lesson.is-next .pf-course-lesson-number { border-color: #f7931e; color: #9b5200; background: #fff4df; }
+.pf-course-lesson.is-complete .pf-course-lesson-number { border-color: #198754; color: #fff; background: #198754; }
+.pf-course-lesson-copy { display: grid; min-width: 0; gap: 2px; }
+.pf-course-lesson-copy small { color: #a65a08; font-size: .65rem; font-weight: 850; letter-spacing: .03em; text-transform: uppercase; }
+.pf-course-lesson-copy strong { overflow-wrap: anywhere; font-size: .84rem; line-height: 1.3; }
+.pf-course-lesson-copy > span { color: #807970; font-size: .7rem; }
+.pf-course-lesson-chat { display: grid; flex: 0 0 30px; width: 30px; height: 30px; place-items: center; border-radius: 50%; color: #746d65; text-decoration: none; }
+.pf-course-lesson-chat:hover { color: #a65a08; background: #fff1dd; }
+
+@media (max-width: 1050px) {
+  .pf-course-lobby-hero { grid-template-columns: 1fr; }
+  .pf-course-lobby-cover { min-height: 0; aspect-ratio: 16 / 7.2; }
+}
+@media (max-width: 900px) {
+  .pf-course-lobby { margin-top: 0; padding-top: 18px; }
+  .pf-detalle-grid { grid-template-columns: minmax(0, 1fr); }
+  .pf-detalle-sidebar { display: none; position: static; order: -1; max-height: none; scroll-margin-top: 90px; }
+  .pf-detalle-grid.pf-temario-movil-abierto > .pf-detalle-sidebar { display: block; }
+  .pf-course-syllabus-close { display: block; }
+}
+@media (max-width: 575.98px) {
+  .pf-course-lobby { padding-bottom: 48px; }
+  .pf-course-lobby-back { margin-bottom: 12px; }
+  .pf-course-lobby-hero { margin-right: -4px; margin-left: -4px; border-radius: 17px; }
+  .pf-course-lobby-cover { aspect-ratio: 16 / 9; }
+  .pf-course-lobby-summary { padding: 20px 17px; }
+  .pf-course-lobby-heading { display: block; }
+  .pf-course-heading-actions { margin-top: 13px; }
+  .pf-course-lobby-heading h1 { font-size: clamp(1.75rem, 9vw, 2.45rem); }
+  .pf-course-facts { gap: 8px 14px; }
+  .pf-course-next-step { align-items: stretch; flex-direction: column; }
+  .pf-course-next-step .pf-course-primary-cta, .pf-course-access-card .pf-course-primary-cta { width: 100%; }
+  .pf-course-main-card, .pf-detalle-sidebar { border-radius: 15px; }
+  .pf-detalle-tabs { padding: 0 8px; }
+  .pf-detalle-tabs .nav-link { padding-right: 9px; padding-left: 9px; font-size: .84rem; }
+  .pf-course-tab-content { padding: 19px 16px; }
+}
+.pf-app-shell .pf-course-lobby { margin-top: 0; padding-top: 20px; padding-bottom: 100px; }
+.pf-app-shell .pf-course-lobby-hero { box-shadow: 0 10px 30px rgba(35,38,43,.09); }
+
+.pf-course-catalog { min-height: 68vh; padding-bottom: 76px; background: linear-gradient(180deg, #fffaf2 0, var(--pf-bg) 420px); }
+.pf-course-catalog-hero { position: relative; overflow: hidden; padding: 72px 0 92px; color: #fff; background: linear-gradient(125deg, #191816 0%, #35291d 62%, #6c3d13 100%); }
+.pf-course-catalog-hero::after { content: ""; position: absolute; width: 360px; height: 360px; right: -80px; top: -170px; border-radius: 50%; background: rgba(247,147,30,.23); box-shadow: -220px 220px 0 rgba(246,197,0,.07); }
+.pf-course-catalog-hero .pf-container { position: relative; z-index: 1; }
+.pf-course-catalog-hero .pf-eyebrow { color: #ffd36e; }
+.pf-course-catalog-hero h1 { max-width: 760px; margin: 10px 0 16px; color: #fff; font-size: clamp(2.25rem, 5vw, 4.25rem); line-height: 1.02; letter-spacing: -.045em; }
+.pf-course-catalog-hero p { max-width: 680px; margin: 0; color: rgba(255,255,255,.76); font-size: clamp(1rem, 2vw, 1.16rem); line-height: 1.65; }
+.pf-course-catalog-content { position: relative; z-index: 2; margin-top: -36px; }
+.pf-course-catalog-toolbar { display: grid; grid-template-columns: 1fr minmax(320px, 620px); align-items: center; gap: 28px; margin-bottom: 30px; padding: 24px 26px; border: 1px solid rgba(207,194,174,.7); border-radius: 20px; background: rgba(255,255,255,.96); box-shadow: 0 15px 38px rgba(35,38,43,.1); }
+.pf-course-catalog-toolbar h2 { margin: 0 0 4px; font-size: 1.25rem; font-weight: 800; }
+.pf-course-catalog-toolbar p { margin: 0; color: var(--pf-muted); font-size: .88rem; }
+.pf-course-search > .d-flex { justify-content: stretch !important; margin-bottom: 0 !important; }
+.pf-course-search .input-group { max-width: none !important; }
+.pf-course-search .input-group-text, .pf-course-search .form-control, .pf-course-search .btn { min-height: 48px; border-color: #dfd5c7; }
+.pf-course-search .input-group-text { padding-left: 16px; border-radius: 13px 0 0 13px; }
+.pf-course-search .form-control { box-shadow: none; }
+.pf-course-search .form-control:focus { border-color: var(--pf-accent); }
+.pf-course-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.pf-course-card-wrap { min-width: 0; }
+.pf-course-card { height: 100%; overflow: hidden; cursor: pointer; border: 1px solid rgba(207,194,174,.72); border-radius: 20px; background: #fff; box-shadow: 0 10px 28px rgba(35,38,43,.07); transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease; }
+.pf-course-card:hover { transform: translateY(-5px); border-color: rgba(247,147,30,.52); box-shadow: 0 19px 42px rgba(35,38,43,.13); }
+.pf-course-card-media { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #e9e2d8; }
+.pf-course-card-media::after { content: ""; position: absolute; inset: auto 0 0; height: 45%; background: linear-gradient(transparent, rgba(0,0,0,.38)); pointer-events: none; }
+.pf-course-card-media img { width: 100%; height: 100%; object-fit: cover; transition: transform .4s ease; }
+.pf-course-card:hover .pf-course-card-media img { transform: scale(1.035); }
+.pf-course-card-kind { position: absolute; z-index: 1; left: 14px; bottom: 12px; display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid rgba(255,255,255,.3); border-radius: 999px; color: #fff; background: rgba(20,20,20,.68); backdrop-filter: blur(8px); font-size: .72rem; font-weight: 750; letter-spacing: .02em; }
+.pf-course-card-body { display: flex; flex-direction: column; min-height: 260px; padding: 20px; }
+.pf-course-card-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 27px; margin-bottom: 10px; }
+.pf-course-card-badges:empty { min-height: 0; margin-bottom: 4px; }
+.pf-course-card-badges .badge { max-width: 100%; white-space: normal; text-align: left; line-height: 1.25; }
+.pf-course-card h3 { margin: 0 0 10px; color: var(--pf-ink); font-size: 1.18rem; font-weight: 800; line-height: 1.28; letter-spacing: -.018em; }
+.pf-course-card-description { display: -webkit-box; flex: 1; margin: 0; overflow: hidden; color: var(--pf-muted); font-size: .9rem; line-height: 1.58; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.pf-course-card-footer { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; margin-top: 18px; padding-top: 15px; border-top: 1px solid var(--pf-line); }
+.pf-course-card-lessons { color: var(--pf-muted); font-size: .76rem; white-space: nowrap; }
+.pf-course-card-footer a { margin-left: auto; color: #171717; font-size: .82rem; font-weight: 800; line-height: 1.3; text-align: right; text-decoration: none; }
+.pf-course-card-footer a span { display: inline-block; margin-left: 3px; transition: transform .18s ease; }
+.pf-course-card:hover .pf-course-card-footer a span { transform: translateX(3px); }
+@media (max-width: 980px) {
+  .pf-course-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pf-course-catalog-toolbar { grid-template-columns: 1fr; gap: 16px; }
+}
+@media (max-width: 620px) {
+  .pf-course-catalog { padding-bottom: 52px; }
+  .pf-course-catalog-hero { padding: 52px 0 76px; }
+  .pf-course-catalog-content { margin-top: -28px; }
+  .pf-course-catalog-toolbar { margin-bottom: 20px; padding: 18px; border-radius: 16px; }
+  .pf-course-catalog-toolbar h2 { font-size: 1.08rem; }
+  .pf-course-grid { grid-template-columns: 1fr; gap: 16px; }
+  .pf-course-card { border-radius: 16px; }
+  .pf-course-card-media { aspect-ratio: 16 / 8.6; }
+  .pf-course-card-body { min-height: 0; padding: 17px; }
+  .pf-course-card h3 { font-size: 1.1rem; }
+  .pf-course-card-description { -webkit-line-clamp: 3; }
+  .pf-course-card-footer { align-items: center; margin-top: 15px; padding-top: 13px; }
+  .pf-course-card-footer a { max-width: 66%; }
+}
 .ra-admin-content > .d-flex:first-child h1,
 .ra-admin-content > h1:first-child,
 .ra-admin-content > h2:first-child { font-weight: 800; }
@@ -1431,6 +1771,7 @@ a { text-decoration: none; }
   }
   .pf-nav-links::-webkit-scrollbar { display: none; }
   .pf-nav-links li { flex: 0 0 auto; }
+  .pf-nav-links .pf-nav-app-item { order: -1; }
   .pf-nav-links a { padding: 7px 10px; font-size: .8rem; }
   .pf-panel-shell { margin-top: 30px; }
 
@@ -1466,4 +1807,680 @@ a { text-decoration: none; }
   .ra-admin-shell { padding: 0 12px; }
   .ra-admin-page-header { margin-bottom: 16px; }
   .ra-admin-content > form.row { padding: 17px 12px; }
+}
+
+/* Promoción y página de la app Android. */
+.pf-nav-links .pf-nav-app-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid rgba(166, 111, 9, .22);
+  background: linear-gradient(135deg, #fff8de, #f6c500);
+  color: #17130a;
+  box-shadow: 0 6px 18px rgba(116, 75, 0, .12);
+}
+.pf-nav-links .pf-nav-app-link:hover,
+.pf-nav-links .pf-nav-app-link.active {
+  color: #090806;
+  background: linear-gradient(135deg, #fff3bd, #ffcf20);
+  box-shadow: 0 8px 22px rgba(116, 75, 0, .2);
+}
+.pf-nav-app-link i { font-size: 1rem; }
+.pf-nav-app-link small {
+  padding-left: 6px;
+  border-left: 1px solid rgba(23, 19, 10, .2);
+  font-size: .62rem;
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.pf-app-page { overflow: hidden; color: #1b1712; }
+.pf-app-hero {
+  position: relative;
+  isolation: isolate;
+  min-height: 680px;
+  padding: 84px 0 92px;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 74% 44%, rgba(246, 197, 0, .2), transparent 30%),
+    radial-gradient(circle at 12% 0, rgba(180, 108, 23, .09), transparent 34%),
+    linear-gradient(145deg, #fffdf8 0%, #f8f2e8 56%, #eee2d0 100%);
+}
+.pf-app-hero::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  width: 640px;
+  height: 640px;
+  right: -240px;
+  top: -310px;
+  border: 1px solid rgba(166, 111, 9, .16);
+  border-radius: 50%;
+}
+.pf-app-hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(310px, .92fr);
+  align-items: center;
+  gap: clamp(42px, 8vw, 110px);
+}
+.pf-app-copy { max-width: 690px; }
+.pf-app-copy .pf-eyebrow,
+.pf-app-section-heading .pf-eyebrow,
+.pf-app-install .pf-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.pf-app-copy h1 {
+  max-width: 720px;
+  margin: 20px 0 22px;
+  font-size: clamp(3.15rem, 6.6vw, 6.4rem);
+  line-height: .93;
+  letter-spacing: -.065em;
+}
+.pf-app-lead {
+  max-width: 650px;
+  margin: 0;
+  color: #5e554a;
+  font-size: clamp(1.08rem, 1.8vw, 1.35rem);
+  line-height: 1.65;
+}
+.pf-app-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 20px;
+  margin-top: 34px;
+}
+.pf-app-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 13px;
+  min-height: 64px;
+  text-align: left;
+}
+.pf-app-download > i { font-size: 1.55rem; }
+.pf-app-download > span { display: grid; line-height: 1.12; }
+.pf-app-download small {
+  margin-bottom: 4px;
+  font-size: .66rem;
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  opacity: .72;
+}
+.pf-app-download-disabled { cursor: default; filter: saturate(.72); opacity: .88; }
+.pf-app-secondary-link {
+  color: #17130a;
+  font-weight: 800;
+  text-decoration: none;
+}
+.pf-app-secondary-link:hover { color: #855b08; }
+.pf-app-trust {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  margin-top: 28px;
+  color: #6a6156;
+  font-size: .84rem;
+  font-weight: 650;
+}
+.pf-app-trust span { display: inline-flex; align-items: center; gap: 6px; }
+.pf-app-trust i { color: #9b6808; }
+
+.pf-app-showcase { position: relative; display: grid; place-items: center; min-height: 510px; }
+.pf-app-orbit {
+  position: absolute;
+  border: 1px solid rgba(166, 111, 9, .2);
+  border-radius: 50%;
+}
+.pf-app-orbit-one { width: 440px; height: 440px; }
+.pf-app-orbit-two { width: 340px; height: 340px; border-style: dashed; transform: rotate(24deg); }
+.pf-app-phone {
+  position: relative;
+  z-index: 2;
+  width: 268px;
+  padding: 10px;
+  border: 3px solid #2a241c;
+  border-radius: 44px;
+  background: #0b0a08;
+  box-shadow: 0 36px 70px rgba(51, 37, 16, .25), 0 12px 30px rgba(0, 0, 0, .18);
+  transform: rotate(3deg);
+}
+.pf-app-phone-speaker {
+  position: absolute;
+  z-index: 3;
+  width: 78px;
+  height: 19px;
+  top: 16px;
+  left: 50%;
+  border-radius: 20px;
+  background: #0b0a08;
+  transform: translateX(-50%);
+}
+.pf-app-phone-screen {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  min-height: 490px;
+  padding: 60px 21px 24px;
+  overflow: hidden;
+  border-radius: 34px;
+  background:
+    radial-gradient(circle at 50% 15%, rgba(255, 184, 0, .35), transparent 27%),
+    linear-gradient(170deg, #120f0a, #020202 68%);
+  color: #fff;
+  text-align: center;
+}
+.pf-app-icon {
+  width: 116px;
+  height: 116px;
+  margin-bottom: 20px;
+  border-radius: 27px;
+  object-fit: cover;
+  box-shadow: 0 16px 38px rgba(255, 177, 0, .28);
+}
+.pf-app-phone-screen > strong { font-size: 1.28rem; }
+.pf-app-phone-screen > span { margin-top: 5px; color: #d8cdbb; font-size: .74rem; }
+.pf-app-phone-card {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  margin-top: 34px;
+  padding: 18px;
+  border: 1px solid rgba(255, 207, 32, .3);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, .075);
+  text-align: left;
+  backdrop-filter: blur(8px);
+}
+.pf-app-phone-card small { color: #f6c500; font-size: .59rem; font-weight: 900; letter-spacing: .12em; }
+.pf-app-phone-card b { font-size: .98rem; line-height: 1.3; }
+.pf-app-phone-card span { color: #cfc5b5; font-size: .72rem; line-height: 1.45; }
+
+.pf-app-benefits { padding: 100px 0; background: #fff; }
+.pf-app-section-heading { max-width: 720px; margin: 0 auto 48px; text-align: center; }
+.pf-app-section-heading h2,
+.pf-app-install h2 { margin: 15px 0 12px; font-size: clamp(2rem, 4vw, 3.35rem); letter-spacing: -.045em; }
+.pf-app-section-heading p,
+.pf-app-install p { color: #6a6156; font-size: 1.04rem; line-height: 1.65; }
+.pf-app-benefit-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+.pf-app-benefit-card {
+  padding: 32px;
+  border: 1px solid #e9dfd1;
+  border-radius: 24px;
+  background: linear-gradient(150deg, #fff, #fbf7f0);
+  box-shadow: 0 18px 44px rgba(73, 48, 17, .065);
+}
+.pf-app-benefit-card > i {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 24px;
+  border-radius: 16px;
+  background: #17130a;
+  color: #f6c500;
+  font-size: 1.35rem;
+}
+.pf-app-benefit-card h3 { margin: 0 0 10px; font-size: 1.25rem; }
+.pf-app-benefit-card p { margin: 0; color: #6a6156; line-height: 1.65; }
+
+.pf-app-install { padding: 94px 0; background: #f5eee3; }
+.pf-app-install-grid { display: grid; grid-template-columns: .8fr 1.2fr; align-items: center; gap: 70px; }
+.pf-app-steps { display: grid; gap: 13px; margin: 0; padding: 0; list-style: none; }
+.pf-app-steps li {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 19px 22px;
+  border: 1px solid rgba(166, 111, 9, .13);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, .72);
+}
+.pf-app-steps li > span {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #f6c500;
+  color: #17130a;
+  font-weight: 900;
+}
+.pf-app-steps div { display: grid; gap: 3px; }
+.pf-app-steps small { color: #6a6156; font-size: .85rem; }
+.pf-app-security { padding: 26px 0; background: #15120d; color: #fff; }
+.pf-app-security .pf-container { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.pf-app-security i { color: #f6c500; font-size: 1.7rem; }
+.pf-app-security div { display: grid; gap: 2px; }
+.pf-app-security span { color: #cfc6b8; font-size: .86rem; }
+
+@media (max-width: 900px) {
+  .pf-app-hero { padding: 62px 0 74px; }
+  .pf-app-hero-grid { grid-template-columns: 1fr; text-align: center; }
+  .pf-app-copy { margin: auto; }
+  .pf-app-copy .pf-eyebrow { justify-content: center; }
+  .pf-app-lead { margin-right: auto; margin-left: auto; }
+  .pf-app-actions, .pf-app-trust { justify-content: center; }
+  .pf-app-showcase { min-height: 500px; }
+  .pf-app-benefit-grid { grid-template-columns: 1fr; }
+  .pf-app-benefit-card { display: grid; grid-template-columns: 58px 1fr; column-gap: 18px; }
+  .pf-app-benefit-card > i { grid-row: 1 / span 2; margin: 0; }
+  .pf-app-install-grid { grid-template-columns: 1fr; gap: 36px; }
+}
+
+@media (max-width: 600px) {
+  .pf-nav-app-link small { display: none; }
+  .pf-app-hero { min-height: 0; padding: 48px 0 62px; }
+  .pf-app-copy h1 { margin-top: 16px; font-size: clamp(3rem, 16vw, 4.5rem); }
+  .pf-app-actions { display: grid; justify-items: stretch; gap: 16px; }
+  .pf-app-download { justify-content: center; width: 100%; }
+  .pf-app-showcase { min-height: 450px; }
+  .pf-app-orbit-one { width: 350px; height: 350px; }
+  .pf-app-orbit-two { width: 285px; height: 285px; }
+  .pf-app-phone { width: 235px; border-radius: 38px; }
+  .pf-app-phone-screen { min-height: 425px; padding: 52px 17px 20px; border-radius: 30px; }
+  .pf-app-icon { width: 98px; height: 98px; }
+  .pf-app-benefits, .pf-app-install { padding: 68px 0; }
+  .pf-app-section-heading { margin-bottom: 30px; }
+  .pf-app-benefit-card { display: block; padding: 25px; }
+  .pf-app-benefit-card > i { margin-bottom: 18px; }
+  .pf-app-steps li { align-items: flex-start; padding: 17px; }
+  .pf-app-security .pf-container { align-items: flex-start; }
+}
+
+/* ===================================================================
+   Experiencia nativa de Academia Arjuna Android
+   Se activa exclusivamente con .pf-app-shell, a partir del User-Agent de
+   la app. La web normal conserva intacto su layout de escritorio/móvil.
+=================================================================== */
+body.pf-app-shell {
+  --pf-app-safe-top: env(safe-area-inset-top, 0px);
+  --pf-app-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --pf-app-tabbar-height: 68px;
+  padding-top: var(--pf-app-safe-top);
+  padding-bottom: calc(var(--pf-app-tabbar-height) + var(--pf-app-safe-bottom));
+  background: #f8f4ed;
+  overscroll-behavior-y: contain;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  animation: none;
+}
+.pf-app-shell a,
+.pf-app-shell button,
+.pf-app-shell input,
+.pf-app-shell select,
+.pf-app-shell textarea { touch-action: manipulation; }
+.pf-app-shell input,
+.pf-app-shell select,
+.pf-app-shell textarea { font-size: 16px; }
+.pf-app-shell .pf-nav {
+  position: fixed;
+  right: 0;
+  left: 0;
+  top: 0;
+  z-index: 1030;
+  padding-top: var(--pf-app-safe-top);
+  background: rgba(255, 253, 250, .94);
+  border-bottom-color: rgba(207, 194, 174, .72);
+  box-shadow: 0 4px 18px rgba(45, 35, 24, .07);
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+}
+.pf-app-shell .pf-nav .pf-container {
+  min-height: 58px;
+  padding: 9px 14px;
+  gap: 10px;
+  flex-wrap: nowrap;
+}
+.pf-app-shell .pf-logo { min-width: 0; }
+.pf-app-shell .pf-logo-img img {
+  width: auto;
+  max-width: 112px;
+  height: 30px;
+  object-fit: contain;
+}
+.pf-app-shell .pf-nav-links { display: none !important; }
+.pf-app-shell .pf-nav-session { margin-left: auto; gap: 8px; }
+.pf-app-shell .pf-nav-session > .pf-btn {
+  min-height: 38px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  font-size: .75rem;
+  white-space: nowrap;
+}
+.pf-app-shell .pf-user-chip {
+  max-width: 132px;
+  min-height: 40px;
+  padding: 5px 10px 5px 5px;
+  overflow: hidden;
+  border-radius: 13px;
+  font-size: .78rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pf-app-shell .pf-user-avatar { flex: 0 0 auto; }
+.pf-app-shell .pf-nav-bell {
+  width: 40px;
+  min-width: 40px;
+  justify-content: center;
+  margin: 0;
+  border: 1px solid var(--pf-line);
+  border-radius: 12px;
+  background: var(--pf-surface);
+}
+.pf-app-shell .pf-nav-bell-badge { top: -5px; right: -5px; }
+.pf-app-shell .pf-user-dropdown,
+.pf-app-shell .pf-nav-bell-dropdown {
+  position: fixed;
+  top: calc(var(--pf-app-safe-top) + 66px);
+  right: 10px;
+  left: 10px;
+  width: auto;
+  max-width: none;
+  max-height: calc(100dvh - var(--pf-app-safe-top) - var(--pf-app-safe-bottom) - 150px);
+  overflow-y: auto;
+  z-index: 1060;
+  border-radius: 18px;
+  box-shadow: 0 22px 55px rgba(33, 27, 19, .22);
+}
+.pf-app-shell .pf-app-server-panel { display: none !important; }
+.pf-app-shell .pf-app-server-panel.pf-app-panel-abierto { display: block !important; }
+.pf-app-shell .pf-app-menu-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 1090;
+}
+.pf-app-shell .pf-app-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(28, 23, 18, .5);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+.pf-app-shell .pf-app-menu-card {
+  position: fixed;
+  top: calc(var(--pf-app-safe-top) + 18px);
+  right: 0;
+  bottom: calc(var(--pf-app-tabbar-height) + var(--pf-app-safe-bottom));
+  left: 0;
+  height: auto;
+  max-height: none;
+  padding: 10px 16px 22px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 24px 24px 0 0;
+  background: var(--pf-surface);
+  box-shadow: 0 -18px 50px rgba(25, 20, 15, .24);
+}
+.pf-app-shell .pf-app-menu-handle { width: 42px; height: 4px; margin: 0 auto 10px; border-radius: 999px; background: #d8cfc3; }
+.pf-app-shell .pf-app-menu-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 17px; }
+.pf-app-shell .pf-app-menu-header small { display: block; margin-bottom: 2px; color: var(--pf-accent-ink); font-size: .68rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.pf-app-shell .pf-app-menu-header strong { display: block; color: var(--pf-ink); font-size: 1.2rem; }
+.pf-app-shell .pf-app-menu-close { width: 42px; height: 42px; display: grid; place-items: center; flex: 0 0 42px; border: 1px solid var(--pf-line); border-radius: 13px; color: var(--pf-ink); font-size: 1.15rem; }
+.pf-app-shell .pf-app-menu-group + .pf-app-menu-group { margin-top: 18px; }
+.pf-app-shell .pf-app-menu-label { display: block; margin: 0 0 8px 4px; color: var(--pf-muted); font-size: .68rem; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; }
+.pf-app-shell .pf-app-menu-account { padding: 12px; border: 1px solid var(--pf-line); border-radius: 17px; background: var(--pf-bg); }
+.pf-app-shell .pf-app-menu-identity { display: flex; align-items: center; gap: 10px; margin-bottom: 11px; }
+.pf-app-shell .pf-app-menu-identity .pf-user-avatar { width: 38px; height: 38px; font-size: .9rem; }
+.pf-app-shell .pf-app-menu-identity span:last-child { min-width: 0; }
+.pf-app-shell .pf-app-menu-identity strong,.pf-app-shell .pf-app-menu-identity small { display: block; }
+.pf-app-shell .pf-app-menu-identity small { color: var(--pf-muted); font-size: .72rem; }
+.pf-app-shell .pf-app-menu-actions { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; }
+.pf-app-shell .pf-app-menu-actions a { position: relative; min-height: 68px; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 5px; padding: 8px 4px; border: 1px solid var(--pf-line); border-radius: 13px; background: var(--pf-surface); color: var(--pf-ink); font-size: .67rem; font-weight: 750; text-align: center; }
+.pf-app-shell .pf-app-menu-actions a i { color: var(--pf-accent-ink); font-size: 1.15rem; }
+.pf-app-shell .pf-app-menu-actions a b { position: absolute; top: 5px; right: 7px; min-width: 19px; padding: 2px 5px; border-radius: 999px; background: var(--pf-accent); color: #fff; font-size: .61rem; }
+.pf-app-shell .pf-app-menu-guest { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pf-app-shell .pf-app-menu-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.pf-app-shell .pf-app-menu-grid a { min-height: 54px; display: flex; align-items: center; gap: 9px; padding: 10px 12px; border: 1px solid var(--pf-line); border-radius: 14px; background: var(--pf-bg); color: var(--pf-ink); font-size: .79rem; font-weight: 750; }
+.pf-app-shell .pf-app-menu-grid a i { flex: 0 0 auto; color: var(--pf-accent-ink); }
+.pf-app-shell .pf-app-menu-logout { min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 18px; border-radius: 12px; color: #875333; font-size: .78rem; font-weight: 750; }
+.pf-app-shell .pf-app-nav-menu { position: relative; }
+.pf-app-shell .pf-app-nav-trigger {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--pf-line);
+  border-radius: 12px;
+  background: var(--pf-surface);
+  color: var(--pf-ink);
+  font-size: 1.35rem;
+  cursor: pointer;
+  text-decoration: none;
+}
+.pf-app-shell .pf-app-nav-dropdown {
+  display: none;
+  position: fixed;
+  top: calc(var(--pf-app-safe-top) + 66px);
+  right: 10px;
+  left: 10px;
+  max-height: calc(100dvh - var(--pf-app-safe-top) - var(--pf-app-safe-bottom) - 150px);
+  padding: 10px;
+  overflow-y: auto;
+  z-index: 1060;
+  border: 1px solid var(--pf-line);
+  border-radius: 18px;
+  background: var(--pf-surface);
+  box-shadow: 0 22px 55px rgba(33, 27, 19, .22);
+}
+.pf-app-shell .pf-app-panel-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 2px 6px 10px; }
+.pf-app-shell .pf-app-panel-header strong { display: block; color: var(--pf-muted); font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; }
+.pf-app-shell .pf-app-panel-close { width: 38px; height: 38px; display: grid !important; place-items: center; flex: 0 0 38px; padding: 0 !important; border-radius: 10px; color: var(--pf-ink) !important; font-size: 1.1rem; text-decoration: none; }
+.pf-app-shell .pf-app-nav-dropdown a { min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; color: var(--pf-ink); font-weight: 650; }
+.pf-app-shell .pf-app-nav-dropdown a:hover { background: var(--pf-accent-soft); }
+.pf-app-shell .pf-nav-bell-dropdown .pf-app-panel-close { margin-left: auto; }
+.pf-app-shell .pf-user-dropdown a,
+.pf-app-shell .pf-user-dropdown button { min-height: 44px; }
+
+.pf-app-tabbar {
+  position: fixed;
+  z-index: 1040;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: calc(68px + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: start;
+  padding: 6px 5px env(safe-area-inset-bottom, 0px);
+  background: rgba(255, 253, 250, .96);
+  border-top: 1px solid rgba(207, 194, 174, .82);
+  box-shadow: 0 -9px 28px rgba(45, 35, 24, .11);
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+}
+.pf-app-tabbar a {
+  position: relative;
+  min-width: 0;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 2px;
+  border-radius: 13px;
+  color: #777067;
+  font-size: .64rem;
+  font-weight: 750;
+  line-height: 1.15;
+  text-align: center;
+}
+.pf-app-tabbar a i { font-size: 1.2rem; line-height: 1; }
+.pf-app-tabbar a.active {
+  color: #7c4307;
+  background: #fff0dc;
+}
+.pf-app-tabbar a.active::before {
+  content: '';
+  position: absolute;
+  top: 1px;
+  width: 22px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--pf-accent);
+}
+
+.pf-app-shell .pf-container,
+.pf-app-shell > .container,
+.pf-app-shell main > .container { padding-right: 14px; padding-left: 14px; }
+.pf-app-shell .pf-section { padding-top: 42px; padding-bottom: 42px; }
+.pf-app-shell .pf-auth-logo { display: none; }
+.pf-platform-body.pf-app-shell .container[style*="margin-top: 143px"],
+.pf-platform-body.pf-app-shell .container[style*="margin-top:143px"] {
+  margin-top: 24px !important;
+  margin-bottom: 36px !important;
+}
+.pf-app-shell .pf-section-title { margin-bottom: 26px; }
+.pf-app-shell .pf-section-title h2 { font-size: clamp(1.65rem, 8vw, 2.1rem); }
+.pf-app-shell .pf-hero { padding-top: 42px; padding-bottom: 42px; }
+.pf-app-shell .pf-hero h1 { font-size: clamp(2rem, 10vw, 2.8rem); line-height: 1.06; }
+.pf-app-shell .card,
+.pf-app-shell .pf-card,
+.pf-app-shell .pf-map-item,
+.pf-app-shell .pf-course-card {
+  border-radius: 17px;
+  box-shadow: 0 7px 22px rgba(45, 35, 24, .075);
+}
+.pf-app-shell .card:hover,
+.pf-app-shell .pf-card:hover,
+.pf-app-shell .pf-map-item:hover,
+.pf-app-shell .pf-course-card:hover { transform: none; }
+.pf-app-shell .btn:not(.btn-sm),
+.pf-app-shell .pf-btn { min-height: 44px; }
+.pf-app-shell .btn-sm { min-height: 38px; }
+.pf-app-shell .form-control,
+.pf-app-shell .form-select,
+.pf-app-shell .input-group-text { min-height: 46px; }
+.pf-app-shell .badge { line-height: 1.25; }
+.pf-app-shell .alert { margin-right: 10px; margin-left: 10px; border-radius: 13px; }
+.pf-app-shell .table-responsive {
+  border: 1px solid var(--pf-line);
+  border-radius: 14px;
+  background: var(--pf-surface);
+  box-shadow: var(--pf-shadow-sm);
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.pf-app-shell .table { margin-bottom: 0; font-size: .84rem; }
+.pf-app-shell .table > :not(caption) > * > * { padding: .7rem; }
+.pf-app-shell img,
+.pf-app-shell video,
+.pf-app-shell iframe { max-width: 100%; }
+.pf-app-shell .pf-footer {
+  margin-top: 38px;
+  padding: 28px 0 24px;
+}
+.pf-app-shell .pf-footer-links { gap: 6px 16px; }
+.pf-app-shell .pf-footer-social { flex-wrap: wrap; justify-content: center; }
+
+/* Inicio y catálogos: primero el contenido, menos espacio ornamental. */
+.pf-app-shell .pf-home-hero { padding: 14px 0 16px; }
+.pf-app-shell .pf-home-hero-shell { border-radius: 20px; }
+.pf-app-shell .pf-home-hero-copy { padding: 30px 22px; }
+.pf-app-shell .pf-home-hero h1 { font-size: clamp(2.05rem, 10vw, 2.85rem); }
+.pf-app-shell .pf-home-hero-copy > p { margin-bottom: 23px; font-size: 1rem; line-height: 1.55; }
+.pf-app-shell .pf-home-hero-visual { min-height: 310px; }
+.pf-app-shell .pf-home-guide-card { left: 14px; right: 14px; bottom: 14px; padding: 17px; }
+.pf-app-shell .pf-path-section { padding: 44px 0; }
+.pf-app-shell .pf-path-card { min-height: 0; padding: 24px; }
+.pf-app-shell .pf-path-icon { margin-bottom: 22px; }
+.pf-app-shell .pf-course-catalog-hero { padding: 38px 0 62px; }
+.pf-app-shell .pf-course-catalog-hero h1 { font-size: clamp(2rem, 10vw, 3rem); }
+.pf-app-shell .pf-course-catalog-content { margin-top: -24px; }
+.pf-app-shell .pf-course-catalog-toolbar { padding: 16px; }
+.pf-app-shell .pf-course-grid { gap: 14px; }
+.pf-app-shell .pf-course-card-media { aspect-ratio: 16 / 8.5; }
+.pf-app-shell .pf-course-card-body { min-height: 0; padding: 16px; }
+
+/* Panel de estudiante y administración. */
+.pf-app-shell .pf-panel-shell { margin-top: 20px; margin-bottom: 34px; }
+.pf-app-shell.pf-user-dashboard #pestanasDashboard {
+  position: sticky;
+  z-index: 30;
+  top: var(--pf-app-safe-top);
+  margin-right: -14px;
+  margin-left: -14px;
+  padding: 7px 14px;
+  overflow-x: auto;
+  border-width: 1px 0;
+  border-radius: 0;
+  background: rgba(248, 244, 237, .96);
+  box-shadow: 0 8px 18px rgba(45, 35, 24, .07);
+  scrollbar-width: none;
+  backdrop-filter: blur(12px);
+}
+.pf-app-shell.pf-user-dashboard #pestanasDashboard::-webkit-scrollbar { display: none; }
+.pf-app-shell.pf-user-dashboard #pestanasDashboard .nav-item { flex: 0 0 auto; }
+.pf-app-shell .ra-stat-card { min-height: 112px; padding: 17px; }
+.pf-app-shell .ra-tool-card { min-height: 84px; padding: 15px; }
+.pf-app-shell .ra-admin-shell { margin-top: 18px; margin-bottom: 36px; padding: 0 10px; }
+.pf-app-shell .ra-admin-page-header { gap: 10px; margin-bottom: 14px; }
+.pf-app-shell .ra-admin-back { width: 40px; height: 40px; flex-basis: 40px; }
+.pf-app-shell .ra-admin-nav {
+  top: var(--pf-app-safe-top);
+  margin-right: -10px;
+  margin-left: -10px;
+  border-radius: 0;
+}
+.pf-app-shell .ra-admin-content > form.row { padding: 15px 9px; border-radius: 15px; }
+.pf-app-shell .pf-editor-collapsible > summary { min-height: 50px; padding: 13px; }
+
+/* Foro y superficies densas. */
+.pf-app-shell .pf-forum-main { padding: 22px 0 36px; }
+.pf-app-shell .pf-forum-post-body,
+.pf-app-shell .pf-contenido-html { font-size: .94rem; line-height: 1.62; }
+.pf-app-shell .pf-respuesta-nivel-1 { margin-left: 12px; }
+.pf-app-shell .pf-respuesta-nivel-2 { margin-left: 20px; }
+.pf-forum-body.pf-app-shell .pf-forum-search-nav { display: none; }
+
+/* Checkout sin tabbar: aprovecha toda la altura y conserva el safe area. */
+.pf-checkout-body.pf-app-shell { padding-top: 0; padding-bottom: var(--pf-app-safe-bottom); }
+.pf-checkout-body.pf-app-shell .pf-checkout-nav { margin: 10px auto -24px; padding-top: var(--pf-app-safe-top); }
+.pf-checkout-body.pf-app-shell .pf-checkout-wrap { margin: 40px auto 24px; padding: 0 12px; }
+.pf-checkout-body.pf-app-shell .pf-checkout-grid { gap: 14px; }
+.pf-checkout-body.pf-app-shell .pf-checkout-card,
+.pf-checkout-body.pf-app-shell .pf-checkout-side { border-radius: 18px; }
+.pf-checkout-body.pf-app-shell .pf-checkout-body-pad { padding: 23px 18px; }
+.pf-checkout-body.pf-app-shell .pf-checkout-side { position: static; padding: 20px 18px; }
+.pf-checkout-body.pf-app-shell .pf-checkout-img { height: 170px; }
+.pf-checkout-body.pf-app-shell .pf-metodo-pago-selector { overflow-x: auto; }
+.pf-checkout-body.pf-app-shell .pf-metodo-pago-btn { min-width: 92px; }
+
+@media (max-width: 420px) {
+  .pf-pdf-leccion-cabecera { align-items: flex-start; flex-direction: column; }
+  .pf-pdf-leccion-acciones { width: 100%; flex-wrap: wrap; }
+  .pf-pdf-leccion-acciones .btn { flex: 1 1 auto; }
+  .pf-pdf-leccion-visor { padding: 8px; }
+  .pf-pdf-leccion-ampliado .pf-pdf-leccion-cabecera { padding: 9px 10px; }
+  .pf-pdf-leccion-ampliado .pf-pdf-leccion-cabecera > strong { font-size: .78rem; line-height: 1.25; }
+  .pf-pdf-leccion-ampliado .pf-pdf-leccion-acciones { flex-wrap: nowrap; }
+  .pf-pdf-leccion-ampliado .pf-pdf-leccion-acciones .btn { padding: 6px 8px; font-size: .72rem; }
+  .pf-pdf-leccion-ampliado .pf-pdf-leccion-visor { padding: 4px 0 76px; }
+  .pf-pdf-leccion-controles { gap: 7px; }
+  .pf-pdf-leccion-controles .btn { padding: 7px 9px; font-size: .75rem; }
+  .pf-pdf-pagina { min-width: 88px; font-size: .78rem; }
+  .pf-app-shell .pf-logo-img img { max-width: 91px; height: 27px; }
+  .pf-app-shell .pf-nav-session > .pf-btn { padding: 7px 8px; font-size: .69rem; }
+  .pf-app-shell .pf-nav-session > .pf-btn-outline { display: none; }
+  .pf-app-shell .pf-user-chip { max-width: 112px; }
+  .pf-app-tabbar a { font-size: .59rem; }
+  .pf-app-tabbar a i { font-size: 1.12rem; }
+  .pf-app-shell .pf-home-hero-actions { gap: 9px; }
+  .pf-app-shell .pf-home-hero-actions .pf-btn { padding-right: 14px; padding-left: 14px; }
+}
+
+@media (orientation: landscape) and (max-height: 520px) {
+  body.pf-app-shell { --pf-app-tabbar-height: 58px; }
+  .pf-app-tabbar { height: calc(58px + env(safe-area-inset-bottom, 0px)); padding-top: 3px; }
+  .pf-app-tabbar a { min-height: 48px; flex-direction: row; gap: 5px; }
+  .pf-app-tabbar a.active::before { display: none; }
+  .pf-app-shell .pf-nav .pf-container { min-height: 50px; padding-top: 5px; padding-bottom: 5px; }
+  .pf-app-shell .pf-user-dropdown,
+  .pf-app-shell .pf-nav-bell-dropdown { top: calc(var(--pf-app-safe-top) + 56px); }
 }

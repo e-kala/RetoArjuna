@@ -24,6 +24,22 @@ require_once __DIR__ . '/calificaciones.php';
 require_once __DIR__ . '/regalos.php';
 
 /**
+ * Detecta la app Android oficial. Centralizarlo evita que cada layout use una
+ * regla distinta y permite aplicar una interfaz táctil sin afectar la web.
+ */
+function es_app_android(): bool
+{
+    static $resultado = null;
+    if ($resultado !== null) return $resultado;
+    $ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
+    $requestedWith = (string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '');
+    $resultado = strcasecmp($requestedWith, 'mx.arjuna.miapp') === 0
+        || stripos($ua, 'AcademiaArjunaApp/') !== false
+        || (stripos($ua, 'Android') !== false && stripos($ua, '; wv)') !== false);
+    return $resultado;
+}
+
+/**
  * Convierte cualquier formato de URL de YouTube (watch?v=, youtu.be/, shorts/,
  * live/) a su URL de embed (la única que YouTube permite cargar dentro de un
  * <iframe> — cualquier otro formato es rechazado por su X-Frame-Options). Si la

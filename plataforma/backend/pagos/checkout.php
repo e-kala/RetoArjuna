@@ -3,7 +3,22 @@ require_once __DIR__ . '/../auth.php';
 require_once __DIR__ . '/../mailer.php';
 require_once __DIR__ . '/item_resolver.php';
 require_once __DIR__ . '/stripe_helper.php';
-require_login();
+require_once __DIR__ . '/../comisiones.php';
+
+// Si alguien abre directamente un checkout sin sesión, registro/ingreso deben
+// conservar ESTA URL completa. El parámetro `volver` ya es validado por
+// volver_validado() al terminar la autenticación; aquí solo se transporta la
+// ruta relativa, incluidos curso_id/evento_id/producto_id, cupón o regalo.
+// El mismo archivo atiende los tres tipos, así que esta entrada cubre todos.
+$checkoutVolver = (string) ($_SERVER['REQUEST_URI'] ?? '');
+$checkoutRegistro = BASE_URL . '/index.php?action=registro';
+if ($checkoutVolver !== '') {
+    $checkoutRegistro .= '&volver=' . urlencode($checkoutVolver);
+}
+if (isset($_GET['cupon']) && trim((string) $_GET['cupon']) !== '') {
+    $checkoutRegistro .= '&cupon=' . urlencode((string) $_GET['cupon']);
+}
+require_login($checkoutRegistro);
 
 $usuarioPerfilId = (int) $_SESSION['usuario_perfil_id'];
 $usuarioActual = current_user();
@@ -132,6 +147,7 @@ if (isset($_GET['payment_intent']) && ($_GET['redirect_status'] ?? '') === 'succ
         $stmt->execute();
         $afectados = $stmt->affected_rows;
         $stmt->close();
+        if ($afectados > 0) comisiones_confirmar_transaccion($conn, $intentId);
 
         if ($afectados > 0) {
             // Ver el mismo comentario en stripe_webhook.php: sin esto el
@@ -219,16 +235,31 @@ $membresiaVisible = $mostrarCombo ? $conn->query('SELECT * FROM membresias WHERE
 if (!$membresiaVisible || !config_esta_lista((string) ($membresiaVisible['stripe_price_id'] ?? ''))) {
     $mostrarCombo = false;
 }
+$preciosComboVista = null;
+if ($mostrarCombo) {
+    require_once __DIR__ . '/combo_helper.php';
+    // El cupón escrito en el checkout del combo pertenece a la membresía. Se
+    // vuelve a resolver el ítem sin ese cupón, igual que hará el endpoint que
+    // crea la suscripción, para que ambos importes sean idénticos.
+    $itemComboBase = resolver_item_pago($conn, [$paramName => $item['id']], $usuarioPerfilId, null);
+    $preciosComboVista = resolver_precios_combo_membresia(
+        $conn,
+        $itemComboBase,
+        $membresiaVisible,
+        $usuarioActual,
+        $codigoCupon
+    );
+}
 ?>
 <!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Comprar · <?= htmlspecialchars($item['titulo']) ?> · Reto Arjuna</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.5/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.12.1/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="../../assets/css/platform.css?v=3.8">
+  <link rel="stylesheet" href="../../assets/css/platform.css?v=3.18">
   <?php if ($stripeListo): ?><script src="https://js.stripe.com/v3/"></script><?php endif; ?>
   <style>
     body.pf-checkout-body { background: var(--pf-bg); min-height: 100vh; }
@@ -370,7 +401,7 @@ if (!$membresiaVisible || !config_esta_lista((string) ($membresiaVisible['stripe
     .pf-combo-card .pf-combo-total { font-weight: 800; border-top: 1px solid rgba(25,135,84,0.25); margin-top: 6px; padding-top: 8px; }
   </style>
 </head>
-<body class="pf-body pf-checkout-body">
+<body class="pf-body pf-checkout-body<?= es_app_android() ? ' pf-app-shell' : '' ?>">
   <?= stripe_modo_prueba_banner_html() ?>
   <div class="pf-checkout-nav<?= $voucherOxxo ? ' pf-checkout-nav-compact' : '' ?>">
     <a href="<?= htmlspecialchars($urlRegresarCheckout) ?>" class="pf-checkout-back" aria-label="Regresar a <?= htmlspecialchars(mb_strtolower($etiquetaTipo)) ?>">
@@ -446,9 +477,15 @@ if (!$membresiaVisible || !config_esta_lista((string) ($membresiaVisible['stripe
             </label>
           </div>
           <div id="comboDesglose" class="pf-combo-card d-none">
-            <div><span>Membresía Camino Arjuna</span> <span id="comboPrecioMembresia">—</span></div>
-            <div><span><?= htmlspecialchars($item['titulo']) ?> <span id="comboItemDescuentoPct" class="badge bg-success d-none"></span></span> <span id="comboPrecioItem">—</span></div>
-            <div class="pf-combo-total"><span>Total primer cobro</span> <span id="comboPrecioTotal">—</span></div>
+            <div>
+              <span>Membresía Camino Arjuna</span>
+              <span id="comboPrecioMembresia"><?php if ($preciosComboVista['precio_membresia_final'] < $preciosComboVista['precio_membresia_regular']): ?><s class="text-muted me-1">$<?= number_format($preciosComboVista['precio_membresia_regular'], 2) ?></s><?php endif; ?>$<?= number_format($preciosComboVista['precio_membresia_final'], 2) ?></span>
+            </div>
+            <div>
+              <span><?= htmlspecialchars($item['titulo']) ?> <span id="comboItemDescuentoPct" class="badge bg-success<?= $preciosComboVista['item_descuento_pct'] !== null ? '' : ' d-none' ?>"><?= $preciosComboVista['item_descuento_pct'] !== null ? '−' . number_format($preciosComboVista['item_descuento_pct'], 0) . '%' : '' ?></span></span>
+              <span id="comboPrecioItem"><?php if ($preciosComboVista['precio_item'] < $preciosComboVista['precio_item_regular']): ?><s class="text-muted me-1">$<?= number_format($preciosComboVista['precio_item_regular'], 2) ?></s><?php endif; ?>$<?= number_format($preciosComboVista['precio_item'], 2) ?></span>
+            </div>
+            <div class="pf-combo-total"><span>Total primer cobro</span> <span id="comboPrecioTotal">$<?= number_format($preciosComboVista['precio_total'], 2) ?></span></div>
           </div>
         <?php endif; ?>
 
@@ -788,6 +825,7 @@ if (!$membresiaVisible || !config_esta_lista((string) ($membresiaVisible['stripe
     let elements = null;
     let paymentElementActual = null;
     let paymentIntentId = null;
+    let paymentIntentIndividualId = null;
     let modoCompraActual = 'solo';
     let comboSubscriptionId = null;
 
@@ -819,6 +857,7 @@ if (!$membresiaVisible || !config_esta_lista((string) ($membresiaVisible['stripe
           item_id: ITEM_ID,
           csrf_token: CSRF_TOKEN,
         };
+        if (paymentIntentIndividualId) datos.payment_intent_individual = paymentIntentIndividualId;
         if (codigoCuponCombo) datos.codigo_cupon = codigoCuponCombo;
       } else {
         datos = datosBase();
@@ -844,6 +883,7 @@ if (!$membresiaVisible || !config_esta_lista((string) ($membresiaVisible['stripe
         return;
       }
       paymentIntentId = data.payment_intent_id || null;
+      if (modoCompraActual === 'solo' && paymentIntentId) paymentIntentIndividualId = paymentIntentId;
       comboSubscriptionId = modoCompraActual === 'combo' ? data.subscription_id : null;
 
       if (modoCompraActual === 'combo') {

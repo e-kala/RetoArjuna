@@ -8,6 +8,7 @@
 require_once __DIR__ . '/../auth.php';
 require_once __DIR__ . '/../ofertas.php';
 require_once __DIR__ . '/membresia_oxxo_helper.php';
+require_once __DIR__ . '/../comisiones.php';
 header('Content-Type: application/json');
 requerir_csrf_json();
 
@@ -90,6 +91,7 @@ if ($existente) {
     $suscripcionId = $stmt->insert_id;
     $stmt->close();
 }
+comisiones_vincular_membresia($conn,$suscripcionId,(float)$oferta['precio_final']);
 
 $periodoInicio = date('Y-m-d');
 $periodoFinObj = new DateTime($periodoInicio);

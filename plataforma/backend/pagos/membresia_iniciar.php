@@ -9,6 +9,7 @@ require_once __DIR__ . '/../auth.php';
 require_once __DIR__ . '/../error_logger.php';
 require_once __DIR__ . '/../ofertas.php';
 require_once __DIR__ . '/stripe_helper.php';
+require_once __DIR__ . '/../comisiones.php';
 header('Content-Type: application/json');
 requerir_csrf_json();
 
@@ -249,6 +250,7 @@ $stmt = $conn->prepare(
 $stmt->bind_param('iiiisss', $usuario['id'], $membresia['id'], $cuponId, $promocionId, $modoActual, $stripeCustomerId, $subscriptionId);
 $stmt->execute();
 $stmt->close();
+$stmtComision=$conn->prepare('SELECT id FROM membresia_suscripciones WHERE stripe_subscription_id=? LIMIT 1');$stmtComision->bind_param('s',$subscriptionId);$stmtComision->execute();$suscripcionComisionId=(int)($stmtComision->get_result()->fetch_assoc()['id']??0);$stmtComision->close();if($suscripcionComisionId)comisiones_vincular_membresia($conn,$suscripcionComisionId,(float)$oferta['precio_final']);
 
 echo json_encode([
     'success' => true,

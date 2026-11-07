@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../auth.php';
 require_once __DIR__ . '/item_resolver.php';
 require_once __DIR__ . '/stripe_helper.php';
+require_once __DIR__ . '/../comisiones.php';
 header('Content-Type: application/json');
 requerir_csrf_json();
 
@@ -104,6 +105,8 @@ $stmt = $conn->prepare(
 $itemId = $item['id'];
 $stmt->bind_param('iiiiidssis', $usuarioPerfilId, $itemId, $cuponId, $promocionId, $regaloId, $montoFinal, $modo, $data['id'], $cantidad, $direccionEnvio);
 $stmt->execute();
+$pagoId = (int) $stmt->insert_id;
 $stmt->close();
+comisiones_vincular_pago($conn, $pagoId);
 
 echo json_encode(['success' => true, 'client_secret' => $data['client_secret'], 'payment_intent_id' => $data['id']]);

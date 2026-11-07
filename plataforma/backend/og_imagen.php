@@ -11,6 +11,7 @@ $config = [
     'evento' => ['tabla' => 'eventos', 'imagen' => 'imagen_portada'],
     'producto' => ['tabla' => 'productos', 'imagen' => 'imagen'],
     'noticia' => ['tabla' => 'noticias', 'imagen' => 'imagen'],
+    'landing' => ['tabla' => 'landing_pages', 'imagen' => 'seo_imagen'],
 ][$tipo] ?? null;
 
 if (!$config || $id < 1) { http_response_code(404); exit; }

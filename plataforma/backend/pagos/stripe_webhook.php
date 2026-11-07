@@ -3,6 +3,7 @@
 // la seguridad viene de verificar la firma HMAC de la cabecera Stripe-Signature.
 require_once __DIR__ . '/../conexion.php';
 require_once __DIR__ . '/../mailer.php';
+require_once __DIR__ . '/../comisiones.php';
 
 function verificar_firma_stripe(string $payload, string $header, string $secret): bool
 {
@@ -84,6 +85,7 @@ if (($evento['type'] ?? '') === 'payment_intent.succeeded' && ($evento['data']['
             $stmt->bind_param('si', $finDatetime, $suscripcionId);
             $stmt->execute();
             $stmt->close();
+            if ($eraPrimeraVez) comisiones_confirmar_membresia($conn, $suscripcionId);
 
             if ($eraPrimeraVez && $suscripcionPrevia['email_cache']) {
                 enviar_email_membresia_activada((int) $suscripcionPrevia['usuario_id'], $suscripcionPrevia['email_cache'], $suscripcionPrevia['membresia_nombre']);
@@ -101,6 +103,7 @@ if (($evento['type'] ?? '') === 'payment_intent.succeeded' && ($evento['data']['
     $stmt->execute();
     $afectados = $stmt->affected_rows;
     $stmt->close();
+    if ($afectados > 0) comisiones_confirmar_transaccion($conn, $intentId);
 
     if ($afectados > 0) {
         $stmt = $conn->prepare(
@@ -170,7 +173,9 @@ if (($evento['type'] ?? '') === 'payment_intent.succeeded' && ($evento['data']['
         );
         $stmt->bind_param('s', $intentId);
         $stmt->execute();
+        $pagoRechazado = $stmt->affected_rows > 0;
         $stmt->close();
+        if ($pagoRechazado) comisiones_cancelar_transaccion($conn, $intentId);
 
         // Mismo evento, esta vez para un voucher de MEMBRESÍA vencido — solo
         // se marca el voucher como 'vencido' aquí. La membresía en sí (pasar
@@ -257,6 +262,7 @@ if (($evento['type'] ?? '') === 'payment_intent.succeeded' && ($evento['data']['
         $stmt->bind_param('ss', $finPeriodoFecha, $subscriptionId);
         $stmt->execute();
         $stmt->close();
+        if ($suscripcionPrevia && $suscripcionPrevia['estado'] === 'pendiente') comisiones_confirmar_membresia($conn, (int)$suscripcionPrevia['id']);
 
         // Combo Membresía + Evento/Curso (ver checkout_combo_iniciar.php):
         // solo se molesta en buscar metadata de combo la primera vez que esta

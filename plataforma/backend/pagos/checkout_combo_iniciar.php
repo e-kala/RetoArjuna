@@ -15,6 +15,8 @@ require_once __DIR__ . '/../error_logger.php';
 require_once __DIR__ . '/../ofertas.php';
 require_once __DIR__ . '/item_resolver.php';
 require_once __DIR__ . '/stripe_helper.php';
+require_once __DIR__ . '/combo_helper.php';
+require_once __DIR__ . '/../comisiones.php';
 header('Content-Type: application/json');
 requerir_csrf_json();
 
@@ -34,6 +36,7 @@ $usuarioPerfilId = (int) $usuario['id'];
 $tipo = (string) ($_POST['tipo'] ?? '');
 $itemId = (int) ($_POST['item_id'] ?? 0);
 $codigoCupon = trim((string) ($_POST['codigo_cupon'] ?? '')) ?: null;
+$paymentIntentIndividual = trim((string) ($_POST['payment_intent_individual'] ?? '')) ?: null;
 
 if (!in_array($tipo, ['evento', 'curso'], true) || !$itemId) {
     echo json_encode(['success' => false, 'message' => 'Artículo no válido para el combo.']);
@@ -56,22 +59,6 @@ if (!$item || !$item['activo'] || !$tieneBeneficioMembresia
     || in_array($item['estado'], ['acceso', 'incluido_membresia', 'exclusivo_bloqueado', 'gratuito'], true)) {
     echo json_encode(['success' => false, 'message' => 'Este artículo no está disponible para el combo de membresía.']);
     exit;
-}
-
-// resolver_item_pago() calcula precio_final asumiendo el estado ACTUAL del
-// usuario — que en el combo siempre es "no miembro todavía" (ver el guard
-// de más abajo), así que nunca aplica el beneficio real: ni el $0 de
-// incluido_membresia, ni el % de descuento_miembro_pct (ambos casos, en
-// ofertas.php, exigen $esMiembro=true). Se recalcula aquí a mano,
-// simulando que el pago YA hizo al usuario miembro — que es exactamente lo
-// que va a pasar en cuanto confirme.
-if ($item['incluido_membresia'] === true) {
-    $item['precio_final'] = 0.0;
-} elseif ((float) ($item['descuento_miembro_pct'] ?? 0) > 0) {
-    $precioConDescuentoMiembro = round($item['precio_regular'] * (1 - (float) $item['descuento_miembro_pct'] / 100), 2);
-    // No empeora un precio ya más bajo por cupón/promoción pública vigente —
-    // se queda con el que sea mejor para quien compra.
-    $item['precio_final'] = min($item['precio_final'], max(0.0, $precioConDescuentoMiembro));
 }
 
 if (usuario_tiene_membresia_activa($usuarioPerfilId)) {
@@ -108,18 +95,12 @@ if (stripe_modo_prueba_activo()) {
     $priceIdMembresia = $membresia['stripe_price_id_prueba'];
 }
 
-// Cupón/promoción — SOLO afecta el precio de membresía, nunca el del
-// evento/curso (que ya trae su precio_final resuelto arriba, sin tocar).
-$ofertaItemMembresia = [
-    'id' => $membresia['id'],
-    'precio' => (float) $membresia['precio'],
-    'gratuito' => false,
-    'incluido_membresia' => false,
-    'solo_miembros' => false,
-    'descuento_miembro_pct' => null,
-    'ya_tiene_acceso' => false,
-];
-$ofertaMembresia = resolver_oferta($conn, 'membresia', $ofertaItemMembresia, $usuario, $codigoCupon);
+// Cálculo compartido con la vista del checkout: el cupón solo afecta a la
+// membresía y el ítem recibe el mejor precio entre promoción pública y
+// beneficio de miembro.
+$preciosCombo = resolver_precios_combo_membresia($conn, $item, $membresia, $usuario, $codigoCupon);
+$ofertaMembresia = $preciosCombo['oferta_membresia'];
+$item['precio_final'] = $preciosCombo['precio_item'];
 
 $modoActual = stripe_modo_prueba_activo() ? 'prueba' : 'live';
 $stmt = $conn->prepare(
@@ -249,7 +230,6 @@ $paymentIntentId = $clientSecret && str_contains($clientSecret, '_secret_') ? st
 // factura pagada sola, sin PaymentIntent que confirmar. Se activa todo de
 // una vez, sin esperar invoice.paid (que no llega en este caso).
 if ($ofertaMembresia['acceso_gratis_automatico'] && $item['precio_final'] <= 0.0 && ($resSub['data']['latest_invoice']['status'] ?? '') === 'paid') {
-    require_once __DIR__ . '/combo_helper.php';
     $stmt = $conn->prepare(
         "INSERT INTO membresia_suscripciones (usuario_id, membresia_id, cupon_id, promocion_id, metodo, modo, stripe_customer_id, stripe_subscription_id, estado)
          VALUES (?, ?, ?, ?, 'stripe', ?, ?, ?, 'activa')
@@ -258,6 +238,17 @@ if ($ofertaMembresia['acceso_gratis_automatico'] && $item['precio_final'] <= 0.0
     $stmt->bind_param('iiiisss', $usuarioPerfilId, $membresia['id'], $cuponId, $promocionId, $modoActual, $stripeCustomerId, $subscriptionId);
     $stmt->execute();
     $stmt->close();
+
+    vincular_intento_individual_con_combo(
+        $conn,
+        $usuarioPerfilId,
+        $tipo,
+        $itemId,
+        $paymentIntentIndividual,
+        $subscriptionId,
+        $modoActual,
+        (float) $preciosCombo['precio_total']
+    );
 
     activar_combo_inscripcion($conn, $usuarioPerfilId, $tipo, $itemId);
 
@@ -280,20 +271,51 @@ $stmt->bind_param('iiiisss', $usuarioPerfilId, $membresia['id'], $cuponId, $prom
 $stmt->execute();
 $stmt->close();
 
+vincular_intento_individual_con_combo(
+    $conn,
+    $usuarioPerfilId,
+    $tipo,
+    $itemId,
+    $paymentIntentIndividual,
+    $subscriptionId,
+    $modoActual,
+    (float) $preciosCombo['precio_total']
+);
+
+// La atribución de comisión es auxiliar: nunca debe impedir que Stripe
+// entregue el Payment Element. Antes la función ni siquiera estaba cargada en
+// este camino normal y PHP terminaba con fatal después de crear la suscripción.
+try {
+    $stmtComision = $conn->prepare('SELECT id FROM membresia_suscripciones WHERE stripe_subscription_id = ? LIMIT 1');
+    $stmtComision->bind_param('s', $subscriptionId);
+    $stmtComision->execute();
+    $suscripcionComisionId = (int) ($stmtComision->get_result()->fetch_assoc()['id'] ?? 0);
+    $stmtComision->close();
+    if ($suscripcionComisionId) {
+        comisiones_vincular_membresia(
+            $conn,
+            $suscripcionComisionId,
+            (float) $ofertaMembresia['precio_final'] + (float) $item['precio_final']
+        );
+    }
+} catch (Throwable $e) {
+    ra_registrar_error('Comisiones (combo) no bloqueante: ' . $e->getMessage(), __FILE__, __LINE__);
+}
+
 echo json_encode([
     'success' => true,
     'client_secret' => $clientSecret,
     'subscription_id' => $subscriptionId,
     'payment_intent_id' => $paymentIntentId,
-    'precio_membresia_regular' => $ofertaMembresia['precio_regular'],
-    'precio_membresia_final' => $ofertaMembresia['precio_final'],
-    'precio_item_regular' => $item['precio_regular'],
-    'precio_item' => $item['precio_final'],
+    'precio_membresia_regular' => $preciosCombo['precio_membresia_regular'],
+    'precio_membresia_final' => $preciosCombo['precio_membresia_final'],
+    'precio_item_regular' => $preciosCombo['precio_item_regular'],
+    'precio_item' => $preciosCombo['precio_item'],
     // Para mostrar "-X%" junto al precio del ítem en el desglose del combo
     // (checkout.php) cuando el beneficio de membresía es un descuento
     // porcentual — null si el beneficio es incluido_membresia (ya se ve
     // claro con el precio en $0, no hace falta el %).
-    'item_descuento_pct' => (float) ($item['descuento_miembro_pct'] ?? 0) > 0 ? (float) $item['descuento_miembro_pct'] : null,
-    'precio_total' => round($ofertaMembresia['precio_final'] + $item['precio_final'], 2),
+    'item_descuento_pct' => $preciosCombo['item_descuento_pct'],
+    'precio_total' => $preciosCombo['precio_total'],
     'oferta_nombre' => $ofertaMembresia['oferta_nombre'],
 ]);

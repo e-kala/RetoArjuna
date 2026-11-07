@@ -65,6 +65,21 @@ document.addEventListener('DOMContentLoaded', function(){
 
   function actualizarAnclaje(){
     if (!audioCandidato) return;
+    // El anclaje visual solo tiene sentido mientras el panel del Wizard está
+    // abierto (si está cerrado no hay nada que proteger de taparse). Si el
+    // panel se cierra mientras el reproductor seguía anclado, se suelta aquí
+    // mismo en vez de depender de que el usuario pause/reanude el audio.
+    if (panel.classList.contains('d-none')) {
+      if (audioCandidato.classList.contains('pf-audio-player-anclado')) {
+        audioCandidato.classList.remove('pf-audio-player-anclado');
+        audioCandidato.style.top = '';
+        audioCandidato.style.left = '';
+        audioCandidato.style.transform = '';
+        audioCandidato.style.width = '';
+        if (huecoAnclaje) { huecoAnclaje.remove(); huecoAnclaje = null; }
+      }
+      return;
+    }
     const navbar = document.getElementById('navbar');
     const altoNavbar = navbar ? navbar.getBoundingClientRect().height : 0;
     const umbral = altoNavbar + 10;
@@ -178,10 +193,14 @@ document.addEventListener('DOMContentLoaded', function(){
     cargarFragmento(url);
   });
 
-  // Si el usuario pausa/reanuda el audio con el panel abierto, el anclaje se
-  // actualiza (se suelta si pausó, se ancla si reanudó otro audio).
-  document.addEventListener('play', function(){ if (!panel.classList.contains('d-none')) anclarAudioActivo(); }, true);
-  document.addEventListener('pause', function(){ if (!panel.classList.contains('d-none')) anclarAudioActivo(); }, true);
+  // Se registra qué audio está sonando SIEMPRE, sin importar si el panel del
+  // Wizard ya está abierto — si solo se hiciera caso cuando el panel ya
+  // estaba abierto, dar play ANTES de abrir el Wizard dejaba audioCandidato
+  // en null para siempre y el scroll nunca anclaba nada (bug reportado: "le
+  // doy play y ya no hace hover"). actualizarAnclaje() es quien decide si el
+  // anclaje visual corresponde mostrarse (ver guard de panel ahí mismo).
+  document.addEventListener('play', anclarAudioActivo, true);
+  document.addEventListener('pause', anclarAudioActivo, true);
 
   // El anclaje depende de la posición de scroll (ver actualizarAnclaje): solo
   // se activa una vez que el usuario ya pasó, hacia abajo, el lugar original

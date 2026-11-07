@@ -90,8 +90,14 @@ document.addEventListener('DOMContentLoaded', function(){
   }
 
   function anclarAudioActivo(){
-    const audioEl = document.querySelector('.pf-audio-player audio');
-    const jugador = audioEl && !audioEl.paused ? audioEl.closest('.pf-audio-player') : null;
+    // Una lección puede tener varios audios embebidos: hay que revisar TODOS
+    // los <audio> y quedarse con el que esté sonando, no solo el primero del
+    // DOM — querySelector() solo mira el primero, y si el usuario reproduce
+    // un audio que no es el primero de la página, ese <audio> encontrado
+    // seguía "paused" y nunca se anclaba nada (bug reportado: "le doy play y
+    // ya no hace hover").
+    const audioEl = Array.from(document.querySelectorAll('.pf-audio-player audio')).find(function (a) { return !a.paused; });
+    const jugador = audioEl ? audioEl.closest('.pf-audio-player') : null;
     if (jugador === audioCandidato) { actualizarAnclaje(); return; }
     if (audioCandidato && audioCandidato.classList.contains('pf-audio-player-anclado')) {
       audioCandidato.classList.remove('pf-audio-player-anclado');

@@ -642,3 +642,20 @@ que la estructura sea más limpia (sin cambiar el DocumentRoot ni fusionar los d
   también estas tablas; la migración se activó en ambos entornos desde la ruta pública del Wizard
   y respondió HTTP 200 sin errores. Los endpoints nuevos responden 403 sin CSRF y ambos dashboards
   conservan el redirect 302 a ingreso cuando no hay sesión.
+- Wizard sobre lección, panel + audio anclado por scroll (2026-11-06): el Wizard de una lección ya
+  no se abre en modal ni navega a otra página — `_quiz_dinamico_contexto.php` lo abre como panel
+  inline debajo del reproductor de audio (petición Ajax a `?action=quiz_dinamico&id=...&embebido=1`,
+  interceptada en `index.php` antes del layout completo vía `es_peticion_ajax()`, igual patrón que
+  las pestañas de `panel/dashboard.php`). Mientras el panel está abierto y el audio de la lección
+  suena, ese reproductor específico se "ancla" (`position:fixed`, no `sticky` porque
+  `.pf-leccion-card` tiene `overflow:hidden` y eso desactiva `sticky` en cualquier descendiente) justo
+  debajo del navbar, para poder pausarlo/controlarlo sin cerrar el Wizard ni perder de vista ninguno
+  de los dos. Corrección del mismo día: el anclaje solo se activa una vez que el scroll ya pasó,
+  hacia abajo, la posición original del reproductor (se compara contra un placeholder `huecoAnclaje`
+  del mismo alto insertado en su lugar, vía `window.addEventListener('scroll', ...)` llamando
+  `actualizarAnclaje()`) — antes se anclaba sin importar el scroll y el reproductor terminaba
+  flotando por encima de su propio div de origen si el usuario estaba arriba de la página. Al subir
+  de nuevo por encima de ese punto el anclaje se suelta limpiamente, sin salto de layout ni
+  placeholder residual. Validado con Playwright (login real, audio+Wizard de prueba, scroll abajo/
+  arriba, botón de pausa/play funcional mientras está anclado, cero errores de consola) y desplegado
+  primero en pruebas y después en producción con verificación HTTPS 200 en ambos.

@@ -2,7 +2,9 @@
 // "Mis eventos" — pestaña propia (2026-09-08), antes era un bloque de solo 3
 // eventos dentro de "Mi aprendizaje". Al ser su propia pestaña ya no se
 // limita a 3, muestra el historial completo de inscripciones.
+require_once __DIR__ . '/../../backend/grupos.php';
 $usuarioPerfilId = (int) $_SESSION['usuario_perfil_id'];
+grupos_asegurar_esquema($conn);
 // A diferencia de cursos, "Accesar gratis con mi membresía" en un evento SÍ
 // crea una fila real en evento_inscripciones (exige un clic explícito, no
 // es automático solo por ser miembro) — esta query ya lista todo lo que
@@ -10,18 +12,31 @@ $usuarioPerfilId = (int) $_SESSION['usuario_perfil_id'];
 // mis_cursos.php.
 $esMiembroMisEventos = usuario_tiene_membresia_activa($usuarioPerfilId);
 
+// Base en eventos (no en evento_inscripciones) para poder incluir también un
+// evento con acceso solo por grupo, que nunca tiene fila de inscripción real.
 $stmt = $conn->prepare(
     "SELECT e.id, e.titulo, e.slug, e.tipo, e.ubicacion, e.fecha_inicio, e.video_grabado_url, e.incluido_membresia, e.solo_miembros, ei.estado,
             cert.codigo AS codigo_reconocimiento,
             (SELECT COUNT(*) FROM lecciones WHERE evento_id = e.id AND estado_publicacion = 'publicado') AS total_lecciones,
-            (SELECT COUNT(*) FROM progreso WHERE evento_id = e.id AND usuario_id = ei.usuario_id AND completado = 1) AS lecciones_completadas
-     FROM evento_inscripciones ei
-     JOIN eventos e ON e.id = ei.evento_id
-     LEFT JOIN certificados cert ON cert.evento_id = e.id AND cert.usuario_id = ei.usuario_id
-     WHERE ei.usuario_id = ? AND ei.estado <> 'cancelado'
-     ORDER BY e.fecha_inicio DESC"
+            (SELECT COUNT(*) FROM progreso WHERE evento_id = e.id AND usuario_id = ? AND completado = 1) AS lecciones_completadas
+     FROM eventos e
+     JOIN evento_inscripciones ei ON ei.evento_id = e.id AND ei.usuario_id = ? AND ei.estado <> 'cancelado'
+     LEFT JOIN certificados cert ON cert.evento_id = e.id AND cert.usuario_id = ?
+     UNION
+     SELECT e.id, e.titulo, e.slug, e.tipo, e.ubicacion, e.fecha_inicio, e.video_grabado_url, e.incluido_membresia, e.solo_miembros, NULL AS estado,
+            cert.codigo AS codigo_reconocimiento,
+            (SELECT COUNT(*) FROM lecciones WHERE evento_id = e.id AND estado_publicacion = 'publicado') AS total_lecciones,
+            (SELECT COUNT(*) FROM progreso WHERE evento_id = e.id AND usuario_id = ? AND completado = 1) AS lecciones_completadas
+     FROM eventos e
+     JOIN grupo_acceso_contenido gac ON gac.tipo_contenido = 'evento' AND gac.contenido_id = e.id
+     JOIN grupos g ON g.id = gac.grupo_id AND g.activo = 1
+     JOIN grupo_usuarios gu ON gu.grupo_id = g.id AND gu.usuario_id = ?
+     LEFT JOIN evento_inscripciones ei2 ON ei2.evento_id = e.id AND ei2.usuario_id = ? AND ei2.estado <> 'cancelado'
+     LEFT JOIN certificados cert ON cert.evento_id = e.id AND cert.usuario_id = ?
+     WHERE ei2.id IS NULL
+     ORDER BY fecha_inicio DESC"
 );
-$stmt->bind_param('i', $usuarioPerfilId);
+$stmt->bind_param('iiiiiii', $usuarioPerfilId, $usuarioPerfilId, $usuarioPerfilId, $usuarioPerfilId, $usuarioPerfilId, $usuarioPerfilId, $usuarioPerfilId);
 $stmt->execute();
 $misEventos = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmt->close();

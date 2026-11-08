@@ -13,6 +13,7 @@ function ra_admin_herramientas(): array
         ['href' => 'lista_espera_eventos.php', 'icono' => 'bi-envelope-paper', 'titulo' => 'Lista de espera', 'texto' => 'Correos suscritos a próximos eventos'],
         ['href' => 'productos.php', 'icono' => 'bi-shop', 'titulo' => 'Productos', 'texto' => 'Tienda física y digital'],
         ['href' => 'usuarios.php', 'icono' => 'bi-people', 'titulo' => 'Usuarios', 'texto' => 'Cuentas, roles y accesos'],
+        ['href' => 'grupos.php', 'icono' => 'bi-people-fill', 'titulo' => 'Grupos', 'texto' => 'Invitaciones y acceso compartido a cursos/eventos'],
         ['href' => 'inactividad.php', 'icono' => 'bi-hourglass-split', 'titulo' => 'Inactividad', 'texto' => 'Cuentas dormidas y última sesión'],
         ['href' => 'pagos.php', 'icono' => 'bi-cash-coin', 'titulo' => 'Pagos', 'texto' => 'Confirmar transferencias y Stripe'],
         ['href' => 'comisiones.php', 'icono' => 'bi-share', 'titulo' => 'Comisiones', 'texto' => 'Promotores, reglas, ventas y retiros'],

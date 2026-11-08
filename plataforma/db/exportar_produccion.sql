@@ -2159,6 +2159,36 @@ CREATE TABLE IF NOT EXISTS `usuario_rutas` (
   CONSTRAINT `fk_usuario_rutas_item` FOREIGN KEY (`item_actual_id`) REFERENCES `ruta_aprendizaje_items` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `grupos` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `nombre` varchar(150) NOT NULL,
+  `descripcion` text DEFAULT NULL,
+  `token_invitacion` varchar(40) NOT NULL,
+  `activo` tinyint(1) NOT NULL DEFAULT 1,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`), UNIQUE KEY `uq_grupos_token` (`token_invitacion`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `grupo_usuarios` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `grupo_id` int unsigned NOT NULL,
+  `usuario_id` int unsigned NOT NULL,
+  `agregado_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`), UNIQUE KEY `uq_grupo_usuario` (`grupo_id`,`usuario_id`), KEY `idx_gu_usuario` (`usuario_id`),
+  CONSTRAINT `fk_gu_grupo` FOREIGN KEY (`grupo_id`) REFERENCES `grupos` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_gu_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `grupo_acceso_contenido` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `grupo_id` int unsigned NOT NULL,
+  `tipo_contenido` enum('curso','evento') NOT NULL,
+  `contenido_id` int unsigned NOT NULL,
+  PRIMARY KEY (`id`), UNIQUE KEY `uq_gac` (`grupo_id`,`tipo_contenido`,`contenido_id`),
+  KEY `idx_gac_contenido` (`tipo_contenido`,`contenido_id`),
+  CONSTRAINT `fk_gac_grupo` FOREIGN KEY (`grupo_id`) REFERENCES `grupos` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `contenido_sugerencias` (
   `id` int unsigned NOT NULL AUTO_INCREMENT, `origen_tipo` enum('curso','evento') NOT NULL, `origen_id` int unsigned NOT NULL,
   `destino_tipo` enum('curso','evento') NOT NULL, `destino_id` int unsigned NOT NULL,

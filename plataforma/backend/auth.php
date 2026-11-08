@@ -18,6 +18,7 @@ if (session_status() === PHP_SESSION_NONE) {
 require_once __DIR__ . '/conexion.php';
 require_once __DIR__ . '/csrf.php';
 require_once __DIR__ . '/whatsapp.php';
+require_once __DIR__ . '/grupos.php';
 require_once __DIR__ . '/notificaciones.php';
 require_once __DIR__ . '/perfiles.php';
 require_once __DIR__ . '/calificaciones.php';
@@ -322,7 +323,10 @@ function usuario_tiene_acceso_curso(int $usuarioPerfilId, int $cursoId): bool
     $tieneAcceso = (bool) $stmt->get_result()->fetch_assoc();
     $stmt->close();
 
-    return $tieneAcceso;
+    // Pertenecer a un grupo con acceso a este curso cuenta en vivo (a
+    // diferencia de las fuentes de arriba, que persisten el acceso aunque la
+    // causa original cambie después) — ver grupos.php.
+    return $tieneAcceso || usuario_tiene_acceso_por_grupo($conn, $usuarioPerfilId, 'curso', $cursoId);
 }
 
 /**
@@ -350,7 +354,8 @@ function usuario_esta_inscrito_evento(int $usuarioPerfilId, int $eventoId): bool
     $tieneAcceso = (bool) $stmt->get_result()->fetch_assoc();
     $stmt->close();
 
-    return $tieneAcceso;
+    // Ver usuario_tiene_acceso_curso() — mismo criterio de grupo en vivo.
+    return $tieneAcceso || usuario_tiene_acceso_por_grupo($conn, $usuarioPerfilId, 'evento', $eventoId);
 }
 
 /**

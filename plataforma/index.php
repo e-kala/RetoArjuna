@@ -115,6 +115,9 @@ if (($_GET['action'] ?? '') === 'quiz_dinamico' && es_peticion_ajax()) {
       case 'regalo':
         include 'content/regalo.php';
         break;
+      case 'grupo_unirse':
+        include 'content/grupo_unirse.php';
+        break;
       default:
     }
 

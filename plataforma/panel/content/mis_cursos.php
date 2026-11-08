@@ -4,7 +4,9 @@
 // usuario (2026-09-08). El widget "Explora el contenido" se queda aquí, al
 // pie, porque es el lugar más natural para descubrir el siguiente curso.
 require_once __DIR__ . '/../../backend/certificados.php';
+require_once __DIR__ . '/../../backend/grupos.php';
 $usuarioPerfilId = (int) $_SESSION['usuario_perfil_id'];
+grupos_asegurar_esquema($conn);
 emitir_certificados_pendientes_usuario($usuarioPerfilId);
 $esMiembro = usuario_tiene_membresia_activa($usuarioPerfilId);
 
@@ -25,10 +27,13 @@ $stmt = $conn->prepare(
      LEFT JOIN pagos p ON p.curso_id = c.id AND p.usuario_id = ? AND p.estado = 'confirmado'
      LEFT JOIN curso_inscripciones ci ON ci.curso_id = c.id AND ci.usuario_id = ?
      LEFT JOIN certificados cert ON cert.curso_id = c.id AND cert.usuario_id = ?
-     WHERE c.activo = 1 AND (p.id IS NOT NULL OR ci.id IS NOT NULL$filtroMembresiaCursos)
+     LEFT JOIN grupo_usuarios gu ON gu.usuario_id = ?
+     LEFT JOIN grupos g ON g.id = gu.grupo_id AND g.activo = 1
+     LEFT JOIN grupo_acceso_contenido gac ON gac.grupo_id = g.id AND gac.tipo_contenido = 'curso' AND gac.contenido_id = c.id
+     WHERE c.activo = 1 AND (p.id IS NOT NULL OR ci.id IS NOT NULL OR gac.id IS NOT NULL$filtroMembresiaCursos)
      GROUP BY c.id"
 );
-$stmt->bind_param('iiiii', $usuarioPerfilId, $usuarioPerfilId, $usuarioPerfilId, $usuarioPerfilId, $usuarioPerfilId);
+$stmt->bind_param('iiiiii', $usuarioPerfilId, $usuarioPerfilId, $usuarioPerfilId, $usuarioPerfilId, $usuarioPerfilId, $usuarioPerfilId);
 $stmt->execute();
 $misCursos = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmt->close();

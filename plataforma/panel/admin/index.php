@@ -4,12 +4,14 @@ require_role('admin');
 
 $totalUsuarios = (int) $conn->query('SELECT COUNT(*) t FROM usuarios_perfil')->fetch_assoc()['t'];
 $totalCursos = (int) $conn->query('SELECT COUNT(*) t FROM cursos WHERE activo = 1')->fetch_assoc()['t'];
-$ingresos = (float) $conn->query("SELECT COALESCE(SUM(monto),0) t FROM pagos WHERE estado = 'confirmado'")->fetch_assoc()['t'];
-$pendientes = (int) $conn->query("SELECT COUNT(*) t FROM pagos WHERE estado = 'pendiente'")->fetch_assoc()['t'];
+// modo='live' siempre — mezclar pagos de prueba de Stripe en "Ingresos
+// confirmados" infla el número con dinero que nunca se cobró de verdad.
+$ingresos = (float) $conn->query("SELECT COALESCE(SUM(monto),0) t FROM pagos WHERE estado = 'confirmado' AND modo = 'live'")->fetch_assoc()['t'];
+$pendientes = (int) $conn->query("SELECT COUNT(*) t FROM pagos WHERE estado = 'pendiente' AND modo = 'live'")->fetch_assoc()['t'];
 
 $topCursos = $conn->query(
     "SELECT c.titulo, COUNT(p.id) AS ventas
-     FROM cursos c LEFT JOIN pagos p ON p.curso_id = c.id AND p.estado = 'confirmado'
+     FROM cursos c LEFT JOIN pagos p ON p.curso_id = c.id AND p.estado = 'confirmado' AND p.modo = 'live'
      GROUP BY c.id ORDER BY ventas DESC LIMIT 5"
 )->fetch_all(MYSQLI_ASSOC);
 

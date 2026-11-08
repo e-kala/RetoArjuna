@@ -3,7 +3,7 @@
 // de crear la campaña — ver el botón "(recalcular)" en email_campana_form.php.
 // No guarda nada, solo cuenta.
 require_once __DIR__ . '/../../backend/auth.php';
-require_once __DIR__ . '/_email_campanas_segmentos.php';
+require_once __DIR__ . '/../../backend/email_campanas_segmentos.php';
 require_role('admin');
 header('Content-Type: application/json');
 requerir_csrf_json();

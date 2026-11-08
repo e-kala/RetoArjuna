@@ -20,22 +20,20 @@ $segmentoLabel = [
     'sin_compra' => 'Sin ninguna compra confirmada',
 ];
 
-$pageTitle = 'Campañas de correo';
+$pageTitle = 'Campañas de correo (historial)';
 include __DIR__ . '/_header.php';
 ?>
 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-  <h1 class="h4 mb-0">Campañas de correo</h1>
-  <a href="email_campana_form.php" class="btn btn-success btn-sm">+ Nueva campaña</a>
+  <h1 class="h4 mb-0">Campañas de correo (historial)</h1>
 </div>
-<?php if (isset($_GET['enviada'])): ?>
-  <div class="alert alert-success alert-dismissible fade show" role="alert">
-    Campaña enviada: <?= (int) ($_GET['total'] ?? 0) ?> de <?= (int) ($_GET['de'] ?? 0) ?> correos entregados.
-    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-  </div>
-<?php endif; ?>
+<div class="alert alert-info py-2">
+  Esta pantalla ya no se usa para enviar — las notificaciones por correo (y los demás canales) ahora se mandan
+  desde <a href="notificaciones_config.php">Notificaciones</a>. Aquí solo queda el historial de lo que se envió
+  antes de la unificación.
+</div>
 <p class="text-muted small">
-  Correo real (no notificación de la campana) a un segmento de usuarios. Cada campaña se redacta y se envía de
-  inmediato — no hay borradores. El envío queda registrado aquí con cuántos destinatarios tenía.
+  Correo real (no notificación de la campana) a un segmento de usuarios. El envío quedó registrado aquí con
+  cuántos destinatarios tenía.
 </p>
 <div class="table-responsive">
 <table class="table table-bordered bg-white">

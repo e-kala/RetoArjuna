@@ -19,6 +19,8 @@ require_once __DIR__ . '/conexion.php';
 require_once __DIR__ . '/csrf.php';
 require_once __DIR__ . '/whatsapp.php';
 require_once __DIR__ . '/grupos.php';
+require_once __DIR__ . '/mailer.php';
+require_once __DIR__ . '/email_campanas_segmentos.php';
 require_once __DIR__ . '/notificaciones.php';
 require_once __DIR__ . '/notificaciones_programadas.php';
 require_once __DIR__ . '/notificaciones.php';

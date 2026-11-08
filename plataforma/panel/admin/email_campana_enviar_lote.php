@@ -5,7 +5,7 @@
 // para exceder el timeout del servidor.
 require_once __DIR__ . '/../../backend/auth.php';
 require_once __DIR__ . '/../../backend/mailer.php';
-require_once __DIR__ . '/_email_campanas_segmentos.php';
+require_once __DIR__ . '/../../backend/email_campanas_segmentos.php';
 require_role('admin');
 header('Content-Type: application/json');
 requerir_csrf_json();

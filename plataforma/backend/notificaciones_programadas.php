@@ -11,12 +11,16 @@ function notificaciones_programadas_asegurar_esquema(mysqli $conn): void
             id INT UNSIGNED NOT NULL AUTO_INCREMENT,
             titulo VARCHAR(200) NOT NULL,
             mensaje VARCHAR(500) NULL,
+            mensaje_correo_html TEXT NULL COMMENT 'contenido propio del canal correo, si distinto del mensaje corto',
             enlace VARCHAR(300) NOT NULL DEFAULT '',
-            audiencia ENUM('registrados','app','miembros','inscritos') NOT NULL DEFAULT 'registrados',
+            audiencia VARCHAR(20) NOT NULL DEFAULT 'registrados',
             evento_id INT UNSIGNED NULL COMMENT 'solo relevante si audiencia=inscritos',
+            condiciones_json TEXT NULL COMMENT 'solo relevante si audiencia=personalizado',
             canal_bandeja TINYINT(1) NOT NULL DEFAULT 1,
             canal_push TINYINT(1) NOT NULL DEFAULT 1,
             canal_whatsapp TINYINT(1) NOT NULL DEFAULT 0,
+            canal_correo TINYINT(1) NOT NULL DEFAULT 0,
+            diseno VARCHAR(40) DEFAULT 'clasico',
             enviar_en DATETIME NOT NULL,
             estado ENUM('pendiente','enviada','cancelada','error') NOT NULL DEFAULT 'pendiente',
             total_destinatarios INT UNSIGNED NOT NULL DEFAULT 0,
@@ -33,6 +37,31 @@ function notificaciones_programadas_asegurar_esquema(mysqli $conn): void
     $listo = true;
 }
 
+/**
+ * Migración en caliente para instalaciones ya existentes (pruebas/producción)
+ * con el esquema viejo de antes de la unificación con Campañas de correo:
+ * audiencia era ENUM fijo (sin 'personalizado') y faltaban condiciones_json/
+ * canal_correo/diseno. Sin esto, la primera notificación con audiencia
+ * "Personalizado" o canal correo en un entorno viejo fallaría el INSERT.
+ */
+function notificaciones_unificacion_asegurar_esquema(mysqli $conn): void
+{
+    static $listo = false;
+    if ($listo) return;
+    notificaciones_programadas_asegurar_esquema($conn);
+
+    $tipoColumna = $conn->query("SHOW COLUMNS FROM notificaciones_programadas LIKE 'audiencia'")->fetch_assoc();
+    if ($tipoColumna && stripos((string) $tipoColumna['Type'], 'enum') === 0) {
+        $conn->query("ALTER TABLE notificaciones_programadas MODIFY COLUMN audiencia VARCHAR(20) NOT NULL DEFAULT 'registrados'");
+    }
+    $conn->query('ALTER TABLE notificaciones_programadas ADD COLUMN IF NOT EXISTS mensaje_correo_html TEXT DEFAULT NULL AFTER mensaje');
+    $conn->query('ALTER TABLE notificaciones_programadas ADD COLUMN IF NOT EXISTS condiciones_json TEXT DEFAULT NULL AFTER evento_id');
+    $conn->query('ALTER TABLE notificaciones_programadas ADD COLUMN IF NOT EXISTS canal_correo TINYINT(1) NOT NULL DEFAULT 0 AFTER canal_whatsapp');
+    $conn->query("ALTER TABLE notificaciones_programadas ADD COLUMN IF NOT EXISTS diseno VARCHAR(40) DEFAULT 'clasico' AFTER canal_correo");
+    $conn->query('ALTER TABLE notificaciones_difusiones ADD COLUMN IF NOT EXISTS canal_correo TINYINT(1) NOT NULL DEFAULT 0 AFTER enlace');
+    $listo = true;
+}
+
 function notificaciones_programadas_audiencias(): array
 {
     return [
@@ -40,6 +69,7 @@ function notificaciones_programadas_audiencias(): array
         'app' => 'Solo usuarios con la app activa',
         'miembros' => 'Solo miembros con membresía activa',
         'inscritos' => 'Solo inscritos en un evento específico',
+        'personalizado' => 'Personalizado (construir condiciones)',
     ];
 }
 
@@ -53,33 +83,44 @@ function notificacion_programada_crear(
     bool $canalBandeja,
     bool $canalPush,
     bool $canalWhatsapp,
+    bool $canalCorreo,
+    string $diseno,
+    ?string $condicionesJson,
     string $enviarEn,
-    int $creadoPor
+    int $creadoPor,
+    ?string $mensajeCorreoHtml = null
 ): int {
-    notificaciones_programadas_asegurar_esquema($conn);
+    notificaciones_unificacion_asegurar_esquema($conn);
     if (!in_array($audiencia, array_keys(notificaciones_programadas_audiencias()), true)) {
         $audiencia = 'registrados';
     }
     if ($audiencia !== 'inscritos') $eventoId = null;
+    if ($audiencia !== 'personalizado') $condicionesJson = null;
+    if (!$canalCorreo) $mensajeCorreoHtml = null;
 
     $stmt = $conn->prepare(
         'INSERT INTO notificaciones_programadas
-            (titulo, mensaje, enlace, audiencia, evento_id, canal_bandeja, canal_push, canal_whatsapp, enviar_en, creado_por)
-         VALUES (?,?,?,?,?,?,?,?,?,?)'
+            (titulo, mensaje, mensaje_correo_html, enlace, audiencia, evento_id, condiciones_json, canal_bandeja, canal_push, canal_whatsapp, canal_correo, diseno, enviar_en, creado_por)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
     );
     $canalBandejaInt = (int) $canalBandeja;
     $canalPushInt = (int) $canalPush;
     $canalWhatsappInt = (int) $canalWhatsapp;
+    $canalCorreoInt = (int) $canalCorreo;
     $stmt->bind_param(
-        'ssssiiiisi',
+        'sssssisiiiissi',
         $titulo,
         $mensaje,
+        $mensajeCorreoHtml,
         $enlace,
         $audiencia,
         $eventoId,
+        $condicionesJson,
         $canalBandejaInt,
         $canalPushInt,
         $canalWhatsappInt,
+        $canalCorreoInt,
+        $diseno,
         $enviarEn,
         $creadoPor
     );
@@ -121,9 +162,18 @@ function notificacion_programada_cancelar(mysqli $conn, int $id): void
  * concreto salvo que la audiencia sea 'inscritos' — generaliza el criterio
  * ya usado en notificacion_difundir_evento_segmentada() (notificaciones.php)
  * para que cualquier notificación manual pueda segmentar igual.
+ *
+ * $condicionesJson solo aplica cuando $audiencia === 'personalizado' —
+ * reutiliza el mismo motor de condiciones combinables que Campañas de
+ * correo (ver _email_campanas_segmentos.php), para que "a quiénes" sea un
+ * único sistema compartido entre notificaciones y correo.
  */
-function notificaciones_resolver_audiencia(mysqli $conn, string $audiencia, ?int $eventoId): array
+function notificaciones_resolver_audiencia(mysqli $conn, string $audiencia, ?int $eventoId, ?string $condicionesJson = null): array
 {
+    if ($audiencia === 'personalizado' && function_exists('email_campana_resolver_sql')) {
+        $sql = email_campana_resolver_sql($conn, 'personalizado', $condicionesJson);
+        return array_map('intval', array_column($conn->query("SELECT id FROM ({$sql}) t")->fetch_all(MYSQLI_ASSOC), 'id'));
+    }
     if ($audiencia === 'app') {
         push_asegurar_esquema();
         $select = 'SELECT DISTINCT u.id FROM usuarios_perfil u JOIN push_dispositivos pd ON pd.usuario_id=u.id AND pd.activo=1';
@@ -157,15 +207,26 @@ function notificaciones_enviar_segmentada_con_canales(
     bool $canalBandeja,
     bool $canalPush,
     bool $canalWhatsapp,
-    ?int $creadoPor
+    ?int $creadoPor,
+    bool $canalCorreo = false,
+    string $diseno = 'clasico',
+    ?string $condicionesJson = null,
+    ?string $mensajeCorreoHtml = null
 ): int {
-    $usuarios = notificaciones_resolver_audiencia($conn, $audiencia, $eventoId);
+    // El correo usa su propio contenido HTML rico cuando se provee (desde el
+    // editor de notificacion_difusion_form.php) — bandeja/push/WhatsApp
+    // siguen usando $mensaje (texto corto plano). Si no se pasa HTML propio
+    // (ej. un aviso automático de contenido nuevo), el correo cae de vuelta
+    // al mismo $mensaje que los demás canales.
+    $mensajeCorreoHtml = $mensajeCorreoHtml ?? $mensaje;
+    $usuarios = notificaciones_resolver_audiencia($conn, $audiencia, $eventoId, $condicionesJson);
     if (!$usuarios) return 0;
 
     $difusionId = null;
     if ($canalBandeja) {
-        $stmt = $conn->prepare("INSERT INTO notificaciones_difusiones (tipo, titulo, mensaje, enlace, creado_por) VALUES ('aviso_admin', ?, ?, ?, ?)");
-        $stmt->bind_param('sssi', $titulo, $mensaje, $enlace, $creadoPor);
+        $stmt = $conn->prepare("INSERT INTO notificaciones_difusiones (tipo, titulo, mensaje, enlace, canal_correo, creado_por) VALUES ('aviso_admin', ?, ?, ?, ?, ?)");
+        $canalCorreoInt = (int) $canalCorreo;
+        $stmt->bind_param('sssii', $titulo, $mensaje, $enlace, $canalCorreoInt, $creadoPor);
         $stmt->execute();
         $difusionId = $stmt->insert_id;
         $stmt->close();
@@ -193,6 +254,33 @@ function notificaciones_enviar_segmentada_con_canales(
         }
     }
 
+    if ($canalCorreo && function_exists('enviar_email') && function_exists('email_diseno_plantilla_render')) {
+        $placeholders = implode(',', array_fill(0, count($usuarios), '?'));
+        $tipos = str_repeat('i', count($usuarios));
+        $stmt = $conn->prepare("SELECT id, email_cache FROM usuarios_perfil WHERE id IN ({$placeholders})");
+        $stmt->bind_param($tipos, ...$usuarios);
+        $stmt->execute();
+        $destinatarios = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+
+        $urlCompleta = str_starts_with($enlace, 'http') ? $enlace : (defined('SITE_URL') ? SITE_URL . '/' . ltrim($enlace, '/') : $enlace);
+        // $mensajeCorreoHtml viene como HTML real del editor (contexto: el
+        // propio notificacion_difusion_form.php) cuando se proveyó explícito
+        // — se usa tal cual. Si cayó de vuelta a $mensaje (texto plano, sin
+        // HTML propio), se escapa y se convierten los saltos de línea.
+        $esHtmlPropio = $mensajeCorreoHtml !== $mensaje;
+        $cuerpoMensaje = $esHtmlPropio
+            ? $mensajeCorreoHtml
+            : '<p>' . nl2br(htmlspecialchars((string) $mensajeCorreoHtml, ENT_QUOTES)) . '</p>';
+        $cuerpoCorreoBase = $cuerpoMensaje
+            . '<p><a href="' . htmlspecialchars($urlCompleta, ENT_QUOTES) . '">Ver en la plataforma</a></p>';
+        $htmlCorreo = email_diseno_plantilla_render($diseno, $titulo, $cuerpoCorreoBase);
+        foreach ($destinatarios as $dest) {
+            if (!$dest['email_cache']) continue;
+            enviar_email((int) $dest['id'], $dest['email_cache'], $titulo, $htmlCorreo, 'notificacion_' . ($difusionId ?: 'directa'));
+        }
+    }
+
     $total = count($usuarios);
     if ($difusionId) {
         $stmt = $conn->prepare('UPDATE notificaciones_difusiones SET total_destinatarios=? WHERE id=?');
@@ -213,7 +301,7 @@ function notificaciones_enviar_segmentada_con_canales(
  */
 function notificaciones_programadas_procesar_pendientes(mysqli $conn): int
 {
-    notificaciones_programadas_asegurar_esquema($conn);
+    notificaciones_unificacion_asegurar_esquema($conn);
     $pendientes = $conn->query(
         "SELECT * FROM notificaciones_programadas WHERE estado='pendiente' AND enviar_en <= NOW() ORDER BY enviar_en ASC LIMIT 20"
     )->fetch_all(MYSQLI_ASSOC);
@@ -241,7 +329,11 @@ function notificaciones_programadas_procesar_pendientes(mysqli $conn): int
                 (int) $prog['canal_bandeja'] === 1,
                 (int) $prog['canal_push'] === 1,
                 (int) $prog['canal_whatsapp'] === 1,
-                $prog['creado_por'] !== null ? (int) $prog['creado_por'] : null
+                $prog['creado_por'] !== null ? (int) $prog['creado_por'] : null,
+                (int) ($prog['canal_correo'] ?? 0) === 1,
+                (string) ($prog['diseno'] ?? 'clasico'),
+                $prog['condiciones_json'] ?? null,
+                $prog['mensaje_correo_html'] ?? null
             );
             $stmt = $conn->prepare('UPDATE notificaciones_programadas SET total_destinatarios=? WHERE id=?');
             $stmt->bind_param('ii', $total, $prog['id']);

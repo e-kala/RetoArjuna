@@ -570,12 +570,16 @@ CREATE TABLE IF NOT EXISTS `notificaciones_programadas` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `titulo` varchar(200) NOT NULL,
   `mensaje` varchar(500) DEFAULT NULL,
+  `mensaje_correo_html` text DEFAULT NULL COMMENT 'contenido propio del canal correo, si distinto del mensaje corto',
   `enlace` varchar(300) NOT NULL DEFAULT '',
-  `audiencia` enum('registrados','app','miembros','inscritos') NOT NULL DEFAULT 'registrados',
+  `audiencia` varchar(20) NOT NULL DEFAULT 'registrados',
   `evento_id` int(10) unsigned DEFAULT NULL COMMENT 'solo relevante si audiencia=inscritos',
+  `condiciones_json` text DEFAULT NULL COMMENT 'solo relevante si audiencia=personalizado',
   `canal_bandeja` tinyint(1) NOT NULL DEFAULT 1,
   `canal_push` tinyint(1) NOT NULL DEFAULT 1,
   `canal_whatsapp` tinyint(1) NOT NULL DEFAULT 0,
+  `canal_correo` tinyint(1) NOT NULL DEFAULT 0,
+  `diseno` varchar(40) DEFAULT 'clasico' COMMENT 'solo relevante si canal_correo=1',
   `enviar_en` datetime NOT NULL,
   `estado` enum('pendiente','enviada','cancelada','error') NOT NULL DEFAULT 'pendiente',
   `total_destinatarios` int(10) unsigned NOT NULL DEFAULT 0,
@@ -588,6 +592,22 @@ CREATE TABLE IF NOT EXISTS `notificaciones_programadas` (
   CONSTRAINT `fk_notif_prog_evento` FOREIGN KEY (`evento_id`) REFERENCES `eventos` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_notif_prog_creado_por` FOREIGN KEY (`creado_por`) REFERENCES `usuarios_perfil` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Unificación con Campañas de correo (2026-11-08): canal_correo + diseno +
+-- condiciones_json/audiencia ampliada — ver
+-- notificaciones_unificacion_asegurar_esquema() en backend/notificaciones_programadas.php
+-- para la migración en caliente de instalaciones con el esquema viejo
+-- (audiencia era ENUM fijo sin 'personalizado').
+ALTER TABLE notificaciones_programadas
+  ADD COLUMN IF NOT EXISTS mensaje_correo_html TEXT DEFAULT NULL AFTER mensaje,
+  ADD COLUMN IF NOT EXISTS condiciones_json TEXT DEFAULT NULL AFTER evento_id,
+  ADD COLUMN IF NOT EXISTS canal_correo TINYINT(1) NOT NULL DEFAULT 0 AFTER canal_whatsapp,
+  ADD COLUMN IF NOT EXISTS diseno VARCHAR(40) DEFAULT 'clasico' AFTER canal_correo;
+
+-- notificaciones_difusiones: registra si el canal correo se usó, para que
+-- "Notificaciones enviadas" lo muestre igual que bandeja/push/WhatsApp.
+ALTER TABLE notificaciones_difusiones
+  ADD COLUMN IF NOT EXISTS canal_correo TINYINT(1) NOT NULL DEFAULT 0 AFTER enlace;
 
 -- La FK de notificaciones.difusion_id espera a que esta tabla ya exista.
 ALTER TABLE notificaciones DROP FOREIGN KEY IF EXISTS fk_notificaciones_difusion;

@@ -30,8 +30,7 @@ function ra_admin_herramientas(): array
         ['href' => 'landing_pages.php', 'icono' => 'bi-file-earmark-code', 'titulo' => 'Landing pages', 'texto' => 'Landings HTML y dinámicas de venta'],
         ['href' => 'imagenes.php', 'icono' => 'bi-images', 'titulo' => 'Biblioteca de imágenes', 'texto' => 'Organiza imágenes por carpetas y etiquetas'],
         ['href' => 'badges_ejemplo.php', 'icono' => 'bi-palette', 'titulo' => 'Guía de badges', 'texto' => 'Referencia visual de insignias y colores'],
-        ['href' => 'notificaciones_config.php', 'icono' => 'bi-bell', 'titulo' => 'Notificaciones', 'texto' => 'Avisos y difusión de contenido nuevo'],
-        ['href' => 'email_campanas.php', 'icono' => 'bi-envelope-paper-fill', 'titulo' => 'Campañas de correo', 'texto' => 'Correo masivo segmentado por usuario'],
+        ['href' => 'notificaciones_config.php', 'icono' => 'bi-bell', 'titulo' => 'Notificaciones', 'texto' => 'Avisos, difusión y correo masivo segmentado'],
         ['href' => 'email_plantillas.php', 'icono' => 'bi-file-earmark-text', 'titulo' => 'Plantillas de correo', 'texto' => 'Personaliza los correos automáticos'],
         ['href' => 'reportes.php', 'icono' => 'bi-bar-chart', 'titulo' => 'Reportes', 'texto' => 'Panorama general de la plataforma'],
     ];

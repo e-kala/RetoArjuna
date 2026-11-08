@@ -8,6 +8,8 @@ require_once __DIR__ . '/../../backend/auth.php';
 require_role('admin');
 requerir_csrf_form();
 
+notificaciones_unificacion_asegurar_esquema($conn);
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'toggle_activo') {
     $esAjax = es_peticion_ajax();
     $tipo = $_POST['tipo'] ?? '';
@@ -218,6 +220,7 @@ include __DIR__ . '/_header.php';
             (int) $np['canal_bandeja'] === 1 ? 'Bandeja' : null,
             (int) $np['canal_push'] === 1 ? 'Push' : null,
             (int) $np['canal_whatsapp'] === 1 ? 'WhatsApp' : null,
+            (int) ($np['canal_correo'] ?? 0) === 1 ? 'Correo' : null,
         ]);
       ?>
       <tr>
@@ -258,7 +261,7 @@ include __DIR__ . '/_header.php';
 </p>
 <div class="table-responsive">
 <table class="table table-bordered bg-white">
-  <thead><tr><th>Tipo</th><th>Título</th><th>Destinatarios</th><th>Enviada por</th><th>Fecha</th><th>Acciones</th></tr></thead>
+  <thead><tr><th>Tipo</th><th>Título</th><th>Canal</th><th>Destinatarios</th><th>Enviada por</th><th>Fecha</th><th>Acciones</th></tr></thead>
   <tbody>
     <?php foreach ($difusiones as $d): ?>
       <?php $infoTipo = $tiposLabelDifusion[$d['tipo']] ?? ['icono' => 'bi-bell', 'texto' => $d['tipo']]; ?>
@@ -267,6 +270,10 @@ include __DIR__ . '/_header.php';
         <td>
           <?= htmlspecialchars($d['titulo']) ?>
           <?php if ($d['mensaje']): ?><br><span class="text-muted small"><?= htmlspecialchars($d['mensaje']) ?></span><?php endif; ?>
+        </td>
+        <td>
+          <span class="badge bg-secondary">Bandeja</span>
+          <?php if ((int) ($d['canal_correo'] ?? 0) === 1): ?><span class="badge bg-info text-dark">Correo</span><?php endif; ?>
         </td>
         <td><?= (int) $d['total_destinatarios'] ?></td>
         <td><?= htmlspecialchars((string) ($d['creado_por_username'] ?? '— (automático)')) ?></td>
@@ -281,7 +288,7 @@ include __DIR__ . '/_header.php';
         </td>
       </tr>
     <?php endforeach; ?>
-    <?php if (!$difusiones): ?><tr><td colspan="6" class="text-muted">No se ha enviado ninguna notificación masiva todavía.</td></tr><?php endif; ?>
+    <?php if (!$difusiones): ?><tr><td colspan="7" class="text-muted">No se ha enviado ninguna notificación masiva todavía.</td></tr><?php endif; ?>
   </tbody>
 </table>
 </div>

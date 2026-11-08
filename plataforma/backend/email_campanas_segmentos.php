@@ -59,6 +59,7 @@ function email_condiciones_definicion(): array
         'sin_membresia' => ['etiqueta' => 'No tiene membresía activa', 'tipo' => 'ninguno'],
         'con_compra' => ['etiqueta' => 'Tiene alguna compra confirmada', 'tipo' => 'ninguno'],
         'sin_compra' => ['etiqueta' => 'Nunca ha comprado nada', 'tipo' => 'ninguno'],
+        'tiene_app' => ['etiqueta' => 'Tiene la app Android activa', 'tipo' => 'ninguno'],
         'inscrito_curso' => ['etiqueta' => 'Inscrito a este curso', 'tipo' => 'curso'],
         'no_inscrito_curso' => ['etiqueta' => 'NO inscrito a este curso', 'tipo' => 'curso'],
         'inscrito_evento' => ['etiqueta' => 'Inscrito a este evento', 'tipo' => 'evento'],
@@ -85,6 +86,7 @@ function email_condicion_individual_sql(mysqli $conn, string $campo, $valor): ?s
         'sin_membresia' => "NOT EXISTS (SELECT 1 FROM membresia_suscripciones s WHERE s.usuario_id = u.id AND s.estado = 'activa' AND (s.periodo_actual_fin IS NULL OR s.periodo_actual_fin >= NOW()))",
         'con_compra' => "EXISTS (SELECT 1 FROM pagos p WHERE p.usuario_id = u.id AND p.estado = 'confirmado')",
         'sin_compra' => "NOT EXISTS (SELECT 1 FROM pagos p WHERE p.usuario_id = u.id AND p.estado = 'confirmado')",
+        'tiene_app' => "EXISTS (SELECT 1 FROM push_dispositivos pd WHERE pd.usuario_id = u.id AND pd.activo = 1)",
         'inscrito_curso' => "EXISTS (SELECT 1 FROM curso_inscripciones ci WHERE ci.usuario_id = u.id AND ci.curso_id = {$contenidoId})",
         'no_inscrito_curso' => "NOT EXISTS (SELECT 1 FROM curso_inscripciones ci WHERE ci.usuario_id = u.id AND ci.curso_id = {$contenidoId})",
         'inscrito_evento' => "EXISTS (SELECT 1 FROM evento_inscripciones ei WHERE ei.usuario_id = u.id AND ei.evento_id = {$contenidoId})",
@@ -102,6 +104,13 @@ function email_condicion_individual_sql(mysqli $conn, string $campo, $valor): ?s
 function email_condiciones_audiencia_sql(mysqli $conn, array $condiciones, string $operadorLogico): string
 {
     $operadorLogico = $operadorLogico === 'OR' ? 'OR' : 'AND';
+    // tiene_app depende de push_dispositivos, que vive en push.php — solo se
+    // asegura el esquema si de verdad se usa esa condición, para no acoplar
+    // este archivo a push.php en el caso común que no la usa.
+    $usaCondicionApp = !empty(array_filter($condiciones, static fn($c) => ($c['campo'] ?? '') === 'tiene_app'));
+    if ($usaCondicionApp && function_exists('push_asegurar_esquema')) {
+        push_asegurar_esquema();
+    }
     $piezas = [];
     foreach ($condiciones as $cond) {
         $sql = email_condicion_individual_sql($conn, $cond['campo'], $cond['valor'] ?? null);

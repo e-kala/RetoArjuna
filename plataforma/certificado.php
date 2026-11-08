@@ -2,6 +2,8 @@
 // Vista pública de verificación. Este archivo no emite certificados: reutiliza
 // exclusivamente el registro creado por backend/certificados.php.
 require_once __DIR__ . '/backend/conexion.php';
+require_once __DIR__ . '/backend/certificados.php';
+certificados_asegurar_esquema_archivo_externo($conn);
 
 $codigo = trim((string) ($_GET['codigo'] ?? ''));
 $cert = null;

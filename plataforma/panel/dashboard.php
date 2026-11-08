@@ -125,7 +125,7 @@ if (es_peticion_ajax()) {
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.5/dist/css/bootstrap.min.css" rel="stylesheet"
     integrity="sha384-SgOJa3DmI69IUzQ2PVdRZhwQ+dy64/BUtbMJw1MZ8t5HZApcHrRKUc4W0kG879m7" crossorigin="anonymous">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.12.1/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="../assets/css/platform.css?v=3.23">
+  <link rel="stylesheet" href="../assets/css/platform.css?v=3.28">
   <style>
     /* Los content/*.php reutilizados (mis_compras, perfil) traen algunas clases
        de sb-admin-2 (panel/index.php) que aquí no se cargan — se preservan con

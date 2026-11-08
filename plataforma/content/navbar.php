@@ -13,6 +13,10 @@ $navPrefijo = $navPrefijo ?? '';
 $navActivoContiene = $navActivoContiene ?? '';
 $usuarioNav = current_user();
 $esAdminNav = $usuarioNav && $usuarioNav['rol'] === 'admin';
+// Indicador de membresía activa sobre el avatar (badge con el ícono de
+// Camino Arjuna) — informativo únicamente, no es un enlace: el usuario ya
+// tiene "Mi membresía" en el menú si quiere gestionarla.
+$esMiembroActivoNav = $usuarioNav && usuario_tiene_membresia_activa((int) $usuarioNav['id']);
 // La versión 1.0 se reconoce por la firma estándar de Android WebView (`; wv`)
 // o por X-Requested-With cuando el proveedor WebView todavía lo envía. Las
 // versiones siguientes agregan además AcademiaArjunaApp/<versión> al UA para
@@ -140,13 +144,19 @@ if ($usuarioNav) {
         <?php if ($esAppAndroidNav): ?>
           <div class="pf-user-menu">
           <a class="pf-user-chip" href="<?= htmlspecialchars($appMenuUrl('perfil')) ?>" aria-label="Abrir menú de perfil">
-            <span class="pf-user-avatar"><?= htmlspecialchars(strtoupper(substr((string) $usuarioNav['username'], 0, 1))) ?></span>
+            <span class="pf-user-avatar">
+              <?= htmlspecialchars(strtoupper(substr((string) $usuarioNav['username'], 0, 1))) ?>
+              <?php if ($esMiembroActivoNav): ?><img src="<?= htmlspecialchars(BASE_URL) ?>/img/logo-membresia-camino-arjuna-icono.png" class="pf-user-avatar-membresia" alt="" title="Miembro Arjuna"><?php endif; ?>
+            </span>
             <?= htmlspecialchars((string) $usuarioNav['username']) ?>
           </a>
         <?php else: ?>
           <details class="pf-user-menu" name="pf-nav-popover">
           <summary class="pf-user-chip" aria-label="Abrir menú de perfil">
-            <span class="pf-user-avatar"><?= htmlspecialchars(strtoupper(substr((string) $usuarioNav['username'], 0, 1))) ?></span>
+            <span class="pf-user-avatar">
+              <?= htmlspecialchars(strtoupper(substr((string) $usuarioNav['username'], 0, 1))) ?>
+              <?php if ($esMiembroActivoNav): ?><img src="<?= htmlspecialchars(BASE_URL) ?>/img/logo-membresia-camino-arjuna-icono.png" class="pf-user-avatar-membresia" alt="" title="Miembro Arjuna"><?php endif; ?>
+            </span>
             <?= htmlspecialchars((string) $usuarioNav['username']) ?>
           </summary>
         <?php endif; ?>
@@ -156,6 +166,11 @@ if ($usuarioNav) {
                 <strong>Mi cuenta</strong>
                 <a class="pf-app-panel-close" href="<?= htmlspecialchars($appMenuCerrarUrl) ?>" aria-label="Cerrar menú de perfil"><i class="bi bi-x-lg"></i></a>
               </div>
+            <?php endif; ?>
+            <?php if ($esMiembroActivoNav): ?>
+              <span class="pf-dropdown-insignia" aria-hidden="false">
+                <img src="<?= htmlspecialchars(BASE_URL) ?>/img/logo-membresia-camino-arjuna-icono.png" alt=""> Miembro Arjuna
+              </span>
             <?php endif; ?>
             <?php if ($esAdminNav): ?>
               <a href="<?= htmlspecialchars(BASE_URL) ?>/panel/index.php"><i class="bi bi-speedometer2"></i> Panel admin</a>

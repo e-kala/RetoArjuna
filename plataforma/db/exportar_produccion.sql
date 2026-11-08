@@ -2022,23 +2022,14 @@ CREATE TABLE IF NOT EXISTS `email_campanas` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Condiciones de audiencia combinables (segmento='personalizado'): JSON con
--- {operador: 'AND'|'OR', condiciones: [{campo, operador, valor}, ...]} — ver
+-- {operador_logico: 'AND'|'OR', condiciones: [{campo, valor}, ...]} — ver
 -- email_condiciones_audiencia_sql() en _email_campanas_segmentos.php.
--- diseno_id referencia la plantilla visual elegida (ver email_disenos_plantilla).
+-- diseno es la clave del diseño visual elegido (catálogo fijo en código, ver
+-- email_disenos_plantilla_catalogo() en mailer.php — mismo patrón que
+-- notificaciones_programadas_audiencias(), sin tabla propia).
 ALTER TABLE email_campanas
   ADD COLUMN IF NOT EXISTS condiciones_json TEXT DEFAULT NULL AFTER segmento,
-  ADD COLUMN IF NOT EXISTS diseno_id INT UNSIGNED DEFAULT NULL AFTER cuerpo_html;
-
--- Catálogo fijo de diseños visuales prehechos para el cuerpo de una campaña
--- — el admin elige uno al crear la campaña y escribe su contenido encima
--- (ver email_campana_form.php); clave es el identificador estable usado en
--- código, no un ID autoincremental, para poder referenciarlo sin JOIN.
-CREATE TABLE IF NOT EXISTS `email_disenos_plantilla` (
-  `clave` varchar(40) NOT NULL,
-  `nombre` varchar(100) NOT NULL,
-  `descripcion` varchar(200) DEFAULT NULL,
-  PRIMARY KEY (`clave`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  ADD COLUMN IF NOT EXISTS diseno VARCHAR(40) DEFAULT 'clasico' AFTER cuerpo_html;
 
 -- =====================================================================
 -- Plantillas personalizables de los correos transaccionales automáticos

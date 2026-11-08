@@ -106,6 +106,36 @@ function plantilla_email(string $titulo, string $mensajeHtml, string $botonTexto
         . '</div>';
 }
 
+// Diseños visuales prehechos para el cuerpo de una campaña de correo (ver
+// panel/admin/email_campana_form.php) — el admin elige uno y escribe su
+// contenido encima en el editor; esto decide cómo se ve envuelto ese
+// contenido, no reemplaza plantilla_email() (que sigue siendo el envoltorio
+// de los correos transaccionales automáticos).
+function email_disenos_plantilla_catalogo(): array
+{
+    return [
+        'clasico' => ['nombre' => 'Clásico dorado', 'descripcion' => 'Encabezado dorado, cuerpo claro — el estilo de siempre de la plataforma.'],
+        'tarjeta' => ['nombre' => 'Tarjeta con acento', 'descripcion' => 'Contenido dentro de una tarjeta blanca con sombra sobre fondo crema — más moderno y espacioso.'],
+    ];
+}
+
+function email_diseno_plantilla_render(string $clave, string $titulo, string $contenidoHtml): string
+{
+    if ($clave === 'tarjeta') {
+        return '<div style="background:#f4efe6;padding:32px 16px;font-family:Arial,sans-serif;">'
+            . '<div style="max-width:560px;margin:0 auto;background:#fff;border-radius:14px;padding:32px;box-shadow:0 10px 30px rgba(0,0,0,.06);">'
+            . '<h2 style="color:#171717;border-bottom:3px solid #f7931e;padding-bottom:12px;margin-top:0;">' . htmlspecialchars($titulo, ENT_QUOTES) . '</h2>'
+            . '<div style="color:#333;line-height:1.6;">' . $contenidoHtml . '</div>'
+            . '<hr style="border:none;border-top:1px solid #eee;margin:28px 0 12px;">'
+            . '<p style="color:#999;font-size:12px;margin:0;">Reto Arjuna</p>'
+            . '</div></div>';
+    }
+    // 'clasico' (default): mismo envoltorio que ya usan los correos
+    // transaccionales, para que una campaña "clásica" se vea consistente
+    // con el resto de correos que manda la plataforma.
+    return plantilla_email($titulo, $contenidoHtml);
+}
+
 // Busca una plantilla personalizada activa para este tipo (ver
 // panel/admin/email_plantillas.php) — la tabla es un override opcional,
 // nunca la única fuente de verdad: sin fila (o con activo=0), el llamador

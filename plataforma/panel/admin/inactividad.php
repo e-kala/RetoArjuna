@@ -12,7 +12,7 @@ $filtroTipoUsuarioSql = pf_filtro_tipo_usuario_sql($tipo, 'usuarios_perfil');
 $condicion = $filtroTipoUsuarioSql ? "WHERE {$filtroTipoUsuarioSql}" : '';
 
 $usuarios = $conn->query(
-    "SELECT id, username_cache, email_cache, rol, es_prueba, created_at, ultimo_login
+    "SELECT id, username_cache, email_cache, rol, es_prueba, google_id, created_at, ultimo_login
      FROM usuarios_perfil
      {$condicion}
      ORDER BY COALESCE(ultimo_login, created_at) ASC"
@@ -41,13 +41,14 @@ include __DIR__ . '/_header.php';
 <?= pf_filtro_tipo_usuario_botones($tipo, 'inactividad.php') ?>
 <div class="table-responsive">
 <table class="table table-bordered bg-white">
-  <thead><tr><th>Usuario</th><th>Correo</th><th>Rol</th><th>Registrado</th><th>Última sesión</th><th>Inactividad</th></tr></thead>
+  <thead><tr><th>Usuario</th><th>Correo</th><th>Rol</th><th>Tipo de cuenta</th><th>Registrado</th><th>Última sesión</th><th>Inactividad</th></tr></thead>
   <tbody>
     <?php foreach ($usuarios as $u): ?>
       <tr>
         <td><?= htmlspecialchars((string) $u['username_cache']) ?><?= (int) $u['es_prueba'] === 1 ? ' <span class="badge bg-warning">Prueba</span>' : '' ?></td>
         <td><?= htmlspecialchars((string) $u['email_cache']) ?></td>
         <td><?= htmlspecialchars($u['rol']) ?></td>
+        <td><?= $u['google_id'] ? '<span class="badge bg-info text-dark"><i class="bi bi-google"></i> Google</span>' : '<span class="badge bg-secondary">Contraseña</span>' ?></td>
         <td><?= htmlspecialchars(date('d/m/Y', strtotime($u['created_at']))) ?></td>
         <td>
           <?php if ($u['nunca_registrado_login']): ?>
@@ -67,7 +68,7 @@ include __DIR__ . '/_header.php';
         </td>
       </tr>
     <?php endforeach; ?>
-    <?php if (!$usuarios): ?><tr><td colspan="6" class="text-muted">No hay usuarios que coincidan.</td></tr><?php endif; ?>
+    <?php if (!$usuarios): ?><tr><td colspan="7" class="text-muted">No hay usuarios que coincidan.</td></tr><?php endif; ?>
   </tbody>
 </table>
 </div>

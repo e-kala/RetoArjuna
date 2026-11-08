@@ -72,7 +72,7 @@ usort($contenidoExplorable, fn($a, $b) => strtotime($b['fecha']) <=> strtotime($
       $accesoPorMembresiaMisCursos = $esMiembro && (int) $curso['incluido_membresia'] === 1;
       ?>
       <div class="col">
-        <div class="card h-100 border-0 shadow-sm">
+        <div class="card h-100 border-0 shadow-sm pf-card-clicable" data-href="../index.php?action=curso&slug=<?= urlencode($curso['slug']) ?>&ver=1" style="cursor:pointer;">
           <img src="<?= htmlspecialchars($curso['imagen_portada'] ? BASE_URL . '/' . $curso['imagen_portada'] : BASE_URL . '/../banner.png') ?>" class="card-img-top" style="height:140px;object-fit:cover;" alt="">
           <div class="card-body d-flex flex-column">
             <?php if ($accesoPorMembresiaMisCursos): ?>
@@ -133,6 +133,22 @@ usort($contenidoExplorable, fn($a, $b) => strtotime($b['fecha']) <=> strtotime($
 <p id="sinResultadosContenido" class="text-muted text-center mt-4 d-none">No encontramos contenido que coincida con tu búsqueda.</p>
 
 <script>
+  (function () {
+    // Tarjetas de "Mis cursos" clickeables en cualquier punto (no solo el
+    // botón), mismo patrón pf-card-clicable/data-href que ya usa el catálogo
+    // público (cursos_catalogo.php) — delegado aquí porque esta pestaña del
+    // panel no carga content/scripts.php, que es donde vive ese listener
+    // para el sitio público. Guardia por si este fragmento se vuelve a
+    // insertar vía AJAX al cambiar de pestaña sin recargar la página.
+    if (!window.pfCardClicableListo) {
+      window.pfCardClicableListo = true;
+      document.addEventListener('click', function (event) {
+        const tarjeta = event.target.closest('.pf-card-clicable');
+        if (!tarjeta || event.target.closest('a, button')) return;
+        window.location.href = tarjeta.dataset.href;
+      });
+    }
+  })();
   (function () {
     const buscar = document.getElementById('buscarContenido');
     const orden = document.getElementById('ordenContenido');

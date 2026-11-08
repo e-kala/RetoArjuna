@@ -63,19 +63,21 @@ $filtroTipoUsuario = pf_filtro_tipo_usuario_sql($tipoUsuario, 'u', 's.modo');
 $whereFiltroTipo = $filtroTipoUsuario ? " AND {$filtroTipoUsuario}" : '';
 
 $pendientes = $conn->query(
-    "SELECT s.*, u.username_cache, u.email_cache, m.nombre AS membresia_nombre
+    "SELECT s.*, u.username_cache, u.email_cache, m.nombre AS membresia_nombre, admin.username_cache AS otorgada_por_nombre
      FROM membresia_suscripciones s
      JOIN usuarios_perfil u ON u.id = s.usuario_id
      JOIN membresias m ON m.id = s.membresia_id
+     LEFT JOIN usuarios_perfil admin ON admin.id = s.activada_por
      WHERE s.estado = 'pendiente'{$whereFiltroTipo}
      ORDER BY s.created_at ASC"
 )->fetch_all(MYSQLI_ASSOC);
 
 $suscripciones = $conn->query(
-    "SELECT s.*, u.username_cache, u.email_cache, m.nombre AS membresia_nombre
+    "SELECT s.*, u.username_cache, u.email_cache, m.nombre AS membresia_nombre, admin.username_cache AS otorgada_por_nombre
      FROM membresia_suscripciones s
      JOIN usuarios_perfil u ON u.id = s.usuario_id
      JOIN membresias m ON m.id = s.membresia_id
+     LEFT JOIN usuarios_perfil admin ON admin.id = s.activada_por
      WHERE s.estado <> 'pendiente'{$whereFiltroTipo}
      ORDER BY (s.estado = 'activa') DESC, s.created_at DESC
      LIMIT 100"
@@ -179,7 +181,7 @@ include __DIR__ . '/_header.php';
 <h2 class="h5 mb-3">Suscripciones</h2>
 <div class="table-responsive">
 <table class="table table-bordered bg-white">
-  <thead><tr><th>Usuario</th><th>Membresía</th><th>Método</th><th>Estado</th><th>Vence/renueva</th><th>Desde</th><th>Acciones</th></tr></thead>
+  <thead><tr><th>Usuario</th><th>Membresía</th><th>Método</th><th>Estado</th><th>Vence/renueva</th><th>Desde</th><th>Otorgada por</th><th>Acciones</th></tr></thead>
   <tbody>
     <?php foreach ($suscripciones as $s): ?>
       <tr>
@@ -192,6 +194,7 @@ include __DIR__ . '/_header.php';
           <?php if ((int) $s['renovacion_automatica'] === 1): ?><span class="badge bg-info text-dark ms-1" title="Se renueva automáticamente">🔁</span><?php endif; ?>
         </td>
         <td><?= htmlspecialchars(date('d/m/Y', strtotime($s['fecha_inicio'] ?? $s['created_at']))) ?></td>
+        <td><?= $s['otorgada_por_nombre'] ? htmlspecialchars($s['otorgada_por_nombre']) : '<span class="text-muted">—</span>' ?></td>
         <td>
           <?php if ($s['metodo'] !== 'stripe'): ?>
             <button type="button" class="btn btn-sm btn-outline-primary" onclick="abrirMembresiaModal({

@@ -143,14 +143,17 @@ function pf_hidratar_pdfs_embebidos(string $html, int $leccionId): string
         // El documento NO se carga solo (pf-pdf-leccion-pendiente): una
         // lección puede tener varios PDFs (ej. versión móvil y versión PC) y
         // cargarlos todos de entrada gastaría los datos de los que el
-        // usuario nunca pide ver. Solo al pulsar "Mostrar documento" se
-        // inserta el visor real y arranca PDF.js (ver script más abajo).
-        return '<section class="pf-pdf-leccion pf-pdf-leccion-pendiente">'
-            . '<div class="pf-pdf-leccion-cabecera"><strong><i class="bi bi-file-earmark-pdf"></i> ' . $nombreHtml . '</strong>'
+        // usuario nunca pide ver. El bloque es un <details> tipo acordeón de
+        // Bootstrap 5.3.5 — al abrirlo (evento "toggle" con open=true) se
+        // inserta el visor real y arranca PDF.js (ver script más abajo), sin
+        // necesidad de un botón "Mostrar documento" aparte.
+        return '<details class="pf-pdf-leccion pf-pdf-leccion-pendiente accordion-item">'
+            . '<summary class="accordion-header pf-pdf-leccion-cabecera"><strong><i class="bi bi-file-earmark-pdf"></i> ' . $nombreHtml . '</strong>'
+            . '<svg class="accordion-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 5 6 6 6-6"/></svg>'
             . '<div class="pf-pdf-leccion-acciones"><button type="button" class="btn btn-sm btn-outline-dark pf-pdf-ampliar" aria-pressed="false" hidden><i class="bi bi-arrows-fullscreen"></i> <span>Ampliar</span></button>'
-            . '<button type="button" class="btn btn-sm btn-outline-dark pf-pdf-descargar-relleno" disabled hidden><i class="bi bi-download"></i> <span>Descargar PDF rellenado</span></button></div></div>'
-            . '<div class="pf-pdf-leccion-previa"><button type="button" class="btn btn-outline-dark pf-pdf-mostrar"><i class="bi bi-eye"></i> Mostrar documento</button>'
-            . '<p class="pf-pdf-leccion-respaldo mb-0">Se carga solo cuando lo pides, para no gastar datos de más.</p></div>'
+            . '<button type="button" class="btn btn-sm btn-outline-dark pf-pdf-descargar-relleno" disabled hidden><i class="bi bi-download"></i> <span>Descargar PDF rellenado</span></button></div></summary>'
+            . '<div class="accordion-body pf-pdf-leccion-cuerpo">'
+            . '<p class="pf-pdf-leccion-respaldo mb-2">Se carga solo al abrir este bloque, para no gastar datos de más.</p>'
             . '<div class="pf-pdf-leccion-visor" hidden data-pdf-url="' . $urlHtml . '" data-pdf-nombre="' . $nombreHtml . '">'
             . '<div class="pf-pdf-leccion-estado" role="status" aria-live="polite"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Cargando documento…</div>'
             . '<div class="pf-pdf-leccion-lienzo"><div class="pf-pdf-pagina-capa">'
@@ -162,7 +165,8 @@ function pf_hidratar_pdfs_embebidos(string $html, int $leccionId): string
             . '<button type="button" class="btn btn-sm btn-outline-dark pf-pdf-siguiente">Siguiente <i class="bi bi-chevron-right"></i></button></div>'
             . '</div>'
             . '<p class="pf-pdf-leccion-respaldo pf-pdf-leccion-respaldo-activa" hidden>La descarga incluirá los campos que rellenes en este visor.</p>'
-            . '</section>';
+            . '</div>'
+            . '</details>';
     };
 
     // Compatibilidad con PDFs que el editor anterior guardó como un enlace
@@ -1320,8 +1324,19 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
           }
         }
 
-        botonAmpliar?.addEventListener('click', function () { cambiarVistaAmplia(); });
-        botonDescargar?.addEventListener('click', descargarPdfRellenado);
+        // preventDefault/stopPropagation: estos botones viven dentro del
+        // <summary> del acordeón — sin esto, el click además dispararía el
+        // toggle nativo del <details> (abrir/cerrar el bloque).
+        botonAmpliar?.addEventListener('click', function (event) {
+          event.preventDefault();
+          event.stopPropagation();
+          cambiarVistaAmplia();
+        });
+        botonDescargar?.addEventListener('click', function (event) {
+          event.preventDefault();
+          event.stopPropagation();
+          descargarPdfRellenado();
+        });
         document.addEventListener('keydown', function (event) {
           if (event.key === 'Escape' && seccionPdf?.classList.contains('pf-pdf-leccion-ampliado')) {
             cambiarVistaAmplia(true);
@@ -1365,25 +1380,37 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
     }
 
     pfSeccionesPdf.forEach(function (seccionPdf) {
-      const botonMostrar = seccionPdf.querySelector('.pf-pdf-mostrar');
-      const previa = seccionPdf.querySelector('.pf-pdf-leccion-previa');
-      botonMostrar?.addEventListener('click', async function () {
-        botonMostrar.disabled = true;
-        botonMostrar.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Cargando…';
+      const estadoPrevio = seccionPdf.querySelector('.pf-pdf-leccion-respaldo');
+      let cargando = false;
+      let cargado = false;
+      // El <details> abre instantáneo (nativo, sin JS) — la carga del PDF
+      // pasa aparte, disparada por el evento "toggle" solo cuando se abre
+      // (details.open === true) y solo la primera vez (cargado evita
+      // relanzar PDF.js si el usuario cierra y vuelve a abrir el bloque).
+      seccionPdf.addEventListener('toggle', async function () {
+        if (!seccionPdf.open || cargado || cargando) return;
+        cargando = true;
+        if (estadoPrevio) {
+          estadoPrevio.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Cargando documento…';
+        }
         try {
           const pdfjsLib = await cargarPdfjsLib();
-          previa.hidden = true;
           seccionPdf.classList.remove('pf-pdf-leccion-pendiente');
           seccionPdf.querySelector('.pf-pdf-leccion-visor').hidden = false;
           seccionPdf.querySelector('.pf-pdf-ampliar').hidden = false;
           seccionPdf.querySelector('.pf-pdf-descargar-relleno').hidden = false;
           seccionPdf.querySelector('.pf-pdf-leccion-respaldo-activa').hidden = false;
+          if (estadoPrevio) estadoPrevio.hidden = true;
           await activarVisorPdf(seccionPdf, pdfjsLib);
+          cargado = true;
         } catch (error) {
           console.error('[PDF] No se pudo iniciar el visor', error);
-          botonMostrar.disabled = false;
-          botonMostrar.innerHTML = '<i class="bi bi-eye"></i> Mostrar documento';
-          previa.insertAdjacentHTML('beforeend', '<p class="text-danger small mb-0 mt-2"><i class="bi bi-exclamation-triangle"></i> No se pudo iniciar el visor. Usa el botón “Descargar PDF”.</p>');
+          if (estadoPrevio) {
+            estadoPrevio.hidden = false;
+            estadoPrevio.innerHTML = '<i class="bi bi-exclamation-triangle"></i> No se pudo mostrar este PDF aquí. Usa el botón “Descargar PDF”.';
+          }
+        } finally {
+          cargando = false;
         }
       });
     });

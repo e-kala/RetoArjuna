@@ -897,30 +897,35 @@ a { text-decoration: none; }
   background: var(--pf-surface);
   box-shadow: var(--pf-shadow-sm);
 }
+/* <summary> con marcador de acordeón (igual que Bootstrap 5.3.5), el
+   <details> nativo maneja abrir/cerrar sin JS — el JS solo escucha el
+   evento "toggle" para disparar la carga diferida del PDF. */
 .pf-pdf-leccion-cabecera {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 12px 14px;
-  border-bottom: 1px solid var(--pf-line);
+  cursor: pointer;
+  list-style: none;
 }
-.pf-pdf-leccion-cabecera > strong { min-width: 0; overflow-wrap: anywhere; }
+.pf-pdf-leccion-cabecera::-webkit-details-marker { display: none; }
+.pf-pdf-leccion-cabecera > strong { min-width: 0; overflow-wrap: anywhere; margin-right: auto; }
+.pf-pdf-leccion-cabecera .accordion-icon {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  transition: transform .2s ease;
+}
+.pf-pdf-leccion[open] > .pf-pdf-leccion-cabecera .accordion-icon { transform: rotate(180deg); }
 .pf-pdf-leccion-acciones { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
 .pf-contenido-html .pf-pdf-leccion-cabecera a {
   flex: 0 0 auto;
   color: var(--bs-btn-color, #212529);
   text-decoration: none;
 }
-.pf-pdf-leccion-previa {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  padding: 32px 14px;
-  text-align: center;
-}
-.pf-pdf-leccion-previa[hidden] { display: none; }
+.pf-pdf-leccion-cuerpo { border-top: 1px solid var(--pf-line); padding: 14px; }
+.pf-pdf-leccion-respaldo { margin: 0 0 10px; }
 .pf-pdf-leccion-visor { padding: 14px; background: #e9e9e9; }
 .pf-pdf-leccion-visor[hidden] { display: none; }
 .pf-pdf-leccion-estado {
@@ -1030,7 +1035,7 @@ a { text-decoration: none; }
 }
 .pf-pdf-leccion-controles[hidden] { display: none; }
 .pf-pdf-pagina { min-width: 105px; color: #30343a; font-size: .9rem; font-weight: 700; text-align: center; }
-.pf-pdf-leccion-respaldo { margin: 0; padding: 10px 14px; color: var(--pf-muted); font-size: .82rem; }
+.pf-pdf-leccion-respaldo { color: var(--pf-muted); font-size: .82rem; }
 body.pf-pdf-vista-amplia { overflow: hidden !important; }
 .pf-pdf-leccion.pf-pdf-leccion-ampliado {
   position: fixed;

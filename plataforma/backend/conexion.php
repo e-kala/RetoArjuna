@@ -85,6 +85,10 @@ if (!defined('DB_PASS')) define('DB_PASS', 'reemplazar_db_password');
 if (!defined('DB_USER')) define('DB_USER', 'retoarju_platform');
 if (!defined('DB_NAME')) define('DB_NAME', 'retoarju_platform');
 //if (!defined('DB_NAME')) define('DB_NAME', 'retoarju_pruebas');
+// Protege backend/cron_notificaciones_programadas.php de invocarse sin el
+// secreto correcto — ver panel/admin/notificaciones_config.php para la URL
+// exacta a dar de alta en el cron job de cPanel.
+if (!defined('CRON_NOTIFICACIONES_SECRETO')) define('CRON_NOTIFICACIONES_SECRETO', 'reemplazar_cron_notificaciones_secreto');
 // --- Login con Google (placeholders: reemplazar antes de anunciar la plataforma) ---
 if (!defined('GOOGLE_CLIENT_ID')) define('GOOGLE_CLIENT_ID', 'reemplazar_google_client_id');
 if (!defined('GOOGLE_CLIENT_SECRET')) define('GOOGLE_CLIENT_SECRET', 'reemplazar_google_client_secret');

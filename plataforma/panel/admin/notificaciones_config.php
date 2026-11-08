@@ -34,6 +34,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'toggl
     exit;
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'cancelar_programada') {
+    $esAjax = es_peticion_ajax();
+    notificacion_programada_cancelar($conn, (int) ($_POST['id'] ?? 0));
+    if ($esAjax) {
+        echo json_encode(['success' => true, 'eliminado' => true, 'mensaje' => 'Notificación programada cancelada.']);
+        exit;
+    }
+    header('Location: notificaciones_config.php');
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'eliminar_difusion') {
     $esAjax = es_peticion_ajax();
     $difusionId = (int) ($_POST['id'] ?? 0);
@@ -96,6 +107,7 @@ $tiposLabel = [
 $config = $conn->query('SELECT * FROM notificacion_config')->fetch_all(MYSQLI_ASSOC);
 $configPorTipo = array_column($config, null, 'tipo');
 $difusiones = notificaciones_difusiones_recientes(50);
+$notificacionesProgramadas = notificaciones_programadas_listar($conn, 50);
 $tiposLabelDifusion = $tiposLabel + ['aviso_admin' => ['icono' => 'bi-megaphone-fill', 'texto' => 'Aviso personalizado']];
 $pushListo = push_esta_listo();
 $pushDispositivos = push_total_dispositivos();
@@ -119,6 +131,12 @@ include __DIR__ . '/_header.php';
 <?php if (isset($_GET['enviada'])): ?>
   <div class="alert alert-success alert-dismissible fade show" role="alert">
     Notificación enviada a <?= (int) ($_GET['total'] ?? 0) ?> usuarios.
+    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+  </div>
+<?php endif; ?>
+<?php if (isset($_GET['programada'])): ?>
+  <div class="alert alert-success alert-dismissible fade show" role="alert">
+    Notificación programada correctamente — se enviará sola cuando llegue su hora.
     <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
   </div>
 <?php endif; ?>
@@ -177,8 +195,62 @@ include __DIR__ . '/_header.php';
 </div>
 
 <div class="d-flex justify-content-between align-items-center mt-5 mb-3">
-  <h2 class="h5 mb-0">Notificaciones enviadas</h2>
+  <h2 class="h5 mb-0">Notificaciones programadas</h2>
   <a href="notificacion_difusion_form.php" class="btn btn-success btn-sm">+ Nueva notificación</a>
+</div>
+<?php if (CRON_NOTIFICACIONES_SECRETO === 'reemplazar_cron_notificaciones_secreto'): ?>
+  <div class="alert alert-warning small">
+    ⚠️ El envío programado funciona, pero solo se revisa cuando alguien entra al panel de admin (respaldo
+    automático). Para que se envíe puntual incluso sin que nadie entre, define <code>CRON_NOTIFICACIONES_SECRETO</code>
+    en <code>config.local.php</code> y da de alta en cPanel → "Cron Jobs" una tarea cada 5-10 minutos que visite:<br>
+    <code>curl -s "https://arjuna.mx/plataforma/backend/cron_notificaciones_programadas.php?secreto=TU_SECRETO"</code>
+  </div>
+<?php endif; ?>
+<div class="table-responsive">
+<table class="table table-bordered bg-white mb-5">
+  <thead><tr><th>Título</th><th>Audiencia</th><th>Canales</th><th>Enviar el</th><th>Estado</th><th>Destinatarios</th><th>Acciones</th></tr></thead>
+  <tbody>
+    <?php $audienciasLabel = notificaciones_programadas_audiencias(); ?>
+    <?php foreach ($notificacionesProgramadas as $np): ?>
+      <?php
+        $estadoBadgeNp = ['pendiente' => 'bg-warning text-dark', 'enviada' => 'bg-success', 'cancelada' => 'bg-secondary', 'error' => 'bg-danger'][$np['estado']] ?? 'bg-secondary';
+        $canalesTexto = array_filter([
+            (int) $np['canal_bandeja'] === 1 ? 'Bandeja' : null,
+            (int) $np['canal_push'] === 1 ? 'Push' : null,
+            (int) $np['canal_whatsapp'] === 1 ? 'WhatsApp' : null,
+        ]);
+      ?>
+      <tr>
+        <td><?= htmlspecialchars($np['titulo']) ?><?php if ($np['mensaje']): ?><br><span class="text-muted small"><?= htmlspecialchars($np['mensaje']) ?></span><?php endif; ?></td>
+        <td><?= htmlspecialchars($audienciasLabel[$np['audiencia']] ?? $np['audiencia']) ?><?php if ($np['evento_titulo']): ?><br><span class="text-muted small"><?= htmlspecialchars($np['evento_titulo']) ?></span><?php endif; ?></td>
+        <td><?= htmlspecialchars(implode(', ', $canalesTexto)) ?></td>
+        <td><?= htmlspecialchars(date('d/m/Y H:i', strtotime($np['enviar_en']))) ?></td>
+        <td>
+          <span class="badge <?= $estadoBadgeNp ?>"><?= htmlspecialchars($np['estado']) ?></span>
+          <?php if ($np['estado'] === 'error' && $np['error_mensaje']): ?><br><span class="text-danger small"><?= htmlspecialchars($np['error_mensaje']) ?></span><?php endif; ?>
+        </td>
+        <td><?= $np['estado'] === 'enviada' ? (int) $np['total_destinatarios'] : '—' ?></td>
+        <td>
+          <?php if ($np['estado'] === 'pendiente'): ?>
+            <form method="post" data-ajax="eliminar" data-confirm="¿Cancelar esta notificación programada?">
+              <?= csrf_field() ?>
+              <input type="hidden" name="id" value="<?= (int) $np['id'] ?>">
+              <input type="hidden" name="accion" value="cancelar_programada">
+              <button class="btn btn-sm btn-outline-danger">Cancelar</button>
+            </form>
+          <?php else: ?>
+            <span class="text-muted small">—</span>
+          <?php endif; ?>
+        </td>
+      </tr>
+    <?php endforeach; ?>
+    <?php if (!$notificacionesProgramadas): ?><tr><td colspan="7" class="text-muted">No hay notificaciones programadas.</td></tr><?php endif; ?>
+  </tbody>
+</table>
+</div>
+
+<div class="d-flex justify-content-between align-items-center mt-5 mb-3">
+  <h2 class="h5 mb-0">Notificaciones enviadas</h2>
 </div>
 <p class="text-muted small">
   Cada fila es un aviso masivo — ya sea automático (contenido nuevo publicado) o un mensaje que compusiste a

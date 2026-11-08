@@ -20,6 +20,8 @@ require_once __DIR__ . '/csrf.php';
 require_once __DIR__ . '/whatsapp.php';
 require_once __DIR__ . '/grupos.php';
 require_once __DIR__ . '/notificaciones.php';
+require_once __DIR__ . '/notificaciones_programadas.php';
+require_once __DIR__ . '/notificaciones.php';
 require_once __DIR__ . '/perfiles.php';
 require_once __DIR__ . '/calificaciones.php';
 require_once __DIR__ . '/regalos.php';

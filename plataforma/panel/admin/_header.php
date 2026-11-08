@@ -6,6 +6,17 @@
 // mismo Bootstrap + platform.css (dorado/crema) que el resto del sitio, y el
 // navbar compartido de siempre, para que un admin nunca sienta que salió de
 // "la plataforma" al entrar a las herramientas de administración.
+
+// Respaldo de notificaciones_programadas mientras no haya un cron job real
+// configurado en cPanel (ver notificaciones_config.php): cada vez que un
+// admin abre cualquier pantalla, se revisa si hay alguna pendiente ya
+// vencida y se envía aquí mismo. El SELECT es barato (índice por estado+
+// fecha, LIMIT 20) y no hace nada si no hay pendientes — una vez que el
+// cron real esté dado de alta, este respaldo simplemente no encuentra
+// trabajo pendiente casi nunca y no añade costo real.
+if (function_exists('notificaciones_programadas_procesar_pendientes')) {
+    notificaciones_programadas_procesar_pendientes($conn);
+}
 ?>
 <!DOCTYPE html>
 <html lang="es">

@@ -198,29 +198,32 @@ a { text-decoration: none; }
   font-size: 12px;
 }
 /* Badge del logo de membresía sobre el avatar — solo informativo (ver
-   $esMiembroActivoNav en navbar.php), nunca clickeable por sí mismo. */
+   $esMiembroActivoNav en navbar.php), nunca clickeable por sí mismo.
+   Pequeño y discreto a propósito: es un detalle, no debe competir con la
+   inicial del avatar. */
 .pf-user-avatar-membresia {
   position: absolute;
-  right: -3px;
-  bottom: -3px;
-  width: 13px;
-  height: 13px;
+  right: -2px;
+  bottom: -2px;
+  width: 11px;
+  height: 11px;
   border-radius: 50%;
   background: #fff;
-  border: 1.5px solid #fff;
-  box-shadow: 0 1px 3px rgba(0,0,0,.25);
+  padding: 1px;
+  box-shadow: 0 1px 2px rgba(0,0,0,.3);
   object-fit: contain;
 }
 .pf-dropdown-insignia {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
+  gap: 4px;
+  padding: 2px 12px 6px;
   color: var(--pf-muted);
-  font-weight: 500;
-  font-size: 12px;
+  font-weight: 400;
+  font-size: 11px;
+  opacity: .8;
 }
-.pf-dropdown-insignia img { width: 14px; height: 14px; object-fit: contain; }
+.pf-dropdown-insignia img { width: 10px; height: 10px; object-fit: contain; opacity: .85; }
 .pf-user-dropdown {
   display: none;
   position: absolute;

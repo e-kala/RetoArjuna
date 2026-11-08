@@ -10,6 +10,7 @@ function ra_admin_herramientas(): array
         ['href' => 'eventos.php', 'icono' => 'bi-calendar-event', 'titulo' => 'Eventos', 'texto' => 'Encuentros en línea y presenciales'],
         ['href' => 'rutas.php', 'icono' => 'bi-signpost-split', 'titulo' => 'Rutas de aprendizaje', 'texto' => 'Recorridos ordenados de cursos y eventos'],
         ['href' => 'quiz_dinamico.php', 'icono' => 'bi-diagram-3', 'titulo' => 'Wizards', 'texto' => 'Formularios guiados con IA para lecciones'],
+        ['href' => 'asistente_arjuna.php', 'icono' => 'bi-stars', 'titulo' => 'Asistente Arjuna', 'texto' => 'Contexto, reglas y tono de la IA guía'],
         ['href' => 'lista_espera_eventos.php', 'icono' => 'bi-envelope-paper', 'titulo' => 'Lista de espera', 'texto' => 'Correos suscritos a próximos eventos'],
         ['href' => 'productos.php', 'icono' => 'bi-shop', 'titulo' => 'Productos', 'texto' => 'Tienda física y digital'],
         ['href' => 'usuarios.php', 'icono' => 'bi-people', 'titulo' => 'Usuarios', 'texto' => 'Cuentas, roles y accesos'],
@@ -34,4 +35,77 @@ function ra_admin_herramientas(): array
         ['href' => 'email_plantillas.php', 'icono' => 'bi-file-earmark-text', 'titulo' => 'Plantillas de correo', 'texto' => 'Personaliza los correos automáticos'],
         ['href' => 'reportes.php', 'icono' => 'bi-bar-chart', 'titulo' => 'Reportes', 'texto' => 'Panorama general de la plataforma'],
     ];
+}
+
+// ---------------------------------------------------------------------
+// "Herramientas más usadas" (panel/index.php) — cuenta de visitas por
+// admin y por sección, para mostrar un atajo personal de las 5 que cada
+// admin usa de verdad, sin tocar el catálogo compartido de arriba.
+// ---------------------------------------------------------------------
+
+function ra_admin_herramienta_uso_asegurar_esquema(mysqli $conn): void
+{
+    static $listo = false;
+    if ($listo) return;
+
+    $conn->query(
+        "CREATE TABLE IF NOT EXISTS admin_herramienta_uso (
+            usuario_id INT UNSIGNED NOT NULL,
+            href VARCHAR(80) NOT NULL,
+            visitas INT UNSIGNED NOT NULL DEFAULT 0,
+            ultima_visita DATETIME NOT NULL,
+            PRIMARY KEY (usuario_id, href),
+            CONSTRAINT fk_admin_herramienta_uso_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios_perfil (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+    $listo = true;
+}
+
+/**
+ * Registra una visita del admin actual a $href (solo si $href es una de las
+ * secciones reales del catálogo — los formularios/endpoints auxiliares, ej.
+ * "contenido_form.php" o "*_enviar_lote.php", no cuentan como "herramienta").
+ * Pensado para llamarse una vez por carga de página desde _header.php.
+ */
+function ra_admin_herramienta_registrar_visita(mysqli $conn, int $usuarioId, string $href): void
+{
+    static $hrefsValidos = null;
+    if ($hrefsValidos === null) {
+        $hrefsValidos = array_column(ra_admin_herramientas(), 'href');
+    }
+    if (!in_array($href, $hrefsValidos, true)) return;
+
+    ra_admin_herramienta_uso_asegurar_esquema($conn);
+    $stmt = $conn->prepare(
+        'INSERT INTO admin_herramienta_uso (usuario_id, href, visitas, ultima_visita) VALUES (?, ?, 1, NOW())
+         ON DUPLICATE KEY UPDATE visitas = visitas + 1, ultima_visita = NOW()'
+    );
+    $stmt->bind_param('is', $usuarioId, $href);
+    $stmt->execute();
+    $stmt->close();
+}
+
+/**
+ * Las 5 herramientas más visitadas por este admin, ya resueltas contra el
+ * catálogo (con icono/título/texto) — si el admin todavía no acumula
+ * ninguna visita registrada, devuelve un array vacío (panel/index.php
+ * decide entonces no mostrar la sección en vez de mostrarla vacía).
+ */
+function ra_admin_herramientas_mas_usadas(mysqli $conn, int $usuarioId, int $limite = 5): array
+{
+    ra_admin_herramienta_uso_asegurar_esquema($conn);
+    $stmt = $conn->prepare(
+        'SELECT href FROM admin_herramienta_uso WHERE usuario_id = ? ORDER BY visitas DESC, ultima_visita DESC LIMIT ?'
+    );
+    $stmt->bind_param('ii', $usuarioId, $limite);
+    $stmt->execute();
+    $hrefsTop = array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'href');
+    $stmt->close();
+
+    $catalogoPorHref = array_column(ra_admin_herramientas(), null, 'href');
+    $resultado = [];
+    foreach ($hrefsTop as $href) {
+        if (isset($catalogoPorHref[$href])) $resultado[] = $catalogoPorHref[$href];
+    }
+    return $resultado;
 }

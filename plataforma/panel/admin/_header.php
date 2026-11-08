@@ -17,6 +17,13 @@
 if (function_exists('notificaciones_programadas_procesar_pendientes')) {
     notificaciones_programadas_procesar_pendientes($conn);
 }
+
+// "Herramientas más usadas" (ver panel/index.php) — se registra aquí, no en
+// cada archivo individual, porque todo panel/admin/*.php ya incluye este
+// header. ra_admin_herramienta_registrar_visita() ignora en silencio
+// cualquier script que no esté en el catálogo (formularios, endpoints AJAX).
+require_once __DIR__ . '/_herramientas.php';
+ra_admin_herramienta_registrar_visita($conn, (int) $_SESSION['usuario_perfil_id'], basename($_SERVER['SCRIPT_NAME']));
 ?>
 <!DOCTYPE html>
 <html lang="es">

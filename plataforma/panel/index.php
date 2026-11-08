@@ -135,6 +135,33 @@ if ($esAdmin && $action === 'inicio') {
         </div>
       </div>
 
+      <?php
+      $prefijarAdmin = static function (array $herramienta): array {
+          $herramienta['href'] = 'admin/' . $herramienta['href'];
+          return $herramienta;
+      };
+      $masUsadas = array_map($prefijarAdmin, ra_admin_herramientas_mas_usadas($conn, (int) $usuario['id']));
+      $hrefsMasUsadas = array_column($masUsadas, 'href');
+      ?>
+      <?php if ($masUsadas): ?>
+        <div class="mb-4">
+          <h2 class="h5 fw-bold mb-2"><i class="bi bi-star-fill text-warning"></i> Tus herramientas más usadas</h2>
+          <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-3">
+            <?php foreach ($masUsadas as $h): ?>
+              <div class="col">
+                <a href="<?= htmlspecialchars($h['href']) ?>" class="ra-tool-card">
+                  <div class="ra-tool-icon"><i class="bi <?= $h['icono'] ?>"></i></div>
+                  <div>
+                    <h3><?= htmlspecialchars($h['titulo']) ?></h3>
+                    <p><?= htmlspecialchars($h['texto']) ?></p>
+                  </div>
+                </a>
+              </div>
+            <?php endforeach; ?>
+          </div>
+        </div>
+      <?php endif; ?>
+
       <div class="mb-3">
         <h2 class="h5 fw-bold mb-2">Herramientas</h2>
         <div class="position-relative" style="max-width:280px;width:100%;">
@@ -145,10 +172,10 @@ if ($esAdmin && $action === 'inicio') {
       <p class="text-muted small d-none" id="herramientasSinResultados">Ninguna herramienta coincide con la búsqueda.</p>
       <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-3" id="listaHerramientas">
         <?php
-        $herramientas = array_map(static function (array $herramienta): array {
-            $herramienta['href'] = 'admin/' . $herramienta['href'];
-            return $herramienta;
-        }, ra_admin_herramientas());
+        // Ya resaltadas arriba en "Más usadas" — no se repiten aquí abajo.
+        $herramientas = array_filter(array_map($prefijarAdmin, ra_admin_herramientas()), static function (array $h) use ($hrefsMasUsadas): bool {
+            return !in_array($h['href'], $hrefsMasUsadas, true);
+        });
         ?>
         <?php foreach ($herramientas as $h): ?>
           <div class="col" data-buscar="<?= htmlspecialchars(mb_strtolower($h['titulo'] . ' ' . $h['texto'])) ?>">

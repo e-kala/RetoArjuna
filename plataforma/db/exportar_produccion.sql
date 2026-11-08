@@ -2488,3 +2488,35 @@ CREATE TABLE IF NOT EXISTS `comision_promotores` (`id` int unsigned NOT NULL AUT
 CREATE TABLE IF NOT EXISTS `comision_reglas` (`id` int unsigned NOT NULL AUTO_INCREMENT,`tipo` enum('curso','evento','producto','membresia') NOT NULL,`item_id` int unsigned NOT NULL,`activo` tinyint(1) NOT NULL DEFAULT 1,`porcentaje` decimal(5,2) DEFAULT NULL,PRIMARY KEY (`id`),UNIQUE KEY `uq_comision_regla_item` (`tipo`,`item_id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS `comisiones` (`id` bigint unsigned NOT NULL AUTO_INCREMENT,`promotor_id` int unsigned NOT NULL,`comprador_id` int unsigned NOT NULL,`pago_id` int unsigned DEFAULT NULL,`membresia_suscripcion_id` int unsigned DEFAULT NULL,`tipo` enum('curso','evento','producto','membresia') NOT NULL,`item_id` int unsigned NOT NULL,`monto_base` decimal(10,2) NOT NULL,`porcentaje` decimal(5,2) NOT NULL,`monto_comision` decimal(10,2) NOT NULL,`estado` enum('esperando_pago','pendiente','disponible','solicitada','pagada','cancelada') NOT NULL DEFAULT 'esperando_pago',`disponible_at` datetime DEFAULT NULL,`retiro_id` bigint unsigned DEFAULT NULL,`created_at` timestamp NOT NULL DEFAULT current_timestamp(),`updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),PRIMARY KEY (`id`),UNIQUE KEY `uq_comisiones_pago` (`pago_id`),UNIQUE KEY `uq_comisiones_membresia` (`membresia_suscripcion_id`),KEY `idx_comisiones_promotor_estado` (`promotor_id`,`estado`),CONSTRAINT `fk_comisiones_promotor` FOREIGN KEY (`promotor_id`) REFERENCES `comision_promotores` (`id`) ON DELETE CASCADE,CONSTRAINT `fk_comisiones_comprador` FOREIGN KEY (`comprador_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE,CONSTRAINT `fk_comisiones_pago` FOREIGN KEY (`pago_id`) REFERENCES `pagos` (`id`) ON DELETE SET NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS `comision_retiros` (`id` bigint unsigned NOT NULL AUTO_INCREMENT,`promotor_id` int unsigned NOT NULL,`monto` decimal(10,2) NOT NULL,`estado` enum('solicitado','pagado','rechazado') NOT NULL DEFAULT 'solicitado',`referencia` varchar(190) DEFAULT NULL,`comprobante_url` varchar(500) DEFAULT NULL,`nota` text DEFAULT NULL,`solicitado_at` timestamp NOT NULL DEFAULT current_timestamp(),`procesado_at` datetime DEFAULT NULL,`procesado_por` int unsigned DEFAULT NULL,PRIMARY KEY (`id`),KEY `idx_comision_retiros_estado` (`estado`),CONSTRAINT `fk_comision_retiro_promotor` FOREIGN KEY (`promotor_id`) REFERENCES `comision_promotores` (`id`) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Asistente Arjuna: contexto global (propósito, reglas, tono) que usa el
+-- chat de prueba del admin (backend/asistente_arjuna.php). Config tipo
+-- clave/valor, independiente del contexto por-usuario de los Wizards.
+CREATE TABLE IF NOT EXISTS `asistente_arjuna_contexto` (
+  `clave` varchar(40) NOT NULL,
+  `valor` mediumtext DEFAULT NULL,
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`clave`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Contexto global de Wizards (panel/admin/quiz_dinamico.php) — reglas que
+-- aplican a TODOS los Wizards, por encima de las reglas propias de cada
+-- uno (quiz_dinamico.ia_reglas). Fila única (id=1).
+CREATE TABLE IF NOT EXISTS `wizard_ia_contexto_global` (
+  `id` tinyint unsigned NOT NULL,
+  `reglas` mediumtext DEFAULT NULL,
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+INSERT IGNORE INTO `wizard_ia_contexto_global` (`id`, `reglas`) VALUES (1, NULL);
+
+-- "Herramientas más usadas" del admin (panel/index.php) — registra visitas
+-- por admin a cada sección real del catálogo ra_admin_herramientas().
+CREATE TABLE IF NOT EXISTS `admin_herramienta_uso` (
+  `usuario_id` int unsigned NOT NULL,
+  `href` varchar(80) NOT NULL,
+  `visitas` int unsigned NOT NULL DEFAULT 0,
+  `ultima_visita` datetime NOT NULL,
+  PRIMARY KEY (`usuario_id`,`href`),
+  CONSTRAINT `fk_admin_herramienta_uso_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

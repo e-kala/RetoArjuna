@@ -8,14 +8,23 @@ require_once __DIR__ . '/_filtro_tipo_usuario.php';
 require_role('admin');
 
 $tipo = pf_tipo_usuario_actual();
-$filtroTipoUsuarioSql = pf_filtro_tipo_usuario_sql($tipo, 'usuarios_perfil');
+$filtroTipoUsuarioSql = pf_filtro_tipo_usuario_sql($tipo, 'u');
 $condicion = $filtroTipoUsuarioSql ? "WHERE {$filtroTipoUsuarioSql}" : '';
 
+// Columna "Membresía": Miembro Arjuna (membresía activa) vs. Usuario Arjuna
+// (sin membresía activa) — misma condición exacta que
+// usuario_tiene_membresia_activa() en auth.php, pero vía JOIN para traer el
+// estado de todos los usuarios en una sola consulta en vez de una por fila.
 $usuarios = $conn->query(
-    "SELECT id, username_cache, email_cache, rol, es_prueba, google_id, created_at, ultimo_login
-     FROM usuarios_perfil
+    "SELECT u.id, u.username_cache, u.email_cache, u.rol, u.es_prueba, u.google_id, u.created_at, u.ultimo_login,
+            (ms.id IS NOT NULL) AS es_miembro
+     FROM usuarios_perfil u
+     LEFT JOIN membresia_suscripciones ms ON ms.usuario_id = u.id
+       AND ((ms.estado = 'activa' AND (ms.periodo_actual_fin IS NULL OR ms.periodo_actual_fin >= NOW()))
+            OR (ms.estado = 'gracia' AND ms.periodo_actual_fin >= DATE_SUB(NOW(), INTERVAL 2 DAY)))
      {$condicion}
-     ORDER BY COALESCE(ultimo_login, created_at) ASC"
+     GROUP BY u.id
+     ORDER BY COALESCE(u.ultimo_login, u.created_at) ASC"
 )->fetch_all(MYSQLI_ASSOC);
 
 $ahora = time();
@@ -41,7 +50,7 @@ include __DIR__ . '/_header.php';
 <?= pf_filtro_tipo_usuario_botones($tipo, 'inactividad.php') ?>
 <div class="table-responsive">
 <table class="table table-bordered bg-white">
-  <thead><tr><th>Usuario</th><th>Correo</th><th>Rol</th><th>Tipo de cuenta</th><th>Registrado</th><th>Última sesión</th><th>Inactividad</th></tr></thead>
+  <thead><tr><th>Usuario</th><th>Correo</th><th>Rol</th><th>Tipo de cuenta</th><th>Membresía</th><th>Registrado</th><th>Última sesión</th><th>Inactividad</th></tr></thead>
   <tbody>
     <?php foreach ($usuarios as $u): ?>
       <tr>
@@ -49,6 +58,7 @@ include __DIR__ . '/_header.php';
         <td><?= htmlspecialchars((string) $u['email_cache']) ?></td>
         <td><?= htmlspecialchars($u['rol']) ?></td>
         <td><?= $u['google_id'] ? '<span class="badge bg-info text-dark"><i class="bi bi-google"></i> Google</span>' : '<span class="badge bg-secondary">Contraseña</span>' ?></td>
+        <td><?= (int) $u['es_miembro'] === 1 ? '<span class="badge bg-success">Miembro Arjuna</span>' : '<span class="badge bg-light text-dark border">Usuario Arjuna</span>' ?></td>
         <td><?= htmlspecialchars(date('d/m/Y', strtotime($u['created_at']))) ?></td>
         <td>
           <?php if ($u['nunca_registrado_login']): ?>
@@ -68,7 +78,7 @@ include __DIR__ . '/_header.php';
         </td>
       </tr>
     <?php endforeach; ?>
-    <?php if (!$usuarios): ?><tr><td colspan="7" class="text-muted">No hay usuarios que coincidan.</td></tr><?php endif; ?>
+    <?php if (!$usuarios): ?><tr><td colspan="8" class="text-muted">No hay usuarios que coincidan.</td></tr><?php endif; ?>
   </tbody>
 </table>
 </div>

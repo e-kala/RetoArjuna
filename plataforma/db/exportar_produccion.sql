@@ -554,6 +554,34 @@ CREATE TABLE IF NOT EXISTS `notificaciones_difusiones` (
   CONSTRAINT `fk_difusion_creado_por` FOREIGN KEY (`creado_por`) REFERENCES `usuarios_perfil` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Notificaciones manuales de admin con audiencia/canal/fecha configurables
+-- desde panel/admin/notificacion_difusion_form.php — ver
+-- backend/notificaciones_programadas.php. Un disparo "ahora" no pasa por
+-- esta tabla (va directo a notificaciones_difusiones); solo las programadas
+-- a futuro quedan aquí mientras esperan su hora.
+CREATE TABLE IF NOT EXISTS `notificaciones_programadas` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `titulo` varchar(200) NOT NULL,
+  `mensaje` varchar(500) DEFAULT NULL,
+  `enlace` varchar(300) NOT NULL DEFAULT '',
+  `audiencia` enum('registrados','app','miembros','inscritos') NOT NULL DEFAULT 'registrados',
+  `evento_id` int(10) unsigned DEFAULT NULL COMMENT 'solo relevante si audiencia=inscritos',
+  `canal_bandeja` tinyint(1) NOT NULL DEFAULT 1,
+  `canal_push` tinyint(1) NOT NULL DEFAULT 1,
+  `canal_whatsapp` tinyint(1) NOT NULL DEFAULT 0,
+  `enviar_en` datetime NOT NULL,
+  `estado` enum('pendiente','enviada','cancelada','error') NOT NULL DEFAULT 'pendiente',
+  `total_destinatarios` int(10) unsigned NOT NULL DEFAULT 0,
+  `error_mensaje` varchar(500) DEFAULT NULL,
+  `creado_por` int(10) unsigned DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `enviada_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_notif_prog_pendientes` (`estado`,`enviar_en`),
+  CONSTRAINT `fk_notif_prog_evento` FOREIGN KEY (`evento_id`) REFERENCES `eventos` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_notif_prog_creado_por` FOREIGN KEY (`creado_por`) REFERENCES `usuarios_perfil` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- La FK de notificaciones.difusion_id espera a que esta tabla ya exista.
 ALTER TABLE notificaciones DROP FOREIGN KEY IF EXISTS fk_notificaciones_difusion;
 ALTER TABLE notificaciones ADD CONSTRAINT fk_notificaciones_difusion FOREIGN KEY (difusion_id) REFERENCES notificaciones_difusiones (id) ON DELETE CASCADE;
@@ -952,6 +980,7 @@ CREATE TABLE IF NOT EXISTS `lecciones` (
   `contenido_url` varchar(500) DEFAULT NULL,
   `contenido_texto` mediumtext DEFAULT NULL,
   `orden` int(10) unsigned NOT NULL DEFAULT 0,
+  `fecha_sesion` date DEFAULT NULL,
   `duracion_min` int(10) unsigned DEFAULT NULL,
   `vista_previa` tinyint(1) NOT NULL DEFAULT 0,
   `estado_publicacion` enum('borrador','publicado') NOT NULL DEFAULT 'publicado',

@@ -912,7 +912,17 @@ a { text-decoration: none; }
   color: var(--bs-btn-color, #212529);
   text-decoration: none;
 }
+.pf-pdf-leccion-previa {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 32px 14px;
+  text-align: center;
+}
+.pf-pdf-leccion-previa[hidden] { display: none; }
 .pf-pdf-leccion-visor { padding: 14px; background: #e9e9e9; }
+.pf-pdf-leccion-visor[hidden] { display: none; }
 .pf-pdf-leccion-estado {
   display: flex;
   min-height: 240px;

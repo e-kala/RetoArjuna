@@ -1,7 +1,10 @@
 <?php
 require_once __DIR__ . '/../backend/audio_progreso.php';
 require_once __DIR__ . '/../backend/audio_marcadores.php';
+require_once __DIR__ . '/../backend/eventos_recurrentes.php';
 require_once __DIR__ . '/_contenido_like.php';
+eventos_recurrentes_asegurar_esquema($conn);
+lecciones_grabaciones_asegurar_esquema($conn);
 // Una lección pertenece a un curso O a un evento (nunca ambos) — ver
 // schema_lecciones_compartidas.sql. Esto permite que "Convertir a evento"
 // reasigne las lecciones existentes sin perder el contenido.
@@ -111,29 +114,44 @@ function pf_hidratar_audios_embebidos(
     );
 }
 
-function pf_url_adjunto_leccion_protegido(string $url, int $leccionId): string
+function pf_url_adjunto_leccion_protegido(string $url, int $leccionId, string $nombrePublico = ''): string
 {
     $ruta = (string) parse_url(html_entity_decode($url, ENT_QUOTES | ENT_HTML5, 'UTF-8'), PHP_URL_PATH);
     if (!preg_match('~/uploads/lecciones_adjuntos/([a-f0-9]{32}\.[a-z0-9]+)$~i', $ruta, $m)) {
         return $url;
     }
 
-    return BASE_URL . '/backend/leccion_adjunto.php?leccion_id=' . $leccionId
-        . '&archivo=' . rawurlencode($m[1]);
+    $query = 'leccion_id=' . $leccionId . '&archivo=' . rawurlencode($m[1]);
+    // El nombre público viaja aquí solo para que la descarga use un nombre
+    // de archivo legible en vez del hash aleatorio en disco — leccion_adjunto.php
+    // lo sanea de nuevo y solo lo usa como etiqueta, nunca para localizar el
+    // archivo real (eso sigue siendo el hash validado contra contenido_texto).
+    if ($nombrePublico !== '') {
+        $query .= '&nombre=' . rawurlencode($nombrePublico);
+    }
+
+    return BASE_URL . '/backend/leccion_adjunto.php?' . $query;
 }
 
 function pf_hidratar_pdfs_embebidos(string $html, int $leccionId): string
 {
     $renderPdf = static function (string $url, string $nombre) use ($leccionId): string {
         $nombre = trim($nombre) ?: 'Documento PDF';
-        $url = pf_url_adjunto_leccion_protegido($url, $leccionId);
+        $url = pf_url_adjunto_leccion_protegido($url, $leccionId, $nombre);
         $urlHtml = htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
         $nombreHtml = htmlspecialchars($nombre, ENT_QUOTES, 'UTF-8');
-        return '<section class="pf-pdf-leccion">'
+        // El documento NO se carga solo (pf-pdf-leccion-pendiente): una
+        // lección puede tener varios PDFs (ej. versión móvil y versión PC) y
+        // cargarlos todos de entrada gastaría los datos de los que el
+        // usuario nunca pide ver. Solo al pulsar "Mostrar documento" se
+        // inserta el visor real y arranca PDF.js (ver script más abajo).
+        return '<section class="pf-pdf-leccion pf-pdf-leccion-pendiente">'
             . '<div class="pf-pdf-leccion-cabecera"><strong><i class="bi bi-file-earmark-pdf"></i> ' . $nombreHtml . '</strong>'
-            . '<div class="pf-pdf-leccion-acciones"><button type="button" class="btn btn-sm btn-outline-dark pf-pdf-ampliar" aria-pressed="false"><i class="bi bi-arrows-fullscreen"></i> <span>Ampliar</span></button>'
-            . '<button type="button" class="btn btn-sm btn-outline-dark pf-pdf-descargar-relleno" disabled><i class="bi bi-download"></i> <span>Descargar PDF rellenado</span></button></div></div>'
-            . '<div class="pf-pdf-leccion-visor" data-pdf-url="' . $urlHtml . '" data-pdf-nombre="' . $nombreHtml . '">'
+            . '<div class="pf-pdf-leccion-acciones"><button type="button" class="btn btn-sm btn-outline-dark pf-pdf-ampliar" aria-pressed="false" hidden><i class="bi bi-arrows-fullscreen"></i> <span>Ampliar</span></button>'
+            . '<button type="button" class="btn btn-sm btn-outline-dark pf-pdf-descargar-relleno" disabled hidden><i class="bi bi-download"></i> <span>Descargar PDF rellenado</span></button></div></div>'
+            . '<div class="pf-pdf-leccion-previa"><button type="button" class="btn btn-outline-dark pf-pdf-mostrar"><i class="bi bi-eye"></i> Mostrar documento</button>'
+            . '<p class="pf-pdf-leccion-respaldo mb-0">Se carga solo cuando lo pides, para no gastar datos de más.</p></div>'
+            . '<div class="pf-pdf-leccion-visor" hidden data-pdf-url="' . $urlHtml . '" data-pdf-nombre="' . $nombreHtml . '">'
             . '<div class="pf-pdf-leccion-estado" role="status" aria-live="polite"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Cargando documento…</div>'
             . '<div class="pf-pdf-leccion-lienzo"><div class="pf-pdf-pagina-capa">'
             . '<canvas hidden aria-label="Página del documento ' . $nombreHtml . '"></canvas>'
@@ -143,7 +161,7 @@ function pf_hidratar_pdfs_embebidos(string $html, int $leccionId): string
             . '<span class="pf-pdf-pagina" aria-live="polite">Página 1</span>'
             . '<button type="button" class="btn btn-sm btn-outline-dark pf-pdf-siguiente">Siguiente <i class="bi bi-chevron-right"></i></button></div>'
             . '</div>'
-            . '<p class="pf-pdf-leccion-respaldo">La descarga incluirá los campos que rellenes en este visor.</p>'
+            . '<p class="pf-pdf-leccion-respaldo pf-pdf-leccion-respaldo-activa" hidden>La descarga incluirá los campos que rellenes en este visor.</p>'
             . '</section>';
     };
 
@@ -197,7 +215,8 @@ $stmt = $conn->prepare(
     'SELECT l.*,
             c.titulo AS curso_titulo, c.slug AS curso_slug,
             e.titulo AS evento_titulo, e.slug AS evento_slug, e.solo_miembros,
-            e.gratuito AS evento_gratuito, e.incluido_membresia AS evento_incluido_membresia
+            e.gratuito AS evento_gratuito, e.incluido_membresia AS evento_incluido_membresia,
+            e.recurrencia_activa AS evento_recurrencia_activa
      FROM lecciones l
      LEFT JOIN cursos c ON c.id = l.curso_id
      LEFT JOIN eventos e ON e.id = l.evento_id
@@ -277,9 +296,11 @@ $marcadoresAudios = audio_marcadores_de_leccion(
     (bool) $esAdmin
 );
 
+$esGrabacionesLeccion = !$esDeCurso && (int) ($leccion['evento_recurrencia_activa'] ?? 0) === 1;
+$ordenHermanas = $esGrabacionesLeccion ? 'COALESCE(fecha_sesion, DATE(created_at)) DESC, orden DESC' : 'orden';
 $stmt = $esDeCurso
-    ? $conn->prepare('SELECT id, titulo FROM lecciones WHERE curso_id = ? AND estado_publicacion = "publicado" ORDER BY orden')
-    : $conn->prepare('SELECT id, titulo FROM lecciones WHERE evento_id = ? AND estado_publicacion = "publicado" ORDER BY orden');
+    ? $conn->prepare('SELECT id, titulo, fecha_sesion, created_at FROM lecciones WHERE curso_id = ? AND estado_publicacion = "publicado" ORDER BY orden')
+    : $conn->prepare("SELECT id, titulo, fecha_sesion, created_at FROM lecciones WHERE evento_id = ? AND estado_publicacion = \"publicado\" ORDER BY $ordenHermanas");
 $stmt->bind_param('i', $padreId);
 $stmt->execute();
 $hermanas = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
@@ -376,7 +397,9 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
     <div class="pf-leccion-header">
       <div class="d-flex align-items-start flex-wrap gap-3">
         <div class="flex-grow-1">
-          <?php if ($totalHermanas > 0): ?>
+          <?php if ((int) ($leccion['evento_recurrencia_activa'] ?? 0) === 1 && $leccion['fecha_sesion']): ?>
+            <div class="pf-leccion-header-eyebrow">Grabación del <?= htmlspecialchars(date('d/m/Y', strtotime($leccion['fecha_sesion']))) ?></div>
+          <?php elseif ($totalHermanas > 0): ?>
             <div class="pf-leccion-header-eyebrow">Lección <?= ($indiceActual ?? 0) + 1 ?> de <?= $totalHermanas ?></div>
           <?php endif; ?>
           <h1 class="pf-leccion-titulo"><?= htmlspecialchars($leccion['titulo']) ?><?php if ($completada): ?> <i class="bi bi-check-circle-fill text-success" title="Completada"></i><?php endif; ?></h1>
@@ -399,7 +422,7 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
           <div class="progress" style="height:8px;">
             <div class="progress-bar" role="progressbar" style="width:<?= $pctProgreso ?>%;background:var(--pf-accent);" aria-valuenow="<?= $pctProgreso ?>" aria-valuemin="0" aria-valuemax="100"></div>
           </div>
-          <span class="pf-leccion-progreso-texto"><?= $totalCompletadas ?> de <?= $totalHermanas ?> lecciones completadas (<?= $pctProgreso ?>%)</span>
+          <span class="pf-leccion-progreso-texto"><?= $totalCompletadas ?> de <?= $totalHermanas ?> <?= $esGrabacionesLeccion ? 'grabaciones vistas' : 'lecciones completadas' ?> (<?= $pctProgreso ?>%)</span>
         </div>
       <?php endif; ?>
     </div>
@@ -502,6 +525,7 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
               <a href="?action=leccion&id=<?= (int) $h['id'] ?>" class="list-group-item list-group-item-action<?= (int) $h['id'] === $leccionId ? ' active' : '' ?><?= $hCompletada ? ' pf-leccion-completada' : '' ?>">
                 <i class="bi <?= $hCompletada ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted' ?>"></i>
                 <?= htmlspecialchars($h['titulo']) ?>
+                <?php if ($esGrabacionesLeccion): ?><span class="text-muted small d-block ms-4"><?= htmlspecialchars(date('d/m/Y', strtotime($h['fecha_sesion'] ?: $h['created_at']))) ?></span><?php endif; ?>
               </a>
             <?php endforeach; ?>
           </div>
@@ -1087,31 +1111,47 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
   <?php endif; ?>
 </script>
 <script type="module">
-  const pfVisoresPdf = [...document.querySelectorAll('.pf-pdf-leccion-visor')];
-  if (pfVisoresPdf.length) {
+  const pfSeccionesPdf = [...document.querySelectorAll('.pf-pdf-leccion-pendiente')];
+  if (pfSeccionesPdf.length) {
     const pfPdfBase = <?= json_encode(BASE_URL . '/assets/pdfjs/', JSON_UNESCAPED_SLASHES) ?>;
-    try {
-      // PDF.js mantiene soporte para navegadores modernos; estos dos polyfills
-      // cubren WebViews que aún no exponen las versiones estáticas recientes.
-      if (!Promise.withResolvers) {
-        Promise.withResolvers = function () {
-          let resolve, reject;
-          const promise = new Promise(function (ok, fail) { resolve = ok; reject = fail; });
-          return { promise, resolve, reject };
-        };
-      }
-      if (!URL.parse) {
-        URL.parse = function (url, base) {
-          try { return new URL(url, base); } catch (_) { return null; }
-        };
-      }
-      // Se publican con extensión .js porque algunos Apache/cPanel no declaran
-      // MIME para .mjs y el navegador rechaza el módulo antes de ejecutarlo.
-      const pdfjsLib = await import(pfPdfBase + 'pdf.min.js');
-      pdfjsLib.GlobalWorkerOptions.workerSrc = pfPdfBase + 'pdf.worker.min.js';
-      const pfPdfCsrf = <?= json_encode(csrf_token()) ?>;
+    const pfPdfCsrf = <?= json_encode(csrf_token()) ?>;
+    let pfPdfjsLibPromesa = null;
 
-      pfVisoresPdf.forEach(async function (visor) {
+    // PDF.js (y sus datos: fuentes, worker, wasm) solo se descargan la
+    // primera vez que el usuario pide ver CUALQUIER documento de la
+    // lección — nunca al cargar la página — y una sola vez aunque haya
+    // varios PDFs (ej. versión móvil y versión PC de un mismo documento).
+    function cargarPdfjsLib() {
+      if (!pfPdfjsLibPromesa) {
+        pfPdfjsLibPromesa = (async function () {
+          // PDF.js mantiene soporte para navegadores modernos; estos dos
+          // polyfills cubren WebViews que aún no exponen las versiones
+          // estáticas recientes.
+          if (!Promise.withResolvers) {
+            Promise.withResolvers = function () {
+              let resolve, reject;
+              const promise = new Promise(function (ok, fail) { resolve = ok; reject = fail; });
+              return { promise, resolve, reject };
+            };
+          }
+          if (!URL.parse) {
+            URL.parse = function (url, base) {
+              try { return new URL(url, base); } catch (_) { return null; }
+            };
+          }
+          // Se publican con extensión .js porque algunos Apache/cPanel no
+          // declaran MIME para .mjs y el navegador rechaza el módulo antes
+          // de ejecutarlo.
+          const pdfjsLib = await import(pfPdfBase + 'pdf.min.js');
+          pdfjsLib.GlobalWorkerOptions.workerSrc = pfPdfBase + 'pdf.worker.min.js';
+          return pdfjsLib;
+        })();
+      }
+      return pfPdfjsLibPromesa;
+    }
+
+    async function activarVisorPdf(seccionPdf, pdfjsLib) {
+      const visor = seccionPdf.querySelector('.pf-pdf-leccion-visor');
         const estado = visor.querySelector('.pf-pdf-leccion-estado');
         const canvas = visor.querySelector('canvas');
         const paginaCapa = visor.querySelector('.pf-pdf-pagina-capa');
@@ -1120,7 +1160,6 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
         const paginaTexto = visor.querySelector('.pf-pdf-pagina');
         const anterior = visor.querySelector('.pf-pdf-anterior');
         const siguiente = visor.querySelector('.pf-pdf-siguiente');
-        const seccionPdf = visor.closest('.pf-pdf-leccion');
         const botonAmpliar = seccionPdf?.querySelector('.pf-pdf-ampliar');
         const botonDescargar = seccionPdf?.querySelector('.pf-pdf-descargar-relleno');
         let documento = null;
@@ -1323,15 +1362,31 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
           estado.innerHTML = '<i class="bi bi-exclamation-triangle"></i> No se pudo mostrar este PDF aquí. Usa el botón “Descargar PDF”.';
           estado.classList.add('pf-pdf-leccion-error');
         }
-      });
-    } catch (error) {
-      console.error('[PDF] No se pudo iniciar el visor', error);
-      pfVisoresPdf.forEach(function (visor) {
-        const estado = visor.querySelector('.pf-pdf-leccion-estado');
-        estado.innerHTML = '<i class="bi bi-exclamation-triangle"></i> No se pudo iniciar el visor. Usa el botón “Descargar PDF”.';
-        estado.classList.add('pf-pdf-leccion-error');
-      });
     }
+
+    pfSeccionesPdf.forEach(function (seccionPdf) {
+      const botonMostrar = seccionPdf.querySelector('.pf-pdf-mostrar');
+      const previa = seccionPdf.querySelector('.pf-pdf-leccion-previa');
+      botonMostrar?.addEventListener('click', async function () {
+        botonMostrar.disabled = true;
+        botonMostrar.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Cargando…';
+        try {
+          const pdfjsLib = await cargarPdfjsLib();
+          previa.hidden = true;
+          seccionPdf.classList.remove('pf-pdf-leccion-pendiente');
+          seccionPdf.querySelector('.pf-pdf-leccion-visor').hidden = false;
+          seccionPdf.querySelector('.pf-pdf-ampliar').hidden = false;
+          seccionPdf.querySelector('.pf-pdf-descargar-relleno').hidden = false;
+          seccionPdf.querySelector('.pf-pdf-leccion-respaldo-activa').hidden = false;
+          await activarVisorPdf(seccionPdf, pdfjsLib);
+        } catch (error) {
+          console.error('[PDF] No se pudo iniciar el visor', error);
+          botonMostrar.disabled = false;
+          botonMostrar.innerHTML = '<i class="bi bi-eye"></i> Mostrar documento';
+          previa.insertAdjacentHTML('beforeend', '<p class="text-danger small mb-0 mt-2"><i class="bi bi-exclamation-triangle"></i> No se pudo iniciar el visor. Usa el botón “Descargar PDF”.</p>');
+        }
+      });
+    });
   }
 </script>
 <script>

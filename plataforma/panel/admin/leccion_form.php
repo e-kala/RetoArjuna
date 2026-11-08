@@ -10,6 +10,7 @@ require_once __DIR__ . '/../../backend/uploads.php';
 require_once __DIR__ . '/../../foro/backend/foro_helpers.php';
 require_once __DIR__ . '/../../backend/preventa_notificaciones.php';
 require_once __DIR__ . '/../../backend/quiz_dinamico.php';
+require_once __DIR__ . '/../../backend/eventos_recurrentes.php';
 require_role('admin');
 
 // Log de diagnóstico temporal — "vista previa"/"guardar borrador"/
@@ -34,6 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 requerir_csrf_form();
 quiz_dinamico_asegurar_esquema($conn);
+lecciones_grabaciones_asegurar_esquema($conn);
 
 // Una lección pertenece a un curso O a un evento, nunca ambos (ver
 // schema_lecciones_compartidas.sql).
@@ -43,13 +45,15 @@ $esEvento = $eventoId > 0;
 $padreId = $esEvento ? $eventoId : $cursoId;
 $id = (int) ($_GET['id'] ?? $_POST['id'] ?? 0);
 
+$esGrabaciones = false;
 if ($esEvento) {
-    $stmt = $conn->prepare('SELECT id, titulo FROM eventos WHERE id = ?');
+    $stmt = $conn->prepare('SELECT id, titulo, recurrencia_activa FROM eventos WHERE id = ?');
     $stmt->bind_param('i', $padreId);
     $stmt->execute();
     $padre = $stmt->get_result()->fetch_assoc();
     $stmt->close();
     $volverUrl = 'lecciones.php?evento_id=' . $padreId;
+    $esGrabaciones = (int) ($padre['recurrencia_activa'] ?? 0) === 1;
 } else {
     $stmt = $conn->prepare('SELECT id, titulo FROM cursos WHERE id = ?');
     $stmt->bind_param('i', $padreId);
@@ -64,7 +68,7 @@ if (!$padre) {
 }
 
 $leccion = ['titulo' => '', 'descripcion' => '', 'tipo_contenido' => 'contenido', 'contenido_texto' => '',
-            'orden' => 0, 'duracion_min' => '', 'vista_previa' => 0, 'foro_url' => '', 'estado_publicacion' => 'borrador'];
+            'orden' => 0, 'duracion_min' => '', 'vista_previa' => 0, 'foro_url' => '', 'estado_publicacion' => 'borrador', 'fecha_sesion' => ''];
 
 if ($id) {
     $stmt = $esEvento
@@ -102,10 +106,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') !== 'elimi
     if (trim(str_replace(['<p><br></p>', '<p><br/></p>'], '', $contenidoTexto)) === '') {
         $contenidoTexto = '';
     }
-    $orden = (int) ($_POST['orden'] ?? 0);
+    // Una grabación no tiene campo "Orden" en el formulario (se oculta, ver
+    // más abajo) — su valor se calcula aquí, nunca viene del POST, para no
+    // depender de que el navegador mande un campo que ni siquiera se ve.
+    if ($esGrabaciones) {
+        if ($id) {
+            $orden = (int) $leccion['orden'];
+        } else {
+            $columnaOrden = $esEvento ? 'evento_id' : 'curso_id';
+            $orden = (int) $conn->query("SELECT COALESCE(MAX(orden),0)+1 m FROM lecciones WHERE $columnaOrden = $padreId")->fetch_assoc()['m'];
+        }
+    } else {
+        $orden = (int) ($_POST['orden'] ?? 0);
+    }
     $duracion = $_POST['duracion_min'] !== '' ? (int) $_POST['duracion_min'] : null;
     $vistaPrevia = isset($_POST['vista_previa']) ? 1 : 0;
     $foroUrl = trim($_POST['foro_url'] ?? '');
+    $fechaSesion = $esGrabaciones && trim($_POST['fecha_sesion'] ?? '') !== '' ? trim($_POST['fecha_sesion']) : null;
 
     // "Guardar borrador" / "Guardar" (publicar) / "Vista previa" (guarda sin
     // tocar el estado de publicación que ya tenía) — ver el JS de los 3
@@ -126,14 +143,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') !== 'elimi
     } else {
         if ($id) {
             $stmt = $esEvento
-                ? $conn->prepare('UPDATE lecciones SET titulo=?, descripcion=?, tipo_contenido=?, contenido_texto=?, orden=?, duracion_min=?, vista_previa=?, foro_url=?, estado_publicacion=? WHERE id=? AND evento_id=?')
+                ? $conn->prepare('UPDATE lecciones SET titulo=?, descripcion=?, tipo_contenido=?, contenido_texto=?, orden=?, duracion_min=?, vista_previa=?, foro_url=?, estado_publicacion=?, fecha_sesion=? WHERE id=? AND evento_id=?')
                 : $conn->prepare('UPDATE lecciones SET titulo=?, descripcion=?, tipo_contenido=?, contenido_texto=?, orden=?, duracion_min=?, vista_previa=?, foro_url=?, estado_publicacion=? WHERE id=? AND curso_id=?');
-            $stmt->bind_param('ssssiiissii', $titulo, $descripcion, $tipo, $contenidoTexto, $orden, $duracion, $vistaPrevia, $foroUrl, $estadoPublicacion, $id, $padreId);
+            if ($esEvento) {
+                $stmt->bind_param('ssssiiisssii', $titulo, $descripcion, $tipo, $contenidoTexto, $orden, $duracion, $vistaPrevia, $foroUrl, $estadoPublicacion, $fechaSesion, $id, $padreId);
+            } else {
+                $stmt->bind_param('ssssiiissii', $titulo, $descripcion, $tipo, $contenidoTexto, $orden, $duracion, $vistaPrevia, $foroUrl, $estadoPublicacion, $id, $padreId);
+            }
         } else {
             $stmt = $esEvento
-                ? $conn->prepare('INSERT INTO lecciones (evento_id, titulo, descripcion, tipo_contenido, contenido_texto, orden, duracion_min, vista_previa, foro_url, estado_publicacion) VALUES (?,?,?,?,?,?,?,?,?,?)')
+                ? $conn->prepare('INSERT INTO lecciones (evento_id, titulo, descripcion, tipo_contenido, contenido_texto, orden, duracion_min, vista_previa, foro_url, estado_publicacion, fecha_sesion) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
                 : $conn->prepare('INSERT INTO lecciones (curso_id, titulo, descripcion, tipo_contenido, contenido_texto, orden, duracion_min, vista_previa, foro_url, estado_publicacion) VALUES (?,?,?,?,?,?,?,?,?,?)');
-            $stmt->bind_param('issssiiiss', $padreId, $titulo, $descripcion, $tipo, $contenidoTexto, $orden, $duracion, $vistaPrevia, $foroUrl, $estadoPublicacion);
+            if ($esEvento) {
+                $stmt->bind_param('issssiiisss', $padreId, $titulo, $descripcion, $tipo, $contenidoTexto, $orden, $duracion, $vistaPrevia, $foroUrl, $estadoPublicacion, $fechaSesion);
+            } else {
+                $stmt->bind_param('issssiiiss', $padreId, $titulo, $descripcion, $tipo, $contenidoTexto, $orden, $duracion, $vistaPrevia, $foroUrl, $estadoPublicacion);
+            }
         }
         if ($stmt->execute()) {
             $esNuevaLeccion = !$id;
@@ -242,7 +267,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') !== 'elimi
     }
 }
 
-$pageTitle = $id ? 'Editar lección' : 'Nueva lección';
+$pageTitle = ($id ? 'Editar ' : 'Nueva ') . ($esGrabaciones ? 'grabación' : 'lección');
 include __DIR__ . '/_header.php';
 ?>
 <h1 class="h4 mb-3"><?= htmlspecialchars($pageTitle) ?> — <?= htmlspecialchars($padre['titulo']) ?></h1>
@@ -253,7 +278,11 @@ include __DIR__ . '/_header.php';
   <input type="hidden" name="id" id="leccionIdOculto" value="<?= (int) $id ?>">
   <input type="hidden" name="accion_publicacion" id="accionPublicacion" value="publicar">
   <div class="col-md-8"><label class="form-label">Título</label><input class="form-control" name="titulo" value="<?= htmlspecialchars($leccion['titulo']) ?>" required></div>
-  <div class="col-md-4"><label class="form-label">Orden</label><input type="number" class="form-control" name="orden" value="<?= (int) $leccion['orden'] ?>"></div>
+  <?php if ($esGrabaciones): ?>
+    <div class="col-md-4"><label class="form-label">Fecha de la sesión</label><input type="date" class="form-control" name="fecha_sesion" value="<?= htmlspecialchars((string) $leccion['fecha_sesion']) ?>"></div>
+  <?php else: ?>
+    <div class="col-md-4"><label class="form-label">Orden</label><input type="number" class="form-control" name="orden" value="<?= (int) $leccion['orden'] ?>"></div>
+  <?php endif; ?>
   <div class="col-12"><label class="form-label">Descripción breve</label><textarea class="form-control" name="descripcion" rows="2"><?= htmlspecialchars((string) $leccion['descripcion']) ?></textarea></div>
   <div class="col-md-4">
     <label class="form-label">Tipo</label>

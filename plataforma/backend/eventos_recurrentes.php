@@ -86,6 +86,22 @@ function evento_recurrencia_aplicar_fecha(array $evento, ?DateTimeImmutable $aho
     return $evento;
 }
 
+/** Columna de fecha de ocurrencia para "lecciones" que en realidad son grabaciones de un evento recurrente. */
+function lecciones_grabaciones_asegurar_esquema(mysqli $conn): void
+{
+    static $listo = false;
+    if ($listo) return;
+
+    $columnas = [];
+    foreach ($conn->query('SHOW COLUMNS FROM lecciones')->fetch_all(MYSQLI_ASSOC) as $columna) {
+        $columnas[$columna['Field']] = true;
+    }
+    if (!isset($columnas['fecha_sesion'])) {
+        $conn->query("ALTER TABLE lecciones ADD COLUMN IF NOT EXISTS fecha_sesion DATE NULL AFTER orden");
+    }
+    $listo = true;
+}
+
 function evento_recurrencia_guardar(mysqli $conn, int $eventoId, array $datos, bool $soloMiembros): void
 {
     $frecuencia = (string) ($datos['recurrencia_frecuencia'] ?? '');

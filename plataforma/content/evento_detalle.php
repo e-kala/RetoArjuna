@@ -3,6 +3,7 @@ require_once __DIR__ . '/../backend/ofertas.php';
 require_once __DIR__ . '/_contenido_like.php';
 require_once __DIR__ . '/../backend/eventos_recurrentes.php';
 eventos_recurrentes_asegurar_esquema($conn);
+lecciones_grabaciones_asegurar_esquema($conn);
 $slug = $_GET['slug'] ?? '';
 // Sin filtrar por activo aquí — un admin necesita poder ver un evento
 // oculto (ver el guard de abajo, justo después de saber si es admin).
@@ -141,9 +142,13 @@ if ($evento['cupo_maximo'] !== null) {
 // Lecciones asociadas (ver schema_lecciones_compartidas.sql) — un evento puede
 // tener contenido propio, o haberlo heredado de un curso convertido a evento.
 // Un borrador nunca se muestra a un alumno — un admin sí los ve, marcados aparte.
+// En un evento recurrente, cada fila es en realidad la grabación de una
+// sesión pasada — se muestran como "Grabaciones", más nueva primero.
+$esGrabacionesEvento = (int) ($evento['recurrencia_activa'] ?? 0) === 1;
+$ordenLecciones = $esGrabacionesEvento ? 'COALESCE(fecha_sesion, DATE(created_at)) DESC, orden DESC' : 'orden';
 $stmt = $conn->prepare($esAdminEvento
-    ? 'SELECT * FROM lecciones WHERE evento_id = ? ORDER BY orden'
-    : 'SELECT * FROM lecciones WHERE evento_id = ? AND estado_publicacion = "publicado" ORDER BY orden');
+    ? "SELECT * FROM lecciones WHERE evento_id = ? ORDER BY $ordenLecciones"
+    : "SELECT * FROM lecciones WHERE evento_id = ? AND estado_publicacion = \"publicado\" ORDER BY $ordenLecciones");
 $stmt->bind_param('i', $eventoId);
 $stmt->execute();
 $lecciones = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
@@ -413,7 +418,7 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
 
   <div id="eventoContenido">
   <?php if ($lecciones): ?>
-    <h2 class="h5 mt-4">Contenido</h2>
+    <h2 class="h5 mt-4"><?= $esGrabacionesEvento ? 'Grabaciones' : 'Contenido' ?></h2>
     <div class="list-group mb-4">
       <?php foreach ($lecciones as $leccion): ?>
         <?php $desbloqueada = $tieneAccesoLecciones || (int) $leccion['vista_previa'] === 1; ?>
@@ -423,6 +428,7 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
             <a href="?action=leccion&id=<?= (int) $leccion['id'] ?>" class="text-decoration-none flex-grow-1">
               <?php if ($completada): ?><i class="bi bi-check-circle-fill text-success"></i><?php endif; ?>
               <?= htmlspecialchars($leccion['titulo']) ?>
+              <?php if ($esGrabacionesEvento && $leccion['fecha_sesion']): ?><span class="text-muted small ms-1">(<?= htmlspecialchars(date('d/m/Y', strtotime($leccion['fecha_sesion']))) ?>)</span><?php endif; ?>
             </a>
             <?php if ($esAdminEvento && $leccion['estado_publicacion'] === 'borrador'): ?><span class="badge bg-secondary me-2">Borrador</span><?php endif; ?>
             <?php if (!$tieneAccesoLecciones): ?><span class="badge bg-info me-2">Demo</span><?php endif; ?>

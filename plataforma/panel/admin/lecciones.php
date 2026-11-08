@@ -1,7 +1,9 @@
 <?php
 require_once __DIR__ . '/../../backend/auth.php';
+require_once __DIR__ . '/../../backend/eventos_recurrentes.php';
 require_role('admin');
 requerir_csrf_form();
+lecciones_grabaciones_asegurar_esquema($conn);
 
 // Una lección pertenece a un curso O a un evento, nunca ambos (ver
 // schema_lecciones_compartidas.sql) — esta pantalla gestiona lecciones para
@@ -9,9 +11,10 @@ requerir_csrf_form();
 $cursoId = (int) ($_GET['curso_id'] ?? $_POST['curso_id'] ?? 0);
 $eventoId = (int) ($_GET['evento_id'] ?? $_POST['evento_id'] ?? 0);
 $esEvento = $eventoId > 0;
+$esGrabaciones = false;
 
 if ($esEvento) {
-    $stmt = $conn->prepare('SELECT id, titulo FROM eventos WHERE id = ?');
+    $stmt = $conn->prepare('SELECT id, titulo, recurrencia_activa FROM eventos WHERE id = ?');
     $stmt->bind_param('i', $eventoId);
     $stmt->execute();
     $padre = $stmt->get_result()->fetch_assoc();
@@ -19,6 +22,11 @@ if ($esEvento) {
     $padreId = $eventoId;
     $volverUrl = 'eventos.php';
     $nuevaLeccionUrl = 'leccion_form.php?evento_id=' . $padreId;
+    // Un evento recurrente reutiliza la misma fila para cada ocurrencia —
+    // "lección" aquí es, en realidad, la grabación de una sesión pasada.
+    // Se llama distinto y se ordena por fecha (más nueva primero) en vez
+    // de por el orden manual de un temario de curso.
+    $esGrabaciones = (int) ($padre['recurrencia_activa'] ?? 0) === 1;
 } else {
     $stmt = $conn->prepare('SELECT id, titulo FROM cursos WHERE id = ?');
     $stmt->bind_param('i', $cursoId);
@@ -54,28 +62,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'elimi
     exit;
 }
 
-$stmt = $esEvento
-    ? $conn->prepare('SELECT * FROM lecciones WHERE evento_id = ? ORDER BY orden')
-    : $conn->prepare('SELECT * FROM lecciones WHERE curso_id = ? ORDER BY orden');
+if ($esGrabaciones) {
+    $stmt = $conn->prepare('SELECT * FROM lecciones WHERE evento_id = ? ORDER BY COALESCE(fecha_sesion, DATE(created_at)) DESC, orden DESC');
+} else {
+    $stmt = $esEvento
+        ? $conn->prepare('SELECT * FROM lecciones WHERE evento_id = ? ORDER BY orden')
+        : $conn->prepare('SELECT * FROM lecciones WHERE curso_id = ? ORDER BY orden');
+}
 $stmt->bind_param('i', $padreId);
 $stmt->execute();
 $lecciones = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmt->close();
 
-$pageTitle = 'Lecciones · ' . $padre['titulo'];
+$pageTitle = ($esGrabaciones ? 'Grabaciones · ' : 'Lecciones · ') . $padre['titulo'];
 include __DIR__ . '/_header.php';
 ?>
 <div class="d-flex justify-content-between mb-3">
-  <h1 class="h4">Lecciones de "<?= htmlspecialchars($padre['titulo']) ?>"</h1>
-  <a href="<?= htmlspecialchars($nuevaLeccionUrl) ?>" class="btn btn-success btn-sm">+ Nueva lección</a>
+  <h1 class="h4"><?= $esGrabaciones ? 'Grabaciones' : 'Lecciones' ?> de "<?= htmlspecialchars($padre['titulo']) ?>"</h1>
+  <a href="<?= htmlspecialchars($nuevaLeccionUrl) ?>" class="btn btn-success btn-sm">+ Nueva <?= $esGrabaciones ? 'grabación' : 'lección' ?></a>
 </div>
+<?php if ($esGrabaciones): ?><p class="text-muted">Más nueva primero. Cada grabación queda disponible para quien tenga acceso al evento, sin importar cuándo se une.</p><?php endif; ?>
 <div class="table-responsive">
 <table class="table table-bordered bg-white">
-  <thead><tr><th>Orden</th><th>Título</th><th>Tipo</th><th>Estado</th><th>Demo</th><th>Creado</th><th>Acciones</th></tr></thead>
+  <thead><tr><?= $esGrabaciones ? '<th>Fecha</th>' : '<th>Orden</th>' ?><th>Título</th><th>Tipo</th><th>Estado</th><th>Demo</th><th>Creado</th><th>Acciones</th></tr></thead>
   <tbody>
     <?php foreach ($lecciones as $l): ?>
       <tr>
-        <td><?= (int) $l['orden'] ?></td>
+        <?php if ($esGrabaciones): ?>
+          <td><?= htmlspecialchars(date('d/m/Y', strtotime($l['fecha_sesion'] ?: $l['created_at']))) ?></td>
+        <?php else: ?>
+          <td><?= (int) $l['orden'] ?></td>
+        <?php endif; ?>
         <td><a href="../../index.php?action=leccion&id=<?= (int) $l['id'] ?>&preview=1" target="_blank"><?= htmlspecialchars($l['titulo']) ?></a></td>
         <td><?= $l['tipo_contenido'] === 'quiz' ? 'Quiz' : 'Contenido' ?></td>
         <td><?= $l['estado_publicacion'] === 'publicado' ? '<span class="badge bg-success">Publicado</span>' : '<span class="badge bg-secondary">Borrador</span>' ?></td>

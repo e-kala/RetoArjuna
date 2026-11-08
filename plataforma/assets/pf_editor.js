@@ -984,6 +984,10 @@ window.PfEditor = (function () {
     }
 
     // --- Archivo adjunto (admin-only) ---
+    function textoVisiblePdf(nombre) {
+      return '📄 ' + nombre + ' · se mostrará con botón de descarga (doble clic para renombrar)';
+    }
+
     function subirArchivoAdjunto() {
       const input = document.createElement('input');
       input.type = 'file';
@@ -1006,7 +1010,7 @@ window.PfEditor = (function () {
               bloque.setAttribute('data-pdf-url', data.url);
               bloque.setAttribute('data-pdf-name', data.nombre || archivo.name || 'Documento PDF');
               bloque.setAttribute('contenteditable', 'false');
-              bloque.textContent = '📄 ' + (data.nombre || archivo.name || 'Documento PDF') + ' · se mostrará aquí con un botón de descarga';
+              bloque.textContent = textoVisiblePdf(data.nombre || archivo.name || 'Documento PDF');
               insertarNodoEnCursor(raiz, bloque);
             } else {
               const enlace = document.createElement('a');
@@ -1191,6 +1195,23 @@ window.PfEditor = (function () {
         dispararTextChange();
       });
     }
+
+    // El bloque de PDF es contenteditable="false" (no se puede escribir
+    // dentro), así que el nombre público se edita con doble clic — mismo
+    // patrón de prompt() que ya usa el hipervínculo (insertarEnlace()).
+    raiz.addEventListener('dblclick', function (e) {
+      const bloque = e.target.closest && e.target.closest('.pf-pdf-embed');
+      if (!bloque) return;
+      e.preventDefault();
+      const nombreActual = bloque.getAttribute('data-pdf-name') || 'Documento PDF';
+      const nombreNuevo = prompt('Nombre público de este PDF (lo que verá el usuario):', nombreActual);
+      if (nombreNuevo === null || nombreNuevo.trim() === '') return;
+      historial.registrarCheckpoint();
+      bloque.setAttribute('data-pdf-name', nombreNuevo.trim());
+      bloque.textContent = textoVisiblePdf(nombreNuevo.trim());
+      historial.registrarCheckpoint();
+      dispararTextChange();
+    });
 
     raiz.addEventListener('input', function () {
       historial.marcarSucioConDebounce();

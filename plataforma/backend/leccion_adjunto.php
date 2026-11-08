@@ -71,9 +71,22 @@ $mimes = [
 $extension = strtolower(pathinfo($archivo, PATHINFO_EXTENSION));
 $disposicion = isset($_GET['descargar']) ? 'attachment' : 'inline';
 
+// El nombre de descarga usa el nombre público (editable desde el editor,
+// ver pf_url_adjunto_leccion_protegido()) en vez del hash en disco — el
+// hash sigue siendo la única forma de localizar el archivo real, esto solo
+// cambia la etiqueta que ve el usuario al descargar.
+$nombreDescarga = trim((string) ($_GET['nombre'] ?? ''));
+$nombreDescarga = preg_replace('/[\\\\\/:*?"<>|\x00-\x1f]+/', '-', $nombreDescarga);
+$nombreDescarga = trim((string) $nombreDescarga, '. ');
+if ($nombreDescarga === '') {
+    $nombreDescarga = $archivo;
+} elseif (!preg_match('/\.' . preg_quote($extension, '/') . '$/i', $nombreDescarga)) {
+    $nombreDescarga .= '.' . $extension;
+}
+
 header('Content-Type: ' . ($mimes[$extension] ?? 'application/octet-stream'));
 header('Content-Length: ' . filesize($ruta));
-header('Content-Disposition: ' . $disposicion . '; filename="' . $archivo . '"');
+header('Content-Disposition: ' . $disposicion . '; filename="' . $nombreDescarga . '"');
 header('X-Content-Type-Options: nosniff');
 header('Cache-Control: private, no-store, max-age=0');
 readfile($ruta);

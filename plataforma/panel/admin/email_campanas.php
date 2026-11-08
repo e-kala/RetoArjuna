@@ -1,7 +1,10 @@
 <?php
 require_once __DIR__ . '/../../backend/auth.php';
+require_once __DIR__ . '/../../backend/mailer.php';
 require_role('admin');
 requerir_csrf_form();
+
+email_campanas_asegurar_esquema($conn);
 
 $campanas = $conn->query(
     "SELECT c.*, u.username_cache AS creado_por_username

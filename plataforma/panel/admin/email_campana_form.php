@@ -5,6 +5,8 @@ require_once __DIR__ . '/_email_campanas_segmentos.php';
 require_role('admin');
 requerir_csrf_form();
 
+email_campanas_asegurar_esquema($conn);
+
 $segmentoLabel = $GLOBALS['email_campana_segmento_label'];
 $condicionesDef = email_condiciones_definicion();
 $disenos = email_disenos_plantilla_catalogo();

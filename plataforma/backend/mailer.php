@@ -106,6 +106,26 @@ function plantilla_email(string $titulo, string $mensajeHtml, string $botonTexto
         . '</div>';
 }
 
+// Migración en caliente: email_campanas.segmento nació como ENUM fijo
+// ('todos','inactivos','miembros','sin_compra') — las condiciones
+// combinables necesitan guardar también 'personalizado', así que pasa a
+// VARCHAR, más las columnas condiciones_json/diseno. Sin esto, la primera
+// campaña "Personalizado" creada en un entorno con el esquema viejo
+// fallaría el INSERT (el ENUM rechaza el valor nuevo).
+function email_campanas_asegurar_esquema(mysqli $conn): void
+{
+    static $listo = false;
+    if ($listo) return;
+
+    $tipoColumna = $conn->query("SHOW COLUMNS FROM email_campanas LIKE 'segmento'")->fetch_assoc();
+    if ($tipoColumna && stripos((string) $tipoColumna['Type'], 'enum') === 0) {
+        $conn->query("ALTER TABLE email_campanas MODIFY COLUMN segmento VARCHAR(30) NOT NULL DEFAULT 'todos'");
+    }
+    $conn->query("ALTER TABLE email_campanas ADD COLUMN IF NOT EXISTS condiciones_json TEXT DEFAULT NULL AFTER segmento");
+    $conn->query("ALTER TABLE email_campanas ADD COLUMN IF NOT EXISTS diseno VARCHAR(40) DEFAULT 'clasico' AFTER cuerpo_html");
+    $listo = true;
+}
+
 // Diseños visuales prehechos para el cuerpo de una campaña de correo (ver
 // panel/admin/email_campana_form.php) — el admin elige uno y escribe su
 // contenido encima en el editor; esto decide cómo se ve envuelto ese

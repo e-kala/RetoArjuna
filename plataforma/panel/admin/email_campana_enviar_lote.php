@@ -10,6 +10,8 @@ require_role('admin');
 header('Content-Type: application/json');
 requerir_csrf_json();
 
+email_campanas_asegurar_esquema($conn);
+
 $campanaId = (int) ($_POST['campana_id'] ?? 0);
 $offset = max(0, (int) ($_POST['offset'] ?? 0));
 $limite = max(1, min(50, (int) ($_POST['limite'] ?? 15)));

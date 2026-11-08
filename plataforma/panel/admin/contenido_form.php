@@ -574,6 +574,28 @@ include __DIR__ . '/_header.php';
     <div class="col-md-8"><label class="form-label">Ubicación (dirección o liga de Zoom)</label><input class="form-control" name="ubicacion" value="<?= htmlspecialchars((string) $evento['ubicacion']) ?>"></div>
     <div class="col-md-6"><label class="form-label">Fecha y hora de inicio</label><input type="datetime-local" class="form-control" name="fecha_inicio" value="<?= htmlspecialchars(str_replace(' ', 'T', substr((string) $evento['fecha_inicio'], 0, 16))) ?>" required></div>
     <div class="col-md-6"><label class="form-label">Fecha y hora de fin (opcional)</label><input type="datetime-local" class="form-control" name="fecha_fin" value="<?= htmlspecialchars(str_replace(' ', 'T', substr((string) $evento['fecha_fin'], 0, 16))) ?>"></div>
+
+    <div class="col-12 border rounded-3 p-3 bg-light">
+      <strong class="d-block mb-2">🔁 Evento recurrente</strong>
+      <div class="row g-3">
+        <div class="col-12">
+          <div class="form-check form-switch">
+            <input type="checkbox" class="form-check-input" role="switch" name="recurrencia_activa" id="recurrencia_activa" <?= (int) ($evento['recurrencia_activa'] ?? 0) === 1 ? 'checked' : '' ?>>
+            <label class="form-check-label fw-semibold" for="recurrencia_activa">Activar evento recurrente</label>
+          </div>
+          <div class="form-text">La fecha de inicio es la primera ocurrencia. Después, la plataforma muestra automáticamente la siguiente fecha de la serie sin duplicar el evento ni sus inscripciones.</div>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="recurrencia_frecuencia">Se repite</label>
+          <select class="form-select" name="recurrencia_frecuencia" id="recurrencia_frecuencia">
+            <?php foreach (evento_recurrencia_frecuencias() as $valor => $etiqueta): ?>
+              <option value="<?= htmlspecialchars($valor) ?>" <?= ($evento['recurrencia_frecuencia'] ?? 'semanal') === $valor ? 'selected' : '' ?>><?= htmlspecialchars($etiqueta) ?></option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+      </div>
+    </div>
+
     <div class="col-md-4"><label class="form-label">Cupo máximo (opcional)</label><input type="number" class="form-control" name="cupo_maximo" value="<?= htmlspecialchars((string) $evento['cupo_maximo']) ?>"></div>
     <div class="col-md-4"><label class="form-label">Precio (MXN)</label><input type="number" step="0.01" class="form-control" name="precio" value="<?= htmlspecialchars((string) $evento['precio']) ?>"></div>
     <div class="col-md-4 form-check form-switch mt-4">
@@ -644,24 +666,9 @@ include __DIR__ . '/_header.php';
 
   <?php if ($tipo === 'evento'): ?>
   <details class="pf-editor-collapsible" open>
-    <summary><strong>🔁 Evento recurrente y notificaciones</strong><span>Frecuencia y audiencia del aviso</span></summary>
+    <summary><strong>🔔 Notificaciones del evento</strong><span>Audiencia del aviso al publicar</span></summary>
     <div class="row g-3 p-3 pt-2">
       <div class="col-12">
-        <div class="form-check form-switch">
-          <input type="checkbox" class="form-check-input" role="switch" name="recurrencia_activa" id="recurrencia_activa" <?= (int) ($evento['recurrencia_activa'] ?? 0) === 1 ? 'checked' : '' ?>>
-          <label class="form-check-label fw-semibold" for="recurrencia_activa">Activar evento recurrente</label>
-        </div>
-        <div class="form-text">La fecha de inicio es la primera ocurrencia. Después, la plataforma muestra automáticamente la siguiente fecha de la serie sin duplicar el evento ni sus inscripciones.</div>
-      </div>
-      <div class="col-md-6">
-        <label class="form-label" for="recurrencia_frecuencia">Se repite</label>
-        <select class="form-select" name="recurrencia_frecuencia" id="recurrencia_frecuencia">
-          <?php foreach (evento_recurrencia_frecuencias() as $valor => $etiqueta): ?>
-            <option value="<?= htmlspecialchars($valor) ?>" <?= ($evento['recurrencia_frecuencia'] ?? 'semanal') === $valor ? 'selected' : '' ?>><?= htmlspecialchars($etiqueta) ?></option>
-          <?php endforeach; ?>
-        </select>
-      </div>
-      <div class="col-12 border-top pt-3 mt-4">
         <div class="form-check form-switch">
           <input type="checkbox" class="form-check-input" role="switch" name="notificacion_evento_activa" id="notificacion_evento_activa" <?= (int) ($evento['notificacion_evento_activa'] ?? 1) === 1 ? 'checked' : '' ?>>
           <label class="form-check-label fw-semibold" for="notificacion_evento_activa">Notificar al publicar este evento</label>

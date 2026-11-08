@@ -56,17 +56,35 @@ $procesosWizard = wizard_procesos_usuario($conn, $usuarioPerfilId);
           <div class="fw-semibold mb-2">Acciones específicas</div>
           <?php if (!$proceso['acciones']): ?><p class="small text-muted">Todavía no hay acciones registradas.</p><?php endif; ?>
           <div class="d-grid gap-2">
-            <?php foreach ($proceso['acciones'] as $accion): ?>
-              <form class="pf-wizard-registro-form border rounded-3 p-3" data-operacion="actualizar_accion">
-                <input type="hidden" name="accion_id" value="<?=(int)$accion['id']?>">
-                <div class="row g-2 align-items-end">
-                  <div class="col-12 col-lg-5"><label class="form-label small">Acción</label><input class="form-control form-control-sm" name="descripcion" value="<?=htmlspecialchars($accion['descripcion'])?>" required></div>
-                  <div class="col-6 col-lg-2"><label class="form-label small">Estado</label><select class="form-select form-select-sm" name="estado"><?php foreach(['pendiente'=>'Pendiente','en_progreso'=>'En curso','realizada'=>'Realizada','descartada'=>'Descartada'] as $valor=>$texto):?><option value="<?=$valor?>" <?=$accion['estado']===$valor?'selected':''?>><?=$texto?></option><?php endforeach;?></select></div>
-                  <div class="col-6 col-lg-3"><label class="form-label small">¿Fue efectiva?</label><select class="form-select form-select-sm" name="efectividad"><?php foreach(['sin_evaluar'=>'Aún no evaluada','efectiva'=>'Sí, efectiva','parcial'=>'Parcialmente','no_efectiva'=>'No fue efectiva'] as $valor=>$texto):?><option value="<?=$valor?>" <?=$accion['efectividad']===$valor?'selected':''?>><?=$texto?></option><?php endforeach;?></select></div>
-                  <div class="col-12 col-lg-2"><button class="btn btn-outline-primary btn-sm w-100" type="submit">Guardar</button></div>
-                  <div class="col-12"><label class="form-label small">Notas de seguimiento <span class="text-muted">(opcional)</span></label><textarea class="form-control form-control-sm" name="notas" rows="2"><?=htmlspecialchars((string)$accion['notas'])?></textarea></div>
+            <?php foreach ($proceso['acciones'] as $accion):
+              $estadoAccion = ['pendiente'=>'Pendiente','en_progreso'=>'En curso','realizada'=>'Realizada','descartada'=>'Descartada'][$accion['estado']] ?? $accion['estado'];
+              $efectividadAccion = ['sin_evaluar'=>'Aún no evaluada','efectiva'=>'Sí, efectiva','parcial'=>'Parcialmente','no_efectiva'=>'No fue efectiva'][$accion['efectividad']] ?? $accion['efectividad'];
+              $badgeEstadoAccion = ['realizada'=>'text-bg-success','descartada'=>'text-bg-secondary','en_progreso'=>'text-bg-primary'][$accion['estado']] ?? 'text-bg-light border';
+            ?>
+              <div class="pf-wizard-accion border rounded-3 p-3">
+                <div class="pf-wizard-accion-vista d-flex flex-wrap justify-content-between align-items-start gap-2">
+                  <div>
+                    <div><?=htmlspecialchars($accion['descripcion'])?></div>
+                    <div class="small text-muted mt-1">
+                      <span class="badge <?=$badgeEstadoAccion?>"><?=htmlspecialchars($estadoAccion)?></span>
+                      <?php if($accion['efectividad']!=='sin_evaluar'):?><span class="ms-1"><?=htmlspecialchars($efectividadAccion)?></span><?php endif;?>
+                    </div>
+                  </div>
+                  <button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0 pf-wizard-accion-editar-btn">Editar</button>
                 </div>
-              </form>
+                <form class="pf-wizard-registro-form pf-wizard-accion-form d-none mt-2" data-operacion="actualizar_accion">
+                  <input type="hidden" name="accion_id" value="<?=(int)$accion['id']?>">
+                  <div class="row g-2 align-items-end">
+                    <div class="col-12 col-lg-5"><label class="form-label small">Acción</label><input class="form-control form-control-sm" name="descripcion" value="<?=htmlspecialchars($accion['descripcion'])?>" required></div>
+                    <div class="col-6 col-lg-3"><label class="form-label small">Estado</label><select class="form-select form-select-sm" name="estado"><?php foreach(['pendiente'=>'Pendiente','en_progreso'=>'En curso','realizada'=>'Realizada','descartada'=>'Descartada'] as $valor=>$texto):?><option value="<?=$valor?>" <?=$accion['estado']===$valor?'selected':''?>><?=$texto?></option><?php endforeach;?></select></div>
+                    <div class="col-6 col-lg-4"><label class="form-label small">¿Fue efectiva?</label><select class="form-select form-select-sm" name="efectividad"><?php foreach(['sin_evaluar'=>'Aún no evaluada','efectiva'=>'Sí, efectiva','parcial'=>'Parcialmente','no_efectiva'=>'No fue efectiva'] as $valor=>$texto):?><option value="<?=$valor?>" <?=$accion['efectividad']===$valor?'selected':''?>><?=$texto?></option><?php endforeach;?></select></div>
+                    <div class="col-12 d-flex gap-2 justify-content-end">
+                      <button class="btn btn-outline-secondary btn-sm pf-wizard-accion-cancelar-btn" type="button">Cancelar</button>
+                      <button class="btn btn-primary btn-sm" type="submit">Guardar</button>
+                    </div>
+                  </div>
+                </form>
+              </div>
             <?php endforeach; ?>
           </div>
           <form class="pf-wizard-registro-form d-flex gap-2 mt-2" data-operacion="crear_accion">
@@ -110,6 +128,22 @@ $procesosWizard = wizard_procesos_usuario($conn, $usuarioPerfilId);
 <?php endif; ?>
 
 <script>
+(function () {
+  document.querySelectorAll('.pf-wizard-accion-editar-btn').forEach(function (boton) {
+    boton.addEventListener('click', function () {
+      var accion = boton.closest('.pf-wizard-accion');
+      accion.querySelector('.pf-wizard-accion-vista').classList.add('d-none');
+      accion.querySelector('.pf-wizard-accion-form').classList.remove('d-none');
+    });
+  });
+  document.querySelectorAll('.pf-wizard-accion-cancelar-btn').forEach(function (boton) {
+    boton.addEventListener('click', function () {
+      var accion = boton.closest('.pf-wizard-accion');
+      accion.querySelector('.pf-wizard-accion-form').classList.add('d-none');
+      accion.querySelector('.pf-wizard-accion-vista').classList.remove('d-none');
+    });
+  });
+})();
 (function () {
   document.querySelectorAll('.pf-wizard-registro-form').forEach(function (form) {
     if (form.dataset.registroListo === '1') return;

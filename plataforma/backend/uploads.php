@@ -165,6 +165,57 @@ function procesar_subida_archivo_digital(string $campo, string $subdir): ?string
 }
 
 /**
+ * Certificado/reconocimiento subido a mano por un admin (ver
+ * certificado_subir_manual() en backend/certificados.php) — un curso/evento
+ * que el usuario tomó antes de que existiera la plataforma, del que el admin
+ * ya tiene el PDF o la foto/escaneo del certificado real. Acepta PDF o
+ * imagen porque en la práctica llegan de ambas formas.
+ */
+function procesar_subida_certificado_externo(string $campo): string
+{
+    if (empty($_FILES[$campo]) || $_FILES[$campo]['error'] === UPLOAD_ERR_NO_FILE) {
+        throw new RuntimeException('Sube el archivo del certificado (PDF o imagen).');
+    }
+    $archivo = $_FILES[$campo];
+    if ($archivo['error'] !== UPLOAD_ERR_OK) {
+        throw new RuntimeException('No se pudo subir el archivo (código de error ' . $archivo['error'] . ').');
+    }
+
+    $maxBytes = 15 * 1024 * 1024;
+    if ($archivo['size'] > $maxBytes) {
+        throw new RuntimeException('El archivo no puede pesar más de 15 MB.');
+    }
+
+    $extensionesPermitidas = [
+        'application/pdf' => 'pdf',
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'image/webp' => 'webp',
+    ];
+    $finfo = finfo_open(FILEINFO_MIME_TYPE);
+    $mime = finfo_file($finfo, $archivo['tmp_name']);
+    finfo_close($finfo);
+
+    if (!isset($extensionesPermitidas[$mime])) {
+        throw new RuntimeException('Formato no soportado. Usa PDF, JPG, PNG o WEBP.');
+    }
+
+    $subdir = 'certificados_externos';
+    $nombreNuevo = bin2hex(random_bytes(16)) . '.' . $extensionesPermitidas[$mime];
+    $dirDestino = __DIR__ . '/../uploads/' . $subdir;
+    if (!is_dir($dirDestino)) {
+        mkdir($dirDestino, 0755, true);
+    }
+    $rutaDestino = $dirDestino . '/' . $nombreNuevo;
+
+    if (!move_uploaded_file($archivo['tmp_name'], $rutaDestino)) {
+        throw new RuntimeException('No se pudo guardar el archivo en el servidor.');
+    }
+
+    return 'uploads/' . $subdir . '/' . $nombreNuevo;
+}
+
+/**
  * Audio protegido de una lección de curso. A diferencia de
  * procesar_subida_archivo_digital() (nombre aleatorio como única
  * protección, pensado para "mis compras"), este archivo se guarda en

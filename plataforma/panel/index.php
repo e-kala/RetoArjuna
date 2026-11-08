@@ -68,7 +68,7 @@ if ($esAdmin && $action === 'inicio') {
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.5/dist/css/bootstrap.min.css" rel="stylesheet"
     integrity="sha384-SgOJa3DmI69IUzQ2PVdRZhwQ+dy64/BUtbMJw1MZ8t5HZApcHrRKUc4W0kG879m7" crossorigin="anonymous">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.12.1/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="../assets/css/platform.css?v=3.23">
+  <link rel="stylesheet" href="../assets/css/platform.css?v=3.26">
   <style>
     /* Los content/*.php reutilizados (mis_compras, perfil) traen alguna clase
        vieja de SB Admin 2 que ya no se carga — se preserva con un valor
@@ -95,7 +95,10 @@ if ($esAdmin && $action === 'inicio') {
           <h1 class="h3 fw-bold mb-1">Panel de administración</h1>
           <p class="text-muted mb-0">Hola, <?= htmlspecialchars((string) $usuario['username']) ?> — esto es lo que está pasando en la plataforma.</p>
         </div>
-        <a href="../index.php" target="_blank" rel="noopener" class="btn btn-outline-secondary btn-sm"><i class="bi bi-box-arrow-up-right"></i> Ver la plataforma</a>
+        <div class="d-flex gap-2">
+          <a href="admin/index.php" class="btn btn-outline-dark btn-sm"><i class="bi bi-speedometer2"></i> Dashboard</a>
+          <a href="../index.php" target="_blank" rel="noopener" class="btn btn-outline-secondary btn-sm"><i class="bi bi-box-arrow-up-right"></i> Ver la plataforma</a>
+        </div>
       </div>
 
       <div class="row row-cols-1 row-cols-md-2 row-cols-lg-4 g-3 mb-5">

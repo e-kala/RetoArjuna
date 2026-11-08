@@ -1,6 +1,57 @@
 <?php
 // Emisión de certificados. Se invoca tras marcar una lección o aprobar un quiz.
 
+/** Columna para certificados subidos a mano por un admin (ver certificado_subir_manual()). */
+function certificados_asegurar_esquema_archivo_externo(mysqli $conn): void
+{
+    static $listo = false;
+    if ($listo) return;
+
+    $columna = $conn->query("SHOW COLUMNS FROM certificados LIKE 'archivo_externo'");
+    if (!$columna || $columna->num_rows === 0) {
+        $conn->query(
+            "ALTER TABLE certificados
+             ADD COLUMN archivo_externo VARCHAR(255) DEFAULT NULL AFTER nombre_certificado"
+        );
+    }
+    $listo = true;
+}
+
+/**
+ * Da de alta un certificado/reconocimiento de un curso o evento que el
+ * usuario tomó antes de que existiera la plataforma — el admin ya tiene el
+ * PDF/imagen real y solo lo sube, sin pasar por la plantilla generada.
+ * $tipo es 'curso' o 'evento'; $contenidoId es el curso_id o evento_id ya
+ * existente en la plataforma. Lanza RuntimeException si ya existe un
+ * certificado de ese usuario para ese curso/evento (misma unicidad que la
+ * emisión automática).
+ */
+function certificado_subir_manual(mysqli $conn, int $usuarioId, string $tipo, int $contenidoId, string $rutaArchivo): int
+{
+    certificados_asegurar_esquema_archivo_externo($conn);
+
+    $columna = $tipo === 'evento' ? 'evento_id' : 'curso_id';
+    $stmt = $conn->prepare("SELECT id FROM certificados WHERE usuario_id = ? AND {$columna} = ? LIMIT 1");
+    $stmt->bind_param('ii', $usuarioId, $contenidoId);
+    $stmt->execute();
+    if ($stmt->get_result()->fetch_assoc()) {
+        $stmt->close();
+        throw new RuntimeException('Este usuario ya tiene un certificado para ese curso/evento.');
+    }
+    $stmt->close();
+
+    $codigo = strtoupper(bin2hex(random_bytes(6)));
+    $stmt = $conn->prepare(
+        "INSERT INTO certificados (usuario_id, {$columna}, tipo, codigo, archivo_externo) VALUES (?, ?, ?, ?, ?)"
+    );
+    $stmt->bind_param('iisss', $usuarioId, $contenidoId, $tipo, $codigo, $rutaArchivo);
+    $stmt->execute();
+    $id = $stmt->insert_id;
+    $stmt->close();
+
+    return $id;
+}
+
 /**
  * Configuración por curso para evitar que un curso todavía incompleto (por
  * ejemplo, una preventa con entregas progresivas) emita certificados solo

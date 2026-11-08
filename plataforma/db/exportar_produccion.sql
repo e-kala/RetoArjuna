@@ -85,6 +85,13 @@ CREATE TABLE IF NOT EXISTS `certificados` (
 ALTER TABLE certificados
   ADD COLUMN IF NOT EXISTS nombre_certificado VARCHAR(255) DEFAULT NULL AFTER tipo;
 
+-- Certificado subido a mano por un admin (curso/evento tomado antes de que
+-- existiera la plataforma): ruta relativa dentro de uploads/certificados_externos.
+-- Si está presente, certificado.php sirve este archivo tal cual en vez de
+-- generar la plantilla con datos impresos.
+ALTER TABLE certificados
+  ADD COLUMN IF NOT EXISTS archivo_externo VARCHAR(255) DEFAULT NULL AFTER nombre_certificado;
+
 --
 -- Dumping data for table `certificados`
 --
@@ -2004,7 +2011,7 @@ CREATE TABLE IF NOT EXISTS `email_campanas` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `asunto` varchar(200) NOT NULL,
   `cuerpo_html` text NOT NULL,
-  `segmento` enum('todos','inactivos','miembros','sin_compra') NOT NULL,
+  `segmento` varchar(30) NOT NULL DEFAULT 'todos',
   `creado_por` int(10) unsigned DEFAULT NULL,
   `total_destinatarios` int(10) unsigned NOT NULL DEFAULT 0,
   `total_enviados` int(10) unsigned NOT NULL DEFAULT 0,
@@ -2012,6 +2019,25 @@ CREATE TABLE IF NOT EXISTS `email_campanas` (
   PRIMARY KEY (`id`),
   KEY `idx_email_campanas_creado_por` (`creado_por`),
   CONSTRAINT `fk_email_campanas_creado_por` FOREIGN KEY (`creado_por`) REFERENCES `usuarios_perfil` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Condiciones de audiencia combinables (segmento='personalizado'): JSON con
+-- {operador: 'AND'|'OR', condiciones: [{campo, operador, valor}, ...]} — ver
+-- email_condiciones_audiencia_sql() en _email_campanas_segmentos.php.
+-- diseno_id referencia la plantilla visual elegida (ver email_disenos_plantilla).
+ALTER TABLE email_campanas
+  ADD COLUMN IF NOT EXISTS condiciones_json TEXT DEFAULT NULL AFTER segmento,
+  ADD COLUMN IF NOT EXISTS diseno_id INT UNSIGNED DEFAULT NULL AFTER cuerpo_html;
+
+-- Catálogo fijo de diseños visuales prehechos para el cuerpo de una campaña
+-- — el admin elige uno al crear la campaña y escribe su contenido encima
+-- (ver email_campana_form.php); clave es el identificador estable usado en
+-- código, no un ID autoincremental, para poder referenciarlo sin JOIN.
+CREATE TABLE IF NOT EXISTS `email_disenos_plantilla` (
+  `clave` varchar(40) NOT NULL,
+  `nombre` varchar(100) NOT NULL,
+  `descripcion` varchar(200) DEFAULT NULL,
+  PRIMARY KEY (`clave`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =====================================================================

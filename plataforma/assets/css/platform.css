@@ -1553,6 +1553,39 @@ body.pf-pdf-vista-amplia { overflow: hidden !important; }
   box-shadow: 0 8px 18px rgba(0,0,0,.18);
 }
 .ra-admin-nav a.activo i { color: #2b2419; }
+.ra-admin-nav-buscador {
+  position: relative;
+  margin: 0 2px 8px;
+}
+.ra-admin-nav-buscador i {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  transform: translateY(-50%);
+  color: #aaa399;
+  font-size: .8rem;
+  pointer-events: none;
+}
+.ra-admin-nav-buscador input {
+  width: 100%;
+  padding: 7px 10px 7px 30px;
+  color: #efece6;
+  background: rgba(255,255,255,.07);
+  border: 1px solid rgba(255,255,255,.1);
+  border-radius: 8px;
+  font-size: .79rem;
+}
+.ra-admin-nav-buscador input::placeholder { color: #9b958a; }
+.ra-admin-nav-buscador input:focus {
+  outline: none;
+  background: rgba(255,255,255,.12);
+  border-color: rgba(255,197,93,.5);
+}
+.ra-admin-nav-sin-resultados {
+  margin: 4px 10px 0;
+  color: #9b958a;
+  font-size: .75rem;
+}
 .ra-admin-content { min-width: 0; }
 .ra-admin-content > form.row {
   margin-right: 0;

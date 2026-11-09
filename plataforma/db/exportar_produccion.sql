@@ -2519,6 +2519,20 @@ CREATE TABLE IF NOT EXISTS `asistente_arjuna_contexto` (
   PRIMARY KEY (`clave`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Asistente Arjuna: configuración de voz (prototipo TTS, gpt-4o-mini-tts)
+-- — separada del contexto textual de arriba a propósito, ver
+-- backend/asistente_arjuna.php. Fila única (id=1).
+CREATE TABLE IF NOT EXISTS `asistente_arjuna_voz_config` (
+  `id` tinyint unsigned NOT NULL,
+  `voz` varchar(20) NOT NULL DEFAULT 'alloy',
+  `velocidad` decimal(3,2) NOT NULL DEFAULT 1.00,
+  `estilo` varchar(20) NOT NULL DEFAULT 'didactico',
+  `instrucciones_extra` mediumtext DEFAULT NULL,
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+INSERT IGNORE INTO `asistente_arjuna_voz_config` (`id`, `voz`, `velocidad`, `estilo`) VALUES (1, 'alloy', 1.00, 'didactico');
+
 -- Contexto global de Wizards (panel/admin/quiz_dinamico.php) — reglas que
 -- aplican a TODOS los Wizards, por encima de las reglas propias de cada
 -- uno (quiz_dinamico.ia_reglas). Fila única (id=1).

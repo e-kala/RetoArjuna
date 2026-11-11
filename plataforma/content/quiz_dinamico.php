@@ -131,6 +131,8 @@ if ($sesionIdParam) {
   const VOZ_DISPONIBLE = <?= wizard_voz_realtime_disponible() ? 'true' : 'false' ?>;
   let vozActiva = null;
   const QUIZ_ID = <?= (int) $quizId ?>;
+  const QUIZ_TITULO = <?= json_encode((string) ($quiz['titulo'] ?? '')) ?>;
+  let progresoBloque = { bloque: null, total: null };
   const ES_PREVIEW = <?= $esVistaPrevia?'true':'false' ?>;
   const ES_EMBEBIDO = <?= $embebido ? 'true' : 'false' ?>;
   const btnComenzar = document.getElementById('btnComenzarQuiz');
@@ -172,6 +174,7 @@ if ($sesionIdParam) {
       const datos = await res.json();
       if (!datos.success) { contenedorEnCurso.innerHTML = '<p class="text-danger">' + (datos.message || 'No se pudo cargar la pregunta.') + '</p>'; return; }
       if (Object.prototype.hasOwnProperty.call(datos, 'completado')) { continuarConRespuesta(sesionId, datos); return; }
+      progresoBloque = { bloque: datos.bloque ?? null, total: datos.total_bloques ?? null };
       pintarPregunta(sesionId, datos.pregunta, datos.puede_regresar === true);
     } catch (e) { contenedorEnCurso.innerHTML = '<p class="text-danger">Error de red.</p>'; }
   }
@@ -185,7 +188,23 @@ if ($sesionIdParam) {
   }
 
   function pintarPregunta(sesionId, pregunta, puedeRegresar){
-    let html = '';
+    const tieneTexto = pregunta.tipo === 'texto_libre' || pregunta.tipo === 'texto_corto';
+    const bloqueTxt = progresoBloque.bloque && progresoBloque.total ? 'Bloque ' + progresoBloque.bloque + ' de ' + progresoBloque.total : '';
+    let html = '<div class="card border-0 shadow-sm p-3 mb-3 pf-wz-cabecera">' +
+      '<div class="fw-semibold mb-2">Asistente Arjuna para ' + escapeHtml(QUIZ_TITULO) + '</div>' +
+      '<div class="d-flex align-items-center gap-3">' +
+        '<button type="button" class="btn btn-warning rounded-circle pf-wz-play" style="width:52px;height:52px" disabled title="La narración en audio estará disponible pronto" aria-label="Narración no disponible"><i class="bi bi-play-fill"></i></button>' +
+        '<div class="flex-grow-1 small fw-semibold">Narración próximamente</div>' +
+        '<div class="small text-muted">' + escapeHtml(bloqueTxt) + '</div>' +
+      '</div>' +
+      '<div class="d-flex flex-wrap gap-2 mt-3">' +
+        '<button type="button" class="btn btn-outline-dark flex-fill" id="btnWzPreguntar"' + (tieneTexto && VOZ_DISPONIBLE ? '' : ' disabled') + '>Preguntar</button>' +
+        '<button type="button" class="btn btn-outline-dark flex-fill" id="btnWzVerTexto">Ver texto</button>' +
+        '<button type="button" class="btn btn-outline-dark flex-fill" id="btnWzSalir">Salir y guardar</button>' +
+      '</div>' +
+      '<div class="small text-muted mt-2 d-none" id="wzTextoCompleto">' + (pregunta.orientacion ? escapeHtml(pregunta.orientacion) : 'Esta pregunta no tiene texto de orientación.') + (pregunta.ayuda ? '<div class="mt-1">' + escapeHtml(pregunta.ayuda) + '</div>' : '') + '</div>' +
+    '</div>';
+    html += '<div class="card border-0 shadow-sm p-3 mb-3">';
     if (pregunta.orientacion) html += '<div class="alert alert-light border mb-3 pf-quiz-orientacion"><i class="bi bi-compass me-1"></i>' + escapeHtml(pregunta.orientacion) + '</div>';
     html += '<h2 class="h5 mb-3">' + escapeHtml(pregunta.enunciado) + '</h2>';
     if (pregunta.ayuda) html += '<p class="text-muted">' + escapeHtml(pregunta.ayuda) + '</p>';
@@ -221,10 +240,18 @@ if ($sesionIdParam) {
     if (puedeRegresar) {
       html += '<div class="mt-3"><button type="button" class="btn btn-link text-muted px-0" id="btnRegresarPregunta">← Regresar</button></div>';
     }
+    html += '</div>';
     if (VOZ_DISPONIBLE && (pregunta.tipo === 'texto_libre' || pregunta.tipo === 'texto_corto')) {
       html += '<div class="mt-2"><button type="button" class="btn btn-outline-primary" id="btnRespuestaVoz"><i class="bi bi-mic"></i> Responder hablando</button></div>';
     }
     contenedorEnCurso.innerHTML = html;
+
+    document.getElementById('btnWzVerTexto')?.addEventListener('click', () => document.getElementById('wzTextoCompleto').classList.toggle('d-none'));
+    document.getElementById('btnWzSalir')?.addEventListener('click', () => {
+      if (vozActiva) vozActiva.cerrar();
+      irA('?action=mis_quizzes');
+    });
+    document.getElementById('btnWzPreguntar')?.addEventListener('click', () => document.getElementById('btnRespuestaVoz')?.click());
 
     const btnVoz = document.getElementById('btnRespuestaVoz');
     if (btnVoz) {
@@ -234,6 +261,17 @@ if ($sesionIdParam) {
         const contenedorVoz = document.createElement('div');
         contenedorVoz.className = 'mt-3';
         contenedorEnCurso.appendChild(contenedorVoz);
+        const etiquetaVoz = document.createElement('div');
+        etiquetaVoz.className = 'mb-2';
+        etiquetaVoz.innerHTML = '<span class="badge rounded-pill text-uppercase" style="background:#fff0d6;color:#8a4b00">Consulta de voz</span>';
+        contenedorVoz.appendChild(etiquetaVoz);
+        const volverEjercicio = document.createElement('button');
+        volverEjercicio.type = 'button';
+        volverEjercicio.className = 'btn w-100 mt-3';
+        volverEjercicio.style.cssText = 'background:#ffb04d;border-color:#f7931e;color:#171717;font-weight:600';
+        volverEjercicio.textContent = 'Volver al ejercicio';
+        volverEjercicio.addEventListener('click', () => { if (vozActiva) vozActiva.cerrar(); contenedorVoz.remove(); volverEjercicio.remove(); });
+        contenedorEnCurso.appendChild(volverEjercicio);
         vozActiva = QuizVoz.iniciar({
           contenedor: contenedorVoz,
           urlToken: 'backend/quiz_dinamico_voz.php',

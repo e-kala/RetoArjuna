@@ -61,9 +61,17 @@ $stmt->execute();
 $puedeRegresar = (int)$stmt->get_result()->fetch_row()[0] > 0;
 $stmt->close();
 
+$stmt = $conn->prepare('SELECT COUNT(*) FROM quiz_dinamico_preguntas WHERE quiz_id = ? AND sesion_id IS NULL');
+$stmt->bind_param('i', $sesion['quiz_id']);
+$stmt->execute();
+$totalBloques = (int)$stmt->get_result()->fetch_row()[0];
+$stmt->close();
+
 echo json_encode([
     'success' => true,
     'puede_regresar' => $puedeRegresar,
+    'total_bloques' => $totalBloques,
+    'bloque' => (int) $pregunta['orden'],
     'pregunta' => [
         'id' => (int) $pregunta['id'],
         'tipo' => $pregunta['tipo'],

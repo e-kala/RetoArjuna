@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../backend/quiz_dinamico.php';
+require_once __DIR__ . '/../backend/wizard_voz_realtime.php';
 quiz_dinamico_asegurar_esquema($conn);
 
 $quizId = (int) ($_GET['id'] ?? 0);
@@ -123,9 +124,12 @@ if ($sesionIdParam) {
   <?php endif; ?>
 </div>
 
+<script src="assets/quiz_voz.js?v=2"></script>
 <script>
 (function(){
   const CSRF_TOKEN = <?= json_encode(csrf_token()) ?>;
+  const VOZ_DISPONIBLE = <?= wizard_voz_realtime_disponible() ? 'true' : 'false' ?>;
+  let vozActiva = null;
   const QUIZ_ID = <?= (int) $quizId ?>;
   const ES_PREVIEW = <?= $esVistaPrevia?'true':'false' ?>;
   const ES_EMBEBIDO = <?= $embebido ? 'true' : 'false' ?>;
@@ -215,13 +219,36 @@ if ($sesionIdParam) {
     if (puedeRegresar) {
       html += '<div class="mt-3"><button type="button" class="btn btn-link text-muted px-0" id="btnRegresarPregunta">← Regresar</button></div>';
     }
+    if (VOZ_DISPONIBLE && (pregunta.tipo === 'texto_libre' || pregunta.tipo === 'texto_corto')) {
+      html += '<div class="mt-2"><button type="button" class="btn btn-outline-primary" id="btnRespuestaVoz"><i class="bi bi-mic"></i> Responder hablando</button></div>';
+    }
     contenedorEnCurso.innerHTML = html;
+
+    const btnVoz = document.getElementById('btnRespuestaVoz');
+    if (btnVoz) {
+      btnVoz.addEventListener('click', function () {
+        if (vozActiva) return;
+        btnVoz.disabled = true;
+        const contenedorVoz = document.createElement('div');
+        contenedorVoz.className = 'mt-3';
+        contenedorEnCurso.appendChild(contenedorVoz);
+        vozActiva = QuizVoz.iniciar({
+          contenedor: contenedorVoz,
+          urlToken: 'backend/quiz_dinamico_voz.php',
+          sesionId: sesionId,
+          preguntaId: pregunta.id,
+          csrf: CSRF_TOKEN,
+          alCerrar: function () { vozActiva = null; if (btnVoz.isConnected) btnVoz.disabled = false; },
+          alConfirmar: function (resumen) { vozActiva = null; enviarRespuesta(sesionId, pregunta.id, null, resumen, []); }
+        });
+      });
+    }
 
     document.getElementById('btnRegresarPregunta')?.addEventListener('click', () => regresarPregunta(sesionId));
 
     const btnResponder = document.getElementById('btnResponder');
     if (btnResponder) {
-      btnResponder.onclick = () => enviarRespuesta(sesionId, pregunta.id, null, document.getElementById('respuestaTexto').value, []);
+      btnResponder.onclick = () => { if (vozActiva) vozActiva.cerrar(); enviarRespuesta(sesionId, pregunta.id, null, document.getElementById('respuestaTexto').value, []); };
     }
     document.getElementById('btnResponderLista')?.addEventListener('click', () => {
       enviarRespuesta(sesionId, pregunta.id, document.getElementById('respuestaLista').value, null, []);

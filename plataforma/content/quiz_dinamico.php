@@ -133,6 +133,8 @@ if ($sesionIdParam) {
   const QUIZ_ID = <?= (int) $quizId ?>;
   const QUIZ_TITULO = <?= json_encode((string) ($quiz['titulo'] ?? '')) ?>;
   let progresoBloque = { bloque: null, total: null };
+  const audioNarracion = new Audio();
+  let narracionCargadaPara = null;
   const ES_PREVIEW = <?= $esVistaPrevia?'true':'false' ?>;
   const ES_EMBEBIDO = <?= $embebido ? 'true' : 'false' ?>;
   const btnComenzar = document.getElementById('btnComenzarQuiz');
@@ -188,13 +190,14 @@ if ($sesionIdParam) {
   }
 
   function pintarPregunta(sesionId, pregunta, puedeRegresar){
+    audioNarracion.pause();
     const tieneTexto = pregunta.tipo === 'texto_libre' || pregunta.tipo === 'texto_corto';
     const bloqueTxt = progresoBloque.bloque && progresoBloque.total ? 'Bloque ' + progresoBloque.bloque + ' de ' + progresoBloque.total : '';
     let html = '<div class="card border-0 shadow-sm p-3 mb-3 pf-wz-cabecera">' +
       '<div class="fw-semibold mb-2">Asistente Arjuna para ' + escapeHtml(QUIZ_TITULO) + '</div>' +
       '<div class="d-flex align-items-center gap-3">' +
-        '<button type="button" class="btn btn-warning rounded-circle pf-wz-play" style="width:52px;height:52px" disabled title="La narración en audio estará disponible pronto" aria-label="Narración no disponible"><i class="bi bi-play-fill"></i></button>' +
-        '<div class="flex-grow-1 small fw-semibold">Narración próximamente</div>' +
+        '<button type="button" class="btn btn-warning rounded-circle pf-wz-play" id="btnWzPlay" style="width:52px;height:52px"' + (pregunta.narrar ? '' : ' disabled') + ' aria-label="Reproducir narración"><i class="bi bi-play-fill"></i></button>' +
+        '<div class="flex-grow-1 small fw-semibold" id="wzEstadoNarracion">' + (pregunta.narrar ? 'Narración en pausa' : 'Esta pregunta no tiene narración') + '</div>' +
         '<div class="small text-muted">' + escapeHtml(bloqueTxt) + '</div>' +
       '</div>' +
       '<div class="d-flex flex-wrap gap-2 mt-3">' +
@@ -246,8 +249,37 @@ if ($sesionIdParam) {
     }
     contenedorEnCurso.innerHTML = html;
 
+    const btnPlay = document.getElementById('btnWzPlay');
+    const estadoNarracion = document.getElementById('wzEstadoNarracion');
+    btnPlay?.addEventListener('click', async () => {
+      if (!audioNarracion.paused && narracionCargadaPara === pregunta.id) { audioNarracion.pause(); return; }
+      if (narracionCargadaPara === pregunta.id && audioNarracion.src) { audioNarracion.play(); return; }
+      btnPlay.disabled = true;
+      estadoNarracion.textContent = 'Preparando la narración…';
+      try {
+        const res = await fetch('backend/quiz_dinamico_narracion.php', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ sesion_id: sesionId, pregunta_id: pregunta.id, csrf_token: CSRF_TOKEN }),
+        });
+        const datos = await res.json();
+        if (!datos.success) throw new Error(datos.message || 'No se pudo preparar la narración.');
+        audioNarracion.src = datos.url;
+        narracionCargadaPara = pregunta.id;
+        await audioNarracion.play();
+      } catch (e) {
+        estadoNarracion.textContent = e.message || 'No se pudo reproducir la narración.';
+      } finally {
+        btnPlay.disabled = false;
+      }
+    });
+    audioNarracion.onplay = () => { estadoNarracion.textContent = 'Narrando…'; };
+    audioNarracion.onpause = () => { if (narracionCargadaPara === pregunta.id && !audioNarracion.ended) estadoNarracion.textContent = 'Narración en pausa'; };
+    audioNarracion.onended = () => { estadoNarracion.textContent = 'Narración terminada'; };
+
     document.getElementById('btnWzVerTexto')?.addEventListener('click', () => document.getElementById('wzTextoCompleto').classList.toggle('d-none'));
     document.getElementById('btnWzSalir')?.addEventListener('click', () => {
+      audioNarracion.pause();
       if (vozActiva) vozActiva.cerrar();
       irA('?action=mis_quizzes');
     });

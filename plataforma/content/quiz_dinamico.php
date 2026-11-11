@@ -124,7 +124,7 @@ if ($sesionIdParam) {
   <?php endif; ?>
 </div>
 
-<script src="assets/quiz_voz.js?v=2"></script>
+<script src="assets/quiz_voz.js?v=3"></script>
 <script>
 (function(){
   const CSRF_TOKEN = <?= json_encode(csrf_token()) ?>;

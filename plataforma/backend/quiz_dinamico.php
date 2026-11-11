@@ -134,6 +134,8 @@ function quiz_dinamico_asegurar_esquema(mysqli $conn): void
         ['quiz_dinamico_preguntas', 'es_generada_ia', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN es_generada_ia TINYINT(1) NOT NULL DEFAULT 0 AFTER pregunta_origen_id"],
         ['quiz_dinamico_preguntas', 'ia_adaptativa', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN ia_adaptativa TINYINT(1) NOT NULL DEFAULT 0 AFTER es_generada_ia"],
         ['quiz_dinamico_preguntas', 'ia_instrucciones', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN ia_instrucciones TEXT DEFAULT NULL AFTER ia_adaptativa"],
+        ['quiz_dinamico_preguntas', 'narrar_pregunta', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN narrar_pregunta TINYINT(1) NOT NULL DEFAULT 0 AFTER ia_instrucciones"],
+        ['quiz_dinamico_preguntas', 'narracion_texto', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN narracion_texto TEXT DEFAULT NULL AFTER narrar_pregunta"],
         ['quiz_dinamico_sesiones', 'consentimiento_ia_at', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN consentimiento_ia_at DATETIME DEFAULT NULL AFTER completada_at"],
         ['quiz_dinamico_sesiones', 'es_preview', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN es_preview TINYINT(1) NOT NULL DEFAULT 0 AFTER estado"],
         ['quiz_dinamico_sesiones', 'ia_estado', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN ia_estado ENUM('no_aplica','pendiente','procesando','completada','error','no_configurada') NOT NULL DEFAULT 'no_aplica' AFTER consentimiento_ia_at"],

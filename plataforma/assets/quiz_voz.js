@@ -97,7 +97,7 @@
         dc = pc.createDataChannel('oai-events');
         dc.onopen = function () {
           setEstado('Escuchando', 'bg-success');
-          dc.send(JSON.stringify({ type: 'response.create' }));
+          if (datos.narrar) dc.send(JSON.stringify({ type: 'response.create' }));
         };
         dc.onmessage = function (m) { try { manejarEvento(JSON.parse(m.data)); } catch (e) {} };
 

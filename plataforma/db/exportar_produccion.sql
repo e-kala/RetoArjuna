@@ -2294,6 +2294,8 @@ CREATE TABLE IF NOT EXISTS `quiz_dinamico_preguntas` (
   `es_generada_ia` tinyint(1) NOT NULL DEFAULT 0,
   `ia_adaptativa` tinyint(1) NOT NULL DEFAULT 0,
   `ia_instrucciones` text DEFAULT NULL,
+  `narrar_pregunta` tinyint(1) NOT NULL DEFAULT 0,
+  `narracion_texto` text DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_qdp_quiz` (`quiz_id`),
   KEY `idx_qdp_sesion` (`sesion_id`),

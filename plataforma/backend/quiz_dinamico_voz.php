@@ -20,7 +20,7 @@ $preguntaId = (int) ($_POST['pregunta_id'] ?? 0);
 $usuarioId = (int) $_SESSION['usuario_perfil_id'];
 
 $stmt = $conn->prepare(
-    "SELECT s.pregunta_actual_id, q.titulo AS quiz_titulo, p.enunciado, p.ayuda, p.tipo
+    "SELECT s.pregunta_actual_id, q.titulo AS quiz_titulo, p.enunciado, p.ayuda, p.tipo, p.narrar_pregunta, p.narracion_texto
      FROM quiz_dinamico_sesiones s
      JOIN quiz_dinamico q ON q.id = s.quiz_id
      JOIN quiz_dinamico_preguntas p ON p.id = s.pregunta_actual_id
@@ -44,9 +44,14 @@ if (!wizard_voz_realtime_disponible()) {
     exit;
 }
 
-$instrucciones = "Eres Arjuna, guía del Wizard «{$sesion['quiz_titulo']}».\n"
-    . "1) Narra esta pregunta de forma cálida y breve, en esencia: «{$sesion['enunciado']}»."
+$narrar = (int) $sesion['narrar_pregunta'] === 1;
+$textoNarrado = trim((string) ($sesion['narracion_texto'] ?? '')) ?: $sesion['enunciado'];
+$pasoNarrar = $narrar
+    ? "1) Narra esta pregunta de forma cálida y breve, en esencia: «{$textoNarrado}»."
+    : "1) No narres la pregunta en voz alta: el estudiante ya la lee en pantalla. Espera a que responda.";
+$instrucciones = "Eres Arjuna, guía del Wizard «{$sesion['quiz_titulo']}». Pregunta actual: «{$sesion['enunciado']}»."
     . ($sesion['ayuda'] ? " Contexto de ayuda: «{$sesion['ayuda']}»." : '') . "\n"
+    . $pasoNarrar . "\n"
     . "2) Espera la respuesta. Si el estudiante hace una pregunta, respóndela brevemente y vuelve a la pregunta.\n"
     . "3) Cuando la respuesta sea clara, resúmela en una frase en primera persona y pregunta si es correcta.\n"
     . "4) Solo si el estudiante confirma en voz, llama a confirmar_respuesta con ese resumen.\n"
@@ -54,7 +59,7 @@ $instrucciones = "Eres Arjuna, guía del Wizard «{$sesion['quiz_titulo']}».\n"
 
 try {
     $token = wizard_voz_realtime_token($instrucciones);
-    echo json_encode(['success' => true, 'token' => $token['valor'], 'expira' => $token['expira']]);
+    echo json_encode(['success' => true, 'token' => $token['valor'], 'expira' => $token['expira'], 'narrar' => $narrar]);
 } catch (Throwable $e) {
     error_log('[QuizVoz] ' . $e->getMessage());
     echo json_encode(['success' => false, 'message' => 'No se pudo iniciar la conversación por voz. Puedes responder por escrito.']);

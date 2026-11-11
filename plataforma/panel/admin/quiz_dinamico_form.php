@@ -262,7 +262,12 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
 
 <?php if(!$bloqueado):?>
 <template id="tplPregunta">
-  <div class="card p-3 mb-3 quiz-pregunta">
+  <div class="accordion-item quiz-pregunta">
+    <h2 class="accordion-header">
+      <button type="button" class="accordion-button collapsed pregunta-titulo" data-bs-toggle="collapse" aria-expanded="false">Pregunta</button>
+    </h2>
+    <div class="accordion-collapse collapse">
+    <div class="accordion-body">
     <div class="row g-2">
       <div class="col-md-3">
         <label class="form-label small">Tipo</label>
@@ -312,6 +317,8 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
         </div>
         <div class="opciones-lista"></div>
       </div>
+    </div>
+    </div>
     </div>
   </div>
 </template>
@@ -392,12 +399,26 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
       : 'Ruta común después de responder.';
   }
 
+  function actualizarTitulosPreguntas(){
+    box.querySelectorAll('.quiz-pregunta').forEach((r, i) => {
+      const enunciado = r.querySelector('[name="pregunta_enunciado[]"]').value.trim();
+      r.querySelector('.pregunta-titulo').textContent = 'Pregunta ' + (i + 1) + (enunciado ? ': ' + enunciado : ' (sin enunciado todavía)');
+    });
+  }
+
   function agregarPregunta(datos = {}){
     contador++;
     const tempId = datos.temp_id || ('nueva' + contador);
     const n = tplPregunta.content.cloneNode(true);
     const row = n.querySelector('.quiz-pregunta');
     row.dataset.tempId = tempId;
+    const idColapso = 'pregunta-colapso-' + tempId.replace(/[^a-zA-Z0-9_-]/g, '');
+    const colapso = row.querySelector('.accordion-collapse');
+    colapso.id = idColapso;
+    colapso.dataset.bsParent = '#preguntas';
+    const botonTitulo = row.querySelector('.pregunta-titulo');
+    botonTitulo.dataset.bsTarget = '#' + idColapso;
+    botonTitulo.setAttribute('aria-controls', idColapso);
     row.querySelector('.pregunta-temp-id').value = tempId;
     row.querySelector('.pregunta-tipo').value = datos.tipo || 'opcion_unica';
     const enunciadoInput = row.querySelector('[name="pregunta_enunciado[]"]');
@@ -409,17 +430,18 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
     iaValor.value = iaCheck.checked ? '1' : '0';
     iaCheck.onchange = () => { iaValor.value = iaCheck.checked ? '1' : '0'; };
     row.querySelector('[name="pregunta_ia_instrucciones[]"]').value = datos.ia_instrucciones || '';
-    enunciadoInput.oninput = () => repoblarTodosLosSelects();
+    enunciadoInput.oninput = () => { repoblarTodosLosSelects(); actualizarTitulosPreguntas(); };
     row.querySelector('.pregunta-tipo').onchange = () => actualizarTipoVisible(row);
     row.querySelector('.quitar').onclick = () => {
       row.remove();
       const idx = preguntaCards.findIndex(p => p.tempId === tempId);
       if (idx !== -1) preguntaCards.splice(idx, 1);
       repoblarTodosLosSelects();
+      actualizarTitulosPreguntas();
       marcarCambioEstructural();
     };
-    row.querySelector('.subir').onclick = () => { if (row.previousElementSibling) { box.insertBefore(row, row.previousElementSibling); marcarCambioEstructural(); } };
-    row.querySelector('.bajar').onclick = () => { if (row.nextElementSibling) { box.insertBefore(row.nextElementSibling, row); marcarCambioEstructural(); } };
+    row.querySelector('.subir').onclick = () => { if (row.previousElementSibling) { box.insertBefore(row, row.previousElementSibling); actualizarTitulosPreguntas(); marcarCambioEstructural(); } };
+    row.querySelector('.bajar').onclick = () => { if (row.nextElementSibling) { box.insertBefore(row.nextElementSibling, row); actualizarTitulosPreguntas(); marcarCambioEstructural(); } };
     row.querySelector('.agregar-opcion').onclick = () => { agregarOpcion(row); actualizarTipoVisible(row); };
     box.appendChild(n);
     preguntaCards.push({ tempId, row, enunciadoInput });
@@ -427,12 +449,18 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
     (datos.opciones || []).forEach(op => agregarOpcion(row, op));
     actualizarTipoVisible(row);
     repoblarTodosLosSelects();
+    actualizarTitulosPreguntas();
     const selSiguiente = row.querySelector('.pregunta-siguiente');
     if (datos.siguiente_temp_id) pendientesSiguiente.push({ selector: selSiguiente, tempId: datos.siguiente_temp_id });
     marcarCambioEstructural();
   }
 
-  document.getElementById('agregarPregunta').onclick = () => agregarPregunta();
+  document.getElementById('agregarPregunta').onclick = () => {
+    agregarPregunta();
+    const nueva = box.lastElementChild?.querySelector('.accordion-collapse');
+    if (nueva) bootstrap.Collapse.getOrCreateInstance(nueva).show();
+    box.lastElementChild?.querySelector('[name="pregunta_enunciado[]"]')?.focus();
+  };
   inicial.forEach(agregarPregunta);
   // Ahora que todas las preguntas ya existen como <option>, se puede fijar
   // con seguridad cualquier "siguiente pregunta" que apuntara hacia adelante.

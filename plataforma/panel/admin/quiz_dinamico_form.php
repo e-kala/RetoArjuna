@@ -221,7 +221,7 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
 <div class="col-12"><div class="accordion" id="acordeonWizardConfig"><div class="accordion-item"><h2 class="accordion-header"><button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#secGeneral" aria-expanded="true" aria-controls="secGeneral">Datos generales</button></h2><div id="secGeneral" class="accordion-collapse collapse show" data-bs-parent="#acordeonWizardConfig"><div class="accordion-body"><div class="row g-3"><div class="col-md-8"><label class="form-label">Título</label><input class="form-control" name="titulo" required value="<?=htmlspecialchars($quiz['titulo'])?>"></div>
 <div class="col-md-4"><label class="form-label">Estado</label><select class="form-select" name="estado"><option value="borrador" <?=$quiz['estado']==='borrador'?'selected':''?>>Borrador</option><option value="publicado" <?=$quiz['estado']==='publicado'?'selected':''?>>Publicado</option></select></div>
 <div class="col-12"><label class="form-label">Descripción</label><textarea class="form-control" rows="3" name="descripcion"><?=htmlspecialchars($quiz['descripcion'])?></textarea></div>
-</div></div></div></div><div class="accordion-item"><h2 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#secIA" aria-expanded="false" aria-controls="secIA">Inteligencia artificial</button></h2><div id="secIA" class="accordion-collapse collapse" data-bs-parent="#acordeonWizardConfig"><div class="accordion-body"><div class="row g-3"><div class="col-12">
+</div></div></div></div><div class="accordion-item"><h2 class="accordion-header"><button class="accordion-button<?= (int)($quiz['ia_activa']??0)===1 ? '' : ' collapsed' ?>" type="button" data-bs-toggle="collapse" data-bs-target="#secIA" aria-expanded="<?= (int)($quiz['ia_activa']??0)===1 ? 'true' : 'false' ?>" aria-controls="secIA">Inteligencia artificial</button></h2><div id="secIA" class="accordion-collapse collapse<?= (int)($quiz['ia_activa']??0)===1 ? ' show' : '' ?>" data-bs-parent="#acordeonWizardConfig"><div class="accordion-body"><div class="row g-3"><div class="col-12">
   <div class="card border-primary-subtle p-3">
     <div class="form-check form-switch">
       <input class="form-check-input" type="checkbox" role="switch" name="ia_activa" id="iaActiva" <?= (int)($quiz['ia_activa']??0)===1?'checked':'' ?>>
@@ -449,6 +449,11 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
     colapso.id = idColapso;
     colapso.dataset.bsParent = '#preguntas';
     const botonTitulo = row.querySelector('.pregunta-titulo');
+    if (Number(datos.ia_adaptativa || 0) === 1 || Number(datos.narrar_pregunta || 0) === 1 || Number(datos.orientar_pregunta || 0) === 1) {
+      colapso.classList.add('show');
+      botonTitulo.classList.remove('collapsed');
+      botonTitulo.setAttribute('aria-expanded', 'true');
+    }
     botonTitulo.dataset.bsTarget = '#' + idColapso;
     botonTitulo.setAttribute('aria-controls', idColapso);
     row.querySelector('.pregunta-temp-id').value = tempId;

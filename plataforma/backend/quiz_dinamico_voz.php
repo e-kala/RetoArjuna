@@ -20,7 +20,7 @@ $preguntaId = (int) ($_POST['pregunta_id'] ?? 0);
 $usuarioId = (int) $_SESSION['usuario_perfil_id'];
 
 $stmt = $conn->prepare(
-    "SELECT s.pregunta_actual_id, q.titulo AS quiz_titulo, p.enunciado, p.ayuda, p.tipo, p.narrar_pregunta, p.narracion_texto
+    "SELECT s.pregunta_actual_id, q.titulo AS quiz_titulo, p.enunciado, p.ayuda, p.tipo, p.narrar_pregunta, p.narracion_texto, p.orientar_pregunta, p.orientacion_texto
      FROM quiz_dinamico_sesiones s
      JOIN quiz_dinamico q ON q.id = s.quiz_id
      JOIN quiz_dinamico_preguntas p ON p.id = s.pregunta_actual_id
@@ -46,8 +46,12 @@ if (!wizard_voz_realtime_disponible()) {
 
 $narrar = (int) $sesion['narrar_pregunta'] === 1;
 $textoNarrado = trim((string) ($sesion['narracion_texto'] ?? '')) ?: $sesion['enunciado'];
+$orientacion = (int) $sesion['orientar_pregunta'] === 1 ? trim((string) $sesion['orientacion_texto']) : '';
+$pasoOrientar = ($narrar && $orientacion !== '')
+    ? "Antes de preguntar, explica con tus palabras lo que se pretende con esta pregunta: «{$orientacion}»."
+    : '';
 $pasoNarrar = $narrar
-    ? "1) Narra esta pregunta de forma cálida y breve, en esencia: «{$textoNarrado}»."
+    ? "1) " . ($pasoOrientar !== '' ? $pasoOrientar . ' Luego n' : 'N') . "arra esta pregunta de forma cálida y breve, en esencia: «{$textoNarrado}»."
     : "1) No narres la pregunta en voz alta: el estudiante ya la lee en pantalla. Espera a que responda.";
 $instrucciones = "Eres Arjuna, guía del Wizard «{$sesion['quiz_titulo']}». Pregunta actual: «{$sesion['enunciado']}»."
     . ($sesion['ayuda'] ? " Contexto de ayuda: «{$sesion['ayuda']}»." : '') . "\n"

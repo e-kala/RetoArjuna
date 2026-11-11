@@ -124,7 +124,7 @@ if ($sesionIdParam) {
   <?php endif; ?>
 </div>
 
-<script src="assets/quiz_voz.js?v=3"></script>
+<script src="assets/quiz_voz.js?v=4"></script>
 <script>
 (function(){
   const CSRF_TOKEN = <?= json_encode(csrf_token()) ?>;
@@ -185,7 +185,9 @@ if ($sesionIdParam) {
   }
 
   function pintarPregunta(sesionId, pregunta, puedeRegresar){
-    let html = '<h2 class="h5 mb-3">' + escapeHtml(pregunta.enunciado) + '</h2>';
+    let html = '';
+    if (pregunta.orientacion) html += '<div class="alert alert-light border mb-3 pf-quiz-orientacion"><i class="bi bi-compass me-1"></i>' + escapeHtml(pregunta.orientacion) + '</div>';
+    html += '<h2 class="h5 mb-3">' + escapeHtml(pregunta.enunciado) + '</h2>';
     if (pregunta.ayuda) html += '<p class="text-muted">' + escapeHtml(pregunta.ayuda) + '</p>';
     if (pregunta.tipo === 'texto_libre') {
       html += '<textarea class="form-control mb-3" id="respuestaTexto" rows="4"></textarea>';

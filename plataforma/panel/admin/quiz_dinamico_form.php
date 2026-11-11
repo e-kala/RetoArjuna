@@ -60,11 +60,13 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                 $pIaInstrucciones=$_POST['pregunta_ia_instrucciones']??[];
                 $pNarrar=$_POST['pregunta_narrar']??[];
                 $pNarracionTexto=$_POST['pregunta_narracion']??[];
+                $pOrientar=$_POST['pregunta_orientar']??[];
+                $pOrientacion=$_POST['pregunta_orientacion']??[];
 
                 $mapaIdReal=[]; // temp_id (string) => id real (int)
                 $preguntaInicialTemp=trim((string)($_POST['pregunta_inicial_temp_id']??''));
 
-                $sIns=$conn->prepare('INSERT INTO quiz_dinamico_preguntas(quiz_id,tipo,enunciado,ayuda,orden,ia_adaptativa,ia_instrucciones,narrar_pregunta,narracion_texto) VALUES(?,?,?,?,?,?,?,?,?)');
+                $sIns=$conn->prepare('INSERT INTO quiz_dinamico_preguntas(quiz_id,tipo,enunciado,ayuda,orden,ia_adaptativa,ia_instrucciones,narrar_pregunta,narracion_texto,orientar_pregunta,orientacion_texto) VALUES(?,?,?,?,?,?,?,?,?,?,?)');
                 foreach($pTempIds as $i=>$tempId){
                     $tempId=trim((string)$tempId);
                     $enunciado=trim((string)($pEnunciados[$i]??''));
@@ -76,7 +78,9 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                     $iaInstrucciones=trim((string)($pIaInstrucciones[$i]??''))?:null;
                     $narrar=(int)($pNarrar[$i]??0)===1?1:0;
                     $narracionTexto=trim((string)($pNarracionTexto[$i]??''))?:null;
-                    $sIns->bind_param('isssiisis',$id,$tipoP,$enunciado,$ayuda,$orden,$iaAdaptativa,$iaInstrucciones,$narrar,$narracionTexto);
+                    $orientar=(int)($pOrientar[$i]??0)===1?1:0;
+                    $orientacionTexto=trim((string)($pOrientacion[$i]??''))?:null;
+                    $sIns->bind_param('isssiisisis',$id,$tipoP,$enunciado,$ayuda,$orden,$iaAdaptativa,$iaInstrucciones,$narrar,$narracionTexto,$orientar,$orientacionTexto);
                     $sIns->execute();
                     $mapaIdReal[$tempId]=$sIns->insert_id;
                 }
@@ -190,6 +194,8 @@ $preguntasParaJs = array_map(static function ($p) {
         'ia_instrucciones' => $p['ia_instrucciones']??'',
         'narrar_pregunta' => (int)($p['narrar_pregunta']??0),
         'narracion_texto' => $p['narracion_texto']??'',
+        'orientar_pregunta' => (int)($p['orientar_pregunta']??0),
+        'orientacion_texto' => $p['orientacion_texto']??'',
         'siguiente_temp_id' => $p['siguiente_pregunta_id'] !== null ? (string) $p['siguiente_pregunta_id'] : '',
         'opciones' => array_map(static function ($o) {
             return [
@@ -300,6 +306,16 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
       <div class="col-12">
         <label class="form-label small">Ayuda / instrucción (opcional)</label>
         <input class="form-control" name="pregunta_ayuda[]">
+      </div>
+      <div class="col-12 border rounded p-3 bg-light-subtle">
+        <input type="hidden" class="orientar-valor" name="pregunta_orientar[]" value="0">
+        <div class="form-check form-switch">
+          <input class="form-check-input orientar-check" type="checkbox">
+          <label class="form-check-label fw-semibold">Orientar al usuario antes de la pregunta</label>
+        </div>
+        <div class="form-text mb-2">Explica qué se pretende con esta pregunta. Se muestra al estudiante antes de preguntarle, y si la narración está activa, Arjuna también la dice.</div>
+        <label class="form-label small">Explicación de la intención de la pregunta</label>
+        <textarea class="form-control" rows="2" name="pregunta_orientacion[]" placeholder="Ejemplo: Aquí buscamos identificar el área de tu vida donde quieres empezar a cambiar."></textarea>
       </div>
       <div class="col-12 border rounded p-3 bg-light-subtle">
         <input type="hidden" class="ia-adaptativa-valor" name="pregunta_ia_adaptativa[]" value="0">
@@ -452,6 +468,12 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
     narrarValor.value = narrarCheck.checked ? '1' : '0';
     narrarCheck.onchange = () => { narrarValor.value = narrarCheck.checked ? '1' : '0'; };
     row.querySelector('[name="pregunta_narracion[]"]').value = datos.narracion_texto || '';
+    const orientarCheck = row.querySelector('.orientar-check');
+    const orientarValor = row.querySelector('.orientar-valor');
+    orientarCheck.checked = Number(datos.orientar_pregunta || 0) === 1;
+    orientarValor.value = orientarCheck.checked ? '1' : '0';
+    orientarCheck.onchange = () => { orientarValor.value = orientarCheck.checked ? '1' : '0'; };
+    row.querySelector('[name="pregunta_orientacion[]"]').value = datos.orientacion_texto || '';
     enunciadoInput.oninput = () => { repoblarTodosLosSelects(); actualizarTitulosPreguntas(); };
     row.querySelector('.pregunta-tipo').onchange = () => actualizarTipoVisible(row);
     row.querySelector('.quitar').onclick = () => {

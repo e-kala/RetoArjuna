@@ -69,6 +69,7 @@ echo json_encode([
         'tipo' => $pregunta['tipo'],
         'enunciado' => $pregunta['enunciado'],
         'ayuda' => $pregunta['ayuda'],
+        'orientacion' => (int) $pregunta['orientar_pregunta'] === 1 ? ($pregunta['orientacion_texto'] ?: null) : null,
         'opciones' => array_map(static fn ($o) => ['id' => (int) $o['id'], 'texto' => $o['texto']], $opciones),
     ],
 ]);

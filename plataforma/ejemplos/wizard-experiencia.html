@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ejemplo: experiencia del estudiante en un Wizard</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.5/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.12.1/font/bootstrap-icons.min.css" rel="stylesheet">
+<style>
+  body { background:#f6f1e8; }
+  .pantalla { background:#fff; border-radius:16px; box-shadow:0 8px 24px rgba(0,0,0,.08); padding:20px; margin-bottom:24px; max-width:720px; width:100%; box-sizing:border-box; overflow-wrap:anywhere; }
+  .etiqueta-paso { font-size:.75rem; text-transform:uppercase; letter-spacing:.08em; color:#8a6d2f; font-weight:700; }
+  .btn-arjuna { background:#f7931e; border-color:#f7931e; color:#171717; font-weight:600; }
+  .btn-arjuna:hover { background:#e0801a; border-color:#e0801a; color:#171717; }
+  .quiz-orientacion { background:#fff8ee; border:1px solid #f0d9b5; }
+  .voz-panel { border:1px solid #d9d4c7; border-radius:14px; padding:14px; }
+  .voz-estado { font-size:.8rem; }
+  .burbuja { padding:8px 12px; border-radius:12px; margin-bottom:8px; font-size:.92rem; }
+  .burbuja-arjuna { background:#f0f0f0; margin-right:18%; }
+  .burbuja-tu { background:#fff3d6; margin-left:18%; }
+  .anotacion { font-size:.8rem; color:#6b6b6b; }
+  .opcion { display:block; width:100%; text-align:left; margin-bottom:8px; }
+  .progreso { height:6px; }
+  .narracion-marca { font-size:.78rem; color:#1f6f43; }
+  .pie-anotacion { border-top:1px dashed #cfc7b4; padding-top:10px; margin-top:14px; }
+</style>
+</head>
+<body>
+<div class="container py-4">
+
+  <h1 class="h4 mb-1">Ejemplo completo: «Un cambio que llevo tiempo posponiendo»</h1>
+  <p class="text-muted small mb-4">Así se verían las pantallas del estudiante. La voz es ilustrativa: el texto de Arjuna representa lo que diría en voz alta.</p>
+
+  <!-- PANTALLA 1 -->
+  <section class="pantalla">
+    <div class="etiqueta-paso mb-2">Pantalla 1 · Pregunta con orientación y narración</div>
+    <div class="progress progreso mb-2"><div class="progress-bar" style="width:33%; background:#f7931e;"></div></div>
+    <div class="small text-muted mb-3">Pregunta 1 de 3</div>
+
+    <div class="alert quiz-orientacion mb-3">
+      <i class="bi bi-compass me-1"></i>
+      Aquí buscamos el área de tu vida donde quieres empezar a cambiar. No hay respuesta correcta: tómate tu tiempo.
+    </div>
+
+    <h2 class="h5 mb-3">¿Qué área de tu vida quieres trabajar primero?</h2>
+    <p class="text-muted small mb-3">Ayuda: trabajo, familia, salud, pareja o alguna otra.</p>
+
+    <div class="voz-panel mb-3">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <span class="badge bg-primary voz-estado">Arjuna habla</span>
+        <button class="btn btn-sm btn-outline-danger" disabled><i class="bi bi-telephone-x"></i> Colgar</button>
+      </div>
+      <div class="burbuja burbuja-arjuna"><strong>Arjuna:</strong> Antes de preguntarte, quiero explicarte algo: aquí buscamos el área de tu vida donde quieres empezar a cambiar. Luego te pregunto: ¿cuál te gustaría trabajar primero?</div>
+      <div class="anotacion">La narración está activa: Arjuna explica primero y después pregunta.</div>
+    </div>
+
+    <div class="d-grid gap-2 mb-2">
+      <button class="btn btn-arjuna" disabled><i class="bi bi-mic"></i> Responder hablando</button>
+    </div>
+    <div class="mb-2">
+      <textarea class="form-control" rows="2" placeholder="O escribe tu respuesta aquí"></textarea>
+    </div>
+    <button class="btn btn-arjuna">Continuar</button>
+
+    <div class="pie-anotacion anotacion">
+      <strong>Qué pasa aquí:</strong> la orientación se ve en pantalla y Arjuna la dice; el botón «Responder hablando» aparece porque la pregunta es de texto; el campo de texto siempre queda como respaldo.
+    </div>
+  </section>
+
+  <!-- PANTALLA 2 -->
+  <section class="pantalla">
+    <div class="etiqueta-paso mb-2">Pantalla 2 · Conversación de voz en curso</div>
+    <div class="progress progreso mb-2"><div class="progress-bar" style="width:33%; background:#f7931e;"></div></div>
+    <div class="small text-muted mb-3">Pregunta 1 de 3</div>
+
+    <h2 class="h5 mb-3">¿Qué área de tu vida quieres trabajar primero?</h2>
+
+    <div class="voz-panel mb-3">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <span class="badge bg-success voz-estado">Escuchando</span>
+        <button class="btn btn-sm btn-outline-danger"><i class="bi bi-telephone-x"></i> Colgar</button>
+      </div>
+      <div class="burbuja burbuja-tu"><strong>Tú:</strong> Creo que el trabajo. Llevo meses pensando en cambiar de empleo, pero no me decido.</div>
+      <div class="burbuja burbuja-arjuna"><strong>Arjuna:</strong> Entiendo. Antes de seguir: ¿lo que te frena es no saber a qué cambiar, o el miedo a dejar lo actual?</div>
+      <div class="burbuja burbuja-tu"><strong>Tú:</strong> Lo segundo, el miedo.</div>
+      <div class="anotacion">Puedes interrumpir a Arjuna en cualquier momento; él se calla y escucha.</div>
+    </div>
+
+    <div class="pie-anotacion anotacion">
+      <strong>Qué pasa aquí:</strong> la conversación no es un formulario. Si el estudiante hace una pregunta, Arjuna responde y vuelve a la pregunta. Esas preguntas laterales no se guardan como respuesta del ejercicio.
+    </div>
+  </section>
+
+  <!-- PANTALLA 3 -->
+  <section class="pantalla">
+    <div class="etiqueta-paso mb-2">Pantalla 3 · Confirmación antes de guardar</div>
+    <div class="progress progreso mb-2"><div class="progress-bar" style="width:33%; background:#f7931e;"></div></div>
+    <div class="small text-muted mb-3">Pregunta 1 de 3</div>
+
+    <div class="voz-panel mb-3">
+      <div class="burbuja burbuja-arjuna"><strong>Arjuna:</strong> Entonces tu respuesta sería: «El área que quiero trabajar primero es el trabajo, y lo que me frena es el miedo a dejar lo actual». ¿Es correcto?</div>
+      <div class="burbuja burbuja-tu"><strong>Tú:</strong> Sí, así es.</div>
+      <div class="burbuja burbuja-arjuna"><strong>Arjuna:</strong> Gracias. Guardo tu respuesta.</div>
+      <div class="anotacion">Solo cuando confirmas, la respuesta se guarda. El micrófono se cierra y el recorrido continúa.</div>
+    </div>
+
+    <div class="pie-anotacion anotacion">
+      <strong>Qué pasa aquí:</strong> Arjuna no guarda lo que interpretó hasta que el estudiante lo confirma. Ese resumen confirmado es lo que queda como respuesta del Wizard.
+    </div>
+  </section>
+
+  <!-- PANTALLA 4 -->
+  <section class="pantalla">
+    <div class="etiqueta-paso mb-2">Pantalla 4 · Pregunta de opciones, sin voz, con «Evaluar con IA»</div>
+    <div class="progress progreso mb-2"><div class="progress-bar" style="width:66%; background:#f7931e;"></div></div>
+    <div class="small text-muted mb-3">Pregunta 2 de 3</div>
+
+    <h2 class="h5 mb-3">¿Qué te impide avanzar hoy?</h2>
+    <div class="list-group mb-3">
+      <button class="list-group-item list-group-item-action">Falta de tiempo</button>
+      <button class="list-group-item list-group-item-action">Falta de claridad sobre el siguiente paso</button>
+      <button class="list-group-item list-group-item-action">Miedo a equivocarme</button>
+    </div>
+    <div class="anotacion mb-3">Esta pregunta no tiene botón de voz porque es de opciones. Como tiene «Evaluar con IA» activo, la IA puede interpretar la elección y proponer la siguiente pregunta.</div>
+    <button type="button" class="btn btn-link text-muted px-0">← Regresar</button>
+  </section>
+
+  <!-- PANTALLA 5 -->
+  <section class="pantalla">
+    <div class="etiqueta-paso mb-2">Pantalla 5 · Pregunta de texto sin narración ni orientación</div>
+    <div class="progress progreso mb-2"><div class="progress-bar" style="width:100%; background:#f7931e;"></div></div>
+    <div class="small text-muted mb-3">Pregunta 3 de 3</div>
+
+    <h2 class="h5 mb-3">Escribe el primer paso concreto que darás esta semana.</h2>
+    <textarea class="form-control mb-3" rows="3"></textarea>
+    <div class="d-grid gap-2 mb-3">
+      <button class="btn btn-outline-primary" disabled><i class="bi bi-mic"></i> Responder hablando</button>
+    </div>
+    <button class="btn btn-arjuna">Continuar</button>
+
+    <div class="pie-anotacion anotacion">
+      <strong>Qué pasa aquí:</strong> sin orientación ni narración, la pregunta aparece solo en texto. El botón de voz sigue disponible para responder hablando; al activarlo, Arjuna escucha y no habla primero.
+    </div>
+  </section>
+
+  <!-- RESUMEN DEL ADMIN -->
+  <section class="pantalla">
+    <div class="etiqueta-paso mb-2">Lo que configura el admin para este ejemplo</div>
+    <div class="table-responsive"><table class="table table-sm align-middle mb-0" style="font-size:.78rem; --bs-table-cell-padding-x:.35rem;">
+      <thead><tr><th style="white-space:nowrap">Pregunta</th><th style="white-space:nowrap">Tipo</th><th style="white-space:nowrap">Orienta</th><th style="white-space:nowrap">Narra</th><th style="white-space:nowrap">IA</th><th style="white-space:nowrap">Voz</th></tr></thead>
+      <tbody style="white-space:nowrap">
+        <tr><td>1 · Área</td><td>Corta</td><td>Sí</td><td>Sí</td><td>Sí</td><td>Sí</td></tr>
+        <tr><td>2 · Obstáculo</td><td>Opciones</td><td>No</td><td>No</td><td>Sí</td><td>No</td></tr>
+        <tr><td>3 · Paso</td><td>Larga</td><td>No</td><td>No</td><td>No</td><td>Sí</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+</div>
+</body>
+</html>

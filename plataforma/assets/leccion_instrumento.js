@@ -73,16 +73,17 @@
 
   function pintarCampo(campo) {
     var clave = campo.key;
-    var etiqueta = el('label', { className: 'form-label fw-semibold mb-1', 'for': 'f_' + clave, text: campo.etiqueta + (campo.requerido ? ' *' : '') });
+    var claseEtiqueta = campo.ocultar_etiqueta ? 'visually-hidden' : 'form-label pf-instr-etiqueta mb-2';
+    var etiqueta = el('label', { className: claseEtiqueta, 'for': 'f_' + clave, text: campo.etiqueta + (campo.requerido && !campo.ocultar_etiqueta ? ' *' : '') });
     var bloque = [];
     var valor = valores[clave];
 
     if (campo.tipo === 'opcion_unica') {
       var grupo = el('fieldset', { className: 'mb-3' });
-      grupo.appendChild(el('legend', { className: 'form-label fw-semibold mb-1 fs-6', text: campo.etiqueta + (campo.requerido ? ' *' : '') }));
+      grupo.appendChild(el('legend', { className: campo.ocultar_etiqueta ? 'visually-hidden' : 'form-label pf-instr-etiqueta mb-2 fs-6', text: campo.etiqueta }));
       campo.opciones.forEach(function (op, i) {
         var id = 'f_' + clave + '_' + i;
-        grupo.appendChild(el('div', { className: 'form-check' }, [
+        grupo.appendChild(el('div', { className: 'form-check pf-instr-opcion' }, [
           el('input', { type: 'radio', className: 'form-check-input', name: 'f_' + clave, id: id, value: op.value, checked: valor === op.value, dataset: { campo: clave, tipo: 'opcion_unica' } }),
           el('label', { className: 'form-check-label', 'for': id, text: op.label })
         ]));
@@ -97,10 +98,10 @@
       contenedor.appendChild(etiqueta);
       for (var i = 0; i < cantidad; i++) {
         (function (indice) {
-          contenedor.appendChild(el('div', { className: 'input-group mb-2' }, [
-            el('span', { className: 'input-group-text', text: String(indice + 1) }),
-            el('input', { type: 'text', className: 'form-control', maxlength: '300', value: lista[indice] || '', id: indice === 0 ? 'f_' + clave : null, dataset: { campo: clave, lista: String(indice) } }),
-            el('button', { type: 'button', className: 'btn btn-outline-secondary', text: '✕', 'aria-label': 'Quitar', dataset: { quitar: clave, idx: String(indice) } })
+          contenedor.appendChild(el('div', { className: 'd-flex align-items-center gap-2 mb-2 pf-instr-item' }, [
+            el('span', { className: 'pf-instr-num', 'aria-hidden': 'true', text: String((campo.inicio || 1) + indice) }),
+            el('input', { type: 'text', className: 'form-control pf-instr-caja', maxlength: '300', value: lista[indice] || '', 'aria-label': campo.etiqueta + ' ' + ((campo.inicio || 1) + indice), id: indice === 0 ? 'f_' + clave : null, dataset: { campo: clave, lista: String(indice) } }),
+            el('button', { type: 'button', className: 'btn btn-sm btn-link text-muted', text: '✕', 'aria-label': 'Quitar', dataset: { quitar: clave, idx: String(indice) } })
           ]));
         })(i);
       }
@@ -110,11 +111,11 @@
       bloque.push(contenedor);
     } else if (campo.tipo === 'texto_largo') {
       bloque.push(etiqueta);
-      bloque.push(el('textarea', { className: 'form-control mb-3', id: 'f_' + clave, rows: '4', maxlength: '3000', dataset: { campo: clave, tipo: 'texto' } }));
+      bloque.push(el('textarea', { className: 'form-control pf-instr-caja mb-3', id: 'f_' + clave, rows: '6', maxlength: '3000', dataset: { campo: clave, tipo: 'texto' } }));
       bloque[bloque.length - 1].value = valor || '';
     } else {
       bloque.push(etiqueta);
-      bloque.push(el('input', { type: 'text', className: 'form-control mb-3', id: 'f_' + clave, maxlength: '300', value: valor || '', dataset: { campo: clave, tipo: 'texto' } }));
+      bloque.push(el('input', { type: 'text', className: 'form-control pf-instr-caja mb-3', id: 'f_' + clave, maxlength: '300', value: valor || '', dataset: { campo: clave, tipo: 'texto' } }));
     }
 
     var contenido = [];
@@ -126,45 +127,100 @@
     return el('div', { className: 'pf-instr-campo' + (errores[clave] ? ' border border-danger rounded p-2' : ''), dataset: { bloque: clave } }, contenido);
   }
 
+  // Bloques de contenido de la página (todo con textContent).
+  function pintarBloque(b) {
+    if (b.tipo === 'titulo') return el('h3', { className: 'pf-instr-titulo', text: b.texto });
+    if (b.tipo === 'subtitulo') return el('h4', { className: 'pf-instr-subtitulo', text: b.texto });
+    if (b.tipo === 'llamado') return el('p', { className: 'pf-instr-llamado', text: b.texto });
+    if (b.tipo === 'parrafo') return el('p', { className: b.enfasis ? 'pf-instr-enfasis' : 'pf-instr-parrafo', text: b.texto });
+    if (b.tipo === 'cita') {
+      return el('figure', { className: 'pf-instr-cita' }, [
+        b.etiqueta ? el('span', { className: 'pf-instr-cita-etiqueta', text: b.etiqueta }) : null,
+        el('blockquote', { className: 'mb-0', text: b.texto })
+      ]);
+    }
+    if (b.tipo === 'nota') {
+      return el('aside', { className: 'pf-instr-nota pf-instr-nota-' + (b.color || 'amarillo') }, [
+        b.titulo ? el('strong', { className: 'd-block mb-1', text: b.titulo }) : null,
+        b.texto ? el('div', { style: 'white-space:pre-line', text: b.texto }) : null
+      ]);
+    }
+    if (b.tipo === 'lista') {
+      var lista = el(b.numerada ? 'ol' : 'ul', { className: 'pf-instr-lista ' + (b.numerada ? 'pf-instr-lista-num' : 'pf-instr-lista-vin') });
+      b.items.forEach(function (item, i) {
+        lista.appendChild(el('li', null, [
+          el('span', { className: 'pf-instr-marca', 'aria-hidden': 'true', text: b.numerada ? String(i + 1) : '' }),
+          el('span', { text: item })
+        ]));
+      });
+      return lista;
+    }
+    return null;
+  }
+
   function pintarPagina() {
     var p = estado.pagina;
+    var cuaderno = estado.estilo === 'cuaderno';
+    var portada = p.variante === 'portada';
     cont.textContent = '';
     valores = Object.assign({}, estado.valores || {});
-    // Se guarda el valor real de cada campo visible para no perder lo escrito al re-pintar.
 
-    var progreso = el('div', { className: 'mb-3' }, [
+    cont.appendChild(el('div', { className: 'mb-3' }, [
       el('div', { className: 'small text-muted mb-1', text: 'Paso ' + estado.paso.actual + ' de ' + estado.paso.total }),
       el('div', { className: 'progress', style: 'height:6px' }, [
         el('div', { className: 'progress-bar', role: 'progressbar', style: 'width:' + Math.round(100 * estado.paso.actual / estado.paso.total) + '%' })
       ])
-    ]);
-    cont.appendChild(progreso);
-    cont.appendChild(el('h3', { className: 'h5 mb-2', text: p.titulo }));
-    if (p.texto) cont.appendChild(el('p', { className: 'mb-3', style: 'white-space:pre-line', text: p.texto }));
+    ]));
+    if (Object.keys(errores).length) {
+      cont.appendChild(el('div', { className: 'alert alert-danger py-2', role: 'alert', text: 'Revisa los campos marcados para continuar.' }));
+    }
 
+    // Preguntas (con panel sobre imagen si la página la tiene y no es portada).
     var campos = el('div', { className: 'pf-instr-campos' });
     p.campos.forEach(function (campo) {
       if (cumple(campo.condicion)) campos.appendChild(pintarCampo(campo));
     });
-
-    if (p.imagen) {
-      var escenario = el('div', { className: 'pf-instr-escenario tiene-imagen mb-3' });
-      escenario.appendChild(el('img', { className: 'pf-instr-imagen', src: base + '/' + p.imagen, alt: '', loading: 'lazy' }));
-      escenario.appendChild(el('div', { className: 'pf-instr-panel', dataset: { ancla: p.overlay || 'centro' } }, [campos]));
-      cont.appendChild(escenario);
-    } else {
-      cont.appendChild(el('div', { className: 'mb-3' }, [campos]));
+    var bloquePreguntas = campos;
+    if (p.imagen && !portada) {
+      bloquePreguntas = el('div', { className: 'pf-instr-escenario' + (p.campos.length ? ' tiene-imagen' : '') + ' mb-3' }, [
+        el('img', { className: 'pf-instr-imagen', src: base + '/' + p.imagen, alt: '' }),
+        p.campos.length ? el('div', { className: 'pf-instr-panel', dataset: { ancla: p.overlay || 'centro' } }, [campos]) : null
+      ]);
     }
 
-    if (Object.keys(errores).length) {
-      cont.insertBefore(el('div', { className: 'alert alert-danger py-2', role: 'alert', text: 'Revisa los campos marcados para continuar.' }), cont.firstChild);
+    var hoja = el('div', { className: (cuaderno ? 'pf-cuaderno' : 'pf-instr-simple') + (portada ? ' pf-cuaderno-portada' : '') });
+    if (cuaderno && !portada) {
+      hoja.appendChild(el('div', { className: 'pf-cuaderno-cabecera' }, [
+        el('span', { text: estado.encabezado || '' }),
+        raiz.dataset.logo ? el('img', { src: raiz.dataset.logo, alt: 'Arjuna', className: 'pf-cuaderno-logo' }) : null
+      ]));
     }
+    var cuerpo = el('div', { className: cuaderno ? 'pf-cuaderno-cuerpo' : '' });
+    if (portada && p.imagen) cuerpo.appendChild(el('img', { className: 'pf-cuaderno-portada-img', src: base + '/' + p.imagen, alt: '' }));
+    cuerpo.appendChild(el('h3', { className: portada ? 'pf-cuaderno-portada-titulo' : 'pf-instr-titulo', text: p.titulo }));
+    if (p.texto) cuerpo.appendChild(el('p', { className: 'pf-instr-parrafo', style: 'white-space:pre-line', text: p.texto }));
 
-    var nav = el('div', { className: 'd-flex justify-content-between gap-2 flex-wrap mt-3' }, [
+    var colocadas = false;
+    (p.bloques || []).forEach(function (b) {
+      if (b.tipo === 'preguntas') { cuerpo.appendChild(bloquePreguntas); colocadas = true; return; }
+      var n = pintarBloque(b);
+      if (n) cuerpo.appendChild(n);
+    });
+    if (!colocadas) cuerpo.appendChild(bloquePreguntas);
+    hoja.appendChild(cuerpo);
+
+    if (cuaderno) {
+      hoja.appendChild(el('div', { className: 'pf-cuaderno-pie' }, [
+        el('span', { text: portada ? '' : (estado.pie || '') }),
+        el('span', { text: portada ? '' : String(p.numero || estado.paso.actual) })
+      ]));
+    }
+    cont.appendChild(hoja);
+
+    cont.appendChild(el('div', { className: 'd-flex justify-content-between gap-2 flex-wrap mt-3' }, [
       el('button', { type: 'button', className: 'btn btn-outline-secondary', text: '← Anterior', disabled: p.primera, dataset: { nav: 'anterior' } }),
-      el('button', { type: 'button', className: 'btn btn-warning', text: p.ultima ? 'Terminar' : 'Siguiente →', dataset: { nav: 'avanzar' } })
-    ]);
-    cont.appendChild(nav);
+      el('button', { type: 'button', className: 'btn btn-warning fw-semibold', text: p.ultima ? 'Terminar' : 'Siguiente →', dataset: { nav: 'avanzar' } })
+    ]));
   }
 
   function pintarCompletado() {

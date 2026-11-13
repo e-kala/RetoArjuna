@@ -15,6 +15,7 @@ require_once __DIR__ . '/wizard_procesos.php';
 const LECCION_INSTRUMENTO_TIPOS = ['texto_corto', 'texto_largo', 'opcion_unica', 'lista_textos'];
 const LECCION_INSTRUMENTO_ANCLAS = ['arriba-izquierda', 'arriba-centro', 'arriba-derecha', 'centro-izquierda', 'centro', 'centro-derecha', 'abajo-izquierda', 'abajo-centro', 'abajo-derecha'];
 const LECCION_INSTRUMENTO_OPERADORES = ['igual', 'distinto', 'no_vacio'];
+const LECCION_INSTRUMENTO_BLOQUES = ['parrafo', 'titulo', 'subtitulo', 'cita', 'nota', 'lista', 'llamado', 'preguntas'];
 const LECCION_INSTRUMENTO_CARPETA_IMAGENES = 'uploads/leccion_instrumento/';
 
 function leccion_instrumento_asegurar_esquema(mysqli $conn): void
@@ -127,6 +128,56 @@ function leccion_instrumento_condicion_valida($condicion, array $camposPrevios, 
 }
 
 /**
+ * Bloques de contenido de una página (solo datos, nunca HTML). El bloque
+ * «preguntas» marca dónde van las preguntas; si no está, van al final.
+ */
+function leccion_instrumento_bloques_validos($entrada, array $variablesDisponibles, string $contexto): array
+{
+    if ($entrada === null || $entrada === '') return [];
+    if (!is_array($entrada) || count($entrada) > 20) {
+        throw new RuntimeException(ucfirst("$contexto tiene demasiados bloques de contenido (máximo 20)."));
+    }
+    $bloques = [];
+    $hayPreguntas = false;
+    foreach (array_values($entrada) as $k => $b) {
+        $ctx = 'el bloque ' . ($k + 1) . " de $contexto";
+        $tipo = is_array($b) ? (string) ($b['tipo'] ?? '') : '';
+        if (!in_array($tipo, LECCION_INSTRUMENTO_BLOQUES, true)) {
+            throw new RuntimeException(ucfirst("$ctx tiene un tipo no válido."));
+        }
+        $limpio = ['tipo' => $tipo];
+        if ($tipo === 'preguntas') {
+            if ($hayPreguntas) throw new RuntimeException(ucfirst("$contexto solo puede indicar una vez dónde van las preguntas."));
+            $hayPreguntas = true;
+        } elseif ($tipo === 'lista') {
+            $items = [];
+            foreach ((array) ($b['items'] ?? []) as $item) {
+                $t = leccion_instrumento_texto($item, 300);
+                if ($t !== '') $items[] = $t;
+            }
+            if (!$items || count($items) > 15) throw new RuntimeException(ucfirst("$ctx necesita entre 1 y 15 elementos."));
+            leccion_instrumento_validar_textos_variables(implode(' ', $items), $variablesDisponibles, ucfirst($ctx));
+            $limpio['items'] = $items;
+            $limpio['numerada'] = !empty($b['numerada']);
+        } else {
+            $limpio['texto'] = leccion_instrumento_texto($b['texto'] ?? '', 2000, true);
+            if ($tipo === 'cita') $limpio['etiqueta'] = leccion_instrumento_texto($b['etiqueta'] ?? '', 80);
+            if ($tipo === 'nota') {
+                $limpio['titulo'] = leccion_instrumento_texto($b['titulo'] ?? '', 150);
+                $limpio['color'] = ($b['color'] ?? '') === 'verde' ? 'verde' : 'amarillo';
+            }
+            if ($tipo === 'parrafo') $limpio['enfasis'] = !empty($b['enfasis']);
+            if ($limpio['texto'] === '' && ($limpio['titulo'] ?? '') === '') {
+                throw new RuntimeException(ucfirst("$ctx está vacío."));
+            }
+            leccion_instrumento_validar_textos_variables($limpio['texto'] . ' ' . ($limpio['titulo'] ?? '') . ' ' . ($limpio['etiqueta'] ?? ''), $variablesDisponibles, ucfirst($ctx));
+        }
+        $bloques[] = $limpio;
+    }
+    return $bloques;
+}
+
+/**
  * Valida y limpia el documento completo. Devuelve el documento normalizado
  * listo para guardarse o lanza RuntimeException con un mensaje para el admin.
  */
@@ -172,6 +223,8 @@ function leccion_instrumento_normalizar($entrada): array
         }
 
         $condicionPagina = leccion_instrumento_condicion_valida($paginaEntrada['condicion'] ?? null, $camposPrevios, $contextoPagina);
+        $variante = ($paginaEntrada['variante'] ?? '') === 'portada' ? 'portada' : 'normal';
+        $bloquesPagina = leccion_instrumento_bloques_validos($paginaEntrada['bloques'] ?? [], $variablesDisponibles, $contextoPagina);
 
         $camposEntrada = $paginaEntrada['campos'] ?? [];
         if (!is_array($camposEntrada) || count($camposEntrada) > 20) {
@@ -208,6 +261,7 @@ function leccion_instrumento_normalizar($entrada): array
             $opciones = [];
             $min = 0;
             $max = 1;
+            $inicio = 1;
             if ($tipo === 'opcion_unica') {
                 $opcionesEntrada = $campoEntrada['opciones'] ?? [];
                 if (!is_array($opcionesEntrada) || count($opcionesEntrada) < 2 || count($opcionesEntrada) > 12) {
@@ -228,6 +282,8 @@ function leccion_instrumento_normalizar($entrada): array
                 if ($min < 0 || $max < 1 || $max > 10 || $min > $max) {
                     throw new RuntimeException("Los límites de la lista en $contextoCampo no son válidos (máximo 10 elementos).");
                 }
+                // Numeración visible: permite continuar una lista en otra página (3, 4, 5…).
+                $inicio = max(1, min(20, (int) ($campoEntrada['inicio'] ?? 1)));
             }
 
             $condicionCampo = leccion_instrumento_condicion_valida($campoEntrada['condicion'] ?? null, $camposPrevios, $contextoCampo);
@@ -238,10 +294,12 @@ function leccion_instrumento_normalizar($entrada): array
                 'etiqueta' => $etiqueta,
                 'ayuda' => $ayuda,
                 'requerido' => !empty($campoEntrada['requerido']),
+                'ocultar_etiqueta' => !empty($campoEntrada['ocultar_etiqueta']),
                 'variable' => $variable,
                 'opciones' => $opciones,
                 'min' => $min,
                 'max' => $max,
+                'inicio' => $inicio,
                 'condicion' => $condicionCampo,
             ];
             $campos[] = $campo;
@@ -260,6 +318,8 @@ function leccion_instrumento_normalizar($entrada): array
             'texto' => $texto,
             'imagen' => $imagen,
             'overlay' => $ancla,
+            'variante' => $variante,
+            'bloques' => $bloquesPagina,
             'condicion' => $condicionPagina,
             'campos' => $campos,
         ];
@@ -268,21 +328,26 @@ function leccion_instrumento_normalizar($entrada): array
     $miProceso = null;
     $miProcesoEntrada = $entrada['mi_proceso'] ?? null;
     if (is_array($miProcesoEntrada) && array_filter($miProcesoEntrada)) {
-        $miProceso = ['area' => '', 'cambio' => '', 'acciones' => ''];
-        foreach (['area', 'cambio', 'acciones'] as $rol) {
+        $miProceso = ['area' => '', 'area_detalle' => '', 'cambio' => '', 'acciones' => []];
+        // área / área escrita aparte / cambio: una variable de texto u opción cada una.
+        foreach (['area', 'area_detalle', 'cambio'] as $rol) {
             $variable = trim((string) ($miProcesoEntrada[$rol] ?? ''));
             if ($variable === '') continue;
             if (!isset($variablesDisponibles[$variable])) {
                 throw new RuntimeException("Mi proceso usa la variable «$variable» que no existe.");
             }
-            $tipoVariable = $variablesDisponibles[$variable];
-            if ($rol === 'acciones' && $tipoVariable !== 'lista_textos') {
-                throw new RuntimeException('La variable de acciones de Mi proceso debe ser una lista.');
-            }
-            if ($rol !== 'acciones' && $tipoVariable === 'lista_textos') {
+            if ($variablesDisponibles[$variable] === 'lista_textos') {
                 throw new RuntimeException("La variable de «$rol» en Mi proceso no puede ser una lista.");
             }
             $miProceso[$rol] = $variable;
+        }
+        // acciones: una o varias listas (p. ej. una lista que continúa en otra página).
+        $acciones = $miProcesoEntrada['acciones'] ?? [];
+        foreach (array_filter(array_map('trim', is_array($acciones) ? array_map('strval', $acciones) : [(string) $acciones])) as $variable) {
+            if (($variablesDisponibles[$variable] ?? '') !== 'lista_textos') {
+                throw new RuntimeException("Las acciones de Mi proceso deben ser listas («$variable» no lo es).");
+            }
+            if (!in_array($variable, $miProceso['acciones'], true)) $miProceso['acciones'][] = $variable;
         }
         if ($miProceso['area'] === '' || $miProceso['cambio'] === '') {
             throw new RuntimeException('Para usar Mi proceso elige la variable de área y la de cambio.');
@@ -292,6 +357,9 @@ function leccion_instrumento_normalizar($entrada): array
     return [
         'version' => 1,
         'titulo' => leccion_instrumento_texto($entrada['titulo'] ?? '', 200) ?: 'Instrumento interactivo',
+        'estilo' => ($entrada['estilo'] ?? '') === 'cuaderno' ? 'cuaderno' : 'simple',
+        'encabezado' => leccion_instrumento_texto($entrada['encabezado'] ?? '', 60),
+        'pie' => leccion_instrumento_texto($entrada['pie'] ?? '', 80),
         'paginas' => $paginas,
         'mi_proceso' => $miProceso,
     ];
@@ -571,6 +639,9 @@ function leccion_instrumento_estado_para_cliente(mysqli $conn, array $instrument
     $respuesta = [
         'success' => true,
         'titulo' => $documento['titulo'],
+        'estilo' => $documento['estilo'] ?? 'simple',
+        'encabezado' => $documento['encabezado'] ?? '',
+        'pie' => $documento['pie'] ?? '',
         'completado' => $completado,
         'paso' => ['actual' => $posicion + 1, 'total' => count($visibles)],
         'pagina' => null,
@@ -593,17 +664,32 @@ function leccion_instrumento_estado_para_cliente(mysqli $conn, array $instrument
             'etiqueta' => leccion_instrumento_resolver_texto($campo['etiqueta'], $documento, $valores),
             'ayuda' => leccion_instrumento_resolver_texto($campo['ayuda'], $documento, $valores),
             'requerido' => $campo['requerido'],
+            'ocultar_etiqueta' => !empty($campo['ocultar_etiqueta']),
             'opciones' => $campo['opciones'],
             'min' => $campo['min'],
             'max' => $campo['max'],
+            'inicio' => (int) ($campo['inicio'] ?? 1),
             'condicion' => $campo['condicion'],
         ];
         $respuesta['valores'][$campo['key']] = $valores[$campo['key']] ?? ($campo['tipo'] === 'lista_textos' ? [] : '');
     }
+    // Bloques con variables ya resueltas (texto plano; el cliente los pinta con textContent).
+    $resolver = static fn(string $t) => leccion_instrumento_resolver_texto($t, $documento, $valores);
+    $bloques = [];
+    foreach ($pagina['bloques'] ?? [] as $bloque) {
+        foreach (['texto', 'titulo', 'etiqueta'] as $prop) {
+            if (isset($bloque[$prop])) $bloque[$prop] = $resolver($bloque[$prop]);
+        }
+        if (isset($bloque['items'])) $bloque['items'] = array_map($resolver, $bloque['items']);
+        $bloques[] = $bloque;
+    }
     $respuesta['pagina'] = [
         'key' => $pagina['key'],
-        'titulo' => leccion_instrumento_resolver_texto($pagina['titulo'], $documento, $valores),
-        'texto' => leccion_instrumento_resolver_texto($pagina['texto'], $documento, $valores),
+        'numero' => $indiceActual + 1,
+        'variante' => $pagina['variante'] ?? 'normal',
+        'titulo' => $resolver($pagina['titulo']),
+        'texto' => $resolver($pagina['texto']),
+        'bloques' => $bloques,
         'imagen' => $pagina['imagen'],
         'overlay' => $pagina['overlay'],
         'campos' => $campos,
@@ -623,20 +709,27 @@ function leccion_instrumento_resumen(array $documento, array $valores): array
             if ($campo['variable'] !== '') $porVariable[$campo['variable']] = $campo;
         }
     }
-    // Texto legible (etiqueta de la opción, no su clave interna) de la variable pedida.
-    $leer = static function (?string $variable) use ($porVariable, $valores) {
-        if (!$variable || !isset($porVariable[$variable])) return null;
+    // Texto legible (etiqueta de la opción, no su clave interna) de la variable pedida; '' si no hay respuesta.
+    $leer = static function (?string $variable) use ($porVariable, $valores): string {
+        if (!$variable || !isset($porVariable[$variable])) return '';
         $campo = $porVariable[$variable];
-        return leccion_instrumento_texto_respuesta($campo, $valores[$campo['key']] ?? null);
+        $valor = $valores[$campo['key']] ?? null;
+        if (leccion_instrumento_valor_vacio($valor)) return '';
+        return trim(leccion_instrumento_texto_respuesta($campo, $valor));
     };
     $acciones = [];
-    if (!empty($mi['acciones']) && isset($porVariable[$mi['acciones']])) {
-        $campoAcciones = $porVariable[$mi['acciones']];
-        $acciones = array_values(array_filter(array_map('strval', (array) ($valores[$campoAcciones['key']] ?? [])), static fn($v) => trim($v) !== ''));
+    $variablesAcciones = is_array($mi['acciones'] ?? null) ? $mi['acciones'] : array_filter([(string) ($mi['acciones'] ?? '')]);
+    foreach ($variablesAcciones as $variable) {
+        if (!isset($porVariable[$variable])) continue;
+        foreach ((array) ($valores[$porVariable[$variable]['key']] ?? []) as $accion) {
+            if (trim((string) $accion) !== '') $acciones[] = (string) $accion;
+        }
     }
+    // Si el estudiante escribió un área propia (p. ej. eligió «Otra»), esa manda.
+    $area = $leer($mi['area_detalle'] ?? null) ?: $leer($mi['area'] ?? null);
     return [
-        'area' => trim((string) ($leer($mi['area'] ?? null) ?? '')),
-        'cambio' => trim((string) ($leer($mi['cambio'] ?? null) ?? '')),
+        'area' => $area,
+        'cambio' => $leer($mi['cambio'] ?? null),
         'acciones' => $acciones,
     ];
 }

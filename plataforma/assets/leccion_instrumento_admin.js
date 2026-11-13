@@ -30,7 +30,7 @@
   var imagenBase = raiz.dataset.imagenBase || '';
   var estadoEl = document.getElementById('instrumentoEstado');
 
-  var doc = { titulo: '', paginas: [], mi_proceso: null };
+  var doc = { titulo: '', estilo: 'simple', encabezado: '', pie: '', paginas: [], mi_proceso: null };
   var activo = false;
 
   function clave(prefijo) {
@@ -47,10 +47,10 @@
   }
 
   function nuevaPagina() {
-    return { key: clave('p'), titulo: 'Nueva página', texto: '', imagen: '', overlay: 'centro', condicion: null, campos: [] };
+    return { key: clave('p'), titulo: 'Nueva página', texto: '', imagen: '', overlay: 'centro', variante: 'normal', bloques: [], condicion: null, campos: [] };
   }
   function nuevoCampo(tipo) {
-    var c = { key: clave('c'), tipo: tipo, etiqueta: 'Nueva pregunta', ayuda: '', requerido: false, variable: '', opciones: [], min: 0, max: 5, condicion: null };
+    var c = { key: clave('c'), tipo: tipo, etiqueta: 'Nueva pregunta', ayuda: '', requerido: false, ocultar_etiqueta: false, variable: '', opciones: [], min: 0, max: 5, inicio: 1, condicion: null };
     if (tipo === 'opcion_unica') {
       c.opciones = [{ value: clave('o'), label: 'Opción 1' }, { value: clave('o'), label: 'Opción 2' }];
     }
@@ -96,9 +96,10 @@
     if (doc.mi_proceso) {
       var vars = {};
       todosLosCampos().forEach(function (c) { if (c.variable) vars[c.variable] = c; });
-      ['area', 'cambio', 'acciones'].forEach(function (rol) {
+      ['area', 'area_detalle', 'cambio'].forEach(function (rol) {
         if (doc.mi_proceso[rol] && !vars[doc.mi_proceso[rol]]) doc.mi_proceso[rol] = '';
       });
+      doc.mi_proceso.acciones = (doc.mi_proceso.acciones || []).filter(function (v) { return vars[v] && vars[v].tipo === 'lista_textos'; });
     }
   }
 
@@ -109,8 +110,11 @@
       salida = JSON.stringify({
         version: 1,
         titulo: doc.titulo,
+        estilo: doc.estilo,
+        encabezado: doc.encabezado,
+        pie: doc.pie,
         paginas: doc.paginas,
-        mi_proceso: doc.mi_proceso && (doc.mi_proceso.area || doc.mi_proceso.cambio || doc.mi_proceso.acciones) ? doc.mi_proceso : null
+        mi_proceso: doc.mi_proceso && (doc.mi_proceso.area || doc.mi_proceso.cambio || doc.mi_proceso.acciones.length) ? doc.mi_proceso : null
       });
     }
     salidaJson.value = salida;
@@ -190,6 +194,10 @@
         el('div', { className: 'col-md-3 pb-2' }, [el('div', { className: 'form-check' }, [
           el('input', { type: 'checkbox', className: 'form-check-input', id: 'req_' + c.key, checked: c.requerido, dataset: Object.assign({ prop: 'requerido' }, d) }),
           el('label', { className: 'form-check-label small', 'for': 'req_' + c.key, text: 'Obligatoria' })
+        ])]),
+        el('div', { className: 'col-md-5 pb-2' }, [el('div', { className: 'form-check' }, [
+          el('input', { type: 'checkbox', className: 'form-check-input', id: 'ocu_' + c.key, checked: c.ocultar_etiqueta, dataset: Object.assign({ prop: 'ocultar_etiqueta' }, d) }),
+          el('label', { className: 'form-check-label small', 'for': 'ocu_' + c.key, text: 'No mostrar el enunciado (el texto de la página ya lo pregunta)' })
         ])])
       ])
     ];
@@ -206,8 +214,9 @@
     }
     if (c.tipo === 'lista_textos') {
       cuerpo.push(el('div', { className: 'row g-2' }, [
-        el('div', { className: 'col-6' }, [campoForm('Mínimo', input(c.min, Object.assign({ prop: 'min' }, d), 'number'))]),
-        el('div', { className: 'col-6' }, [campoForm('Máximo (1–10)', input(c.max, Object.assign({ prop: 'max' }, d), 'number'))])
+        el('div', { className: 'col-4' }, [campoForm('Mínimo', input(c.min, Object.assign({ prop: 'min' }, d), 'number'))]),
+        el('div', { className: 'col-4' }, [campoForm('Máximo (1–10)', input(c.max, Object.assign({ prop: 'max' }, d), 'number'))]),
+        el('div', { className: 'col-4' }, [campoForm('Numerar desde', input(c.inicio || 1, Object.assign({ prop: 'inicio' }, d), 'number'), 'Para continuar una lista de otra página (3, 4, 5…).')])
       ]));
     }
     cuerpo.push(el('div', { className: 'small text-muted mb-1', text: 'Mostrar esta pregunta solo si…' }));
@@ -223,9 +232,78 @@
     ]);
   }
 
+  var TIPOS_BLOQUE = {
+    parrafo: 'Párrafo', titulo: 'Título', subtitulo: 'Subtítulo', cita: 'Cita', nota: 'Nota (recuadro)',
+    lista: 'Lista', llamado: 'Llamado amarillo', preguntas: '↳ Aquí van las preguntas'
+  };
+  function nuevoBloque(tipo) {
+    if (tipo === 'lista') return { tipo: 'lista', items: ['Elemento'], numerada: false };
+    if (tipo === 'nota') return { tipo: 'nota', titulo: 'Título de la nota', texto: '', color: 'amarillo' };
+    if (tipo === 'cita') return { tipo: 'cita', etiqueta: 'REFERENCIA', texto: '“Texto de la cita.”' };
+    if (tipo === 'preguntas') return { tipo: 'preguntas' };
+    return { tipo: tipo, texto: 'Texto', enfasis: false };
+  }
+  // Bloques de contenido: se editan como datos (sin HTML) y se muestran en ese orden.
+  function construirBloques(p, pIdx) {
+    p.bloques = p.bloques || [];
+    var caja = el('div', { className: 'border rounded p-2 mb-2', style: 'background:#fbfaf7' }, [
+      el('div', { className: 'small fw-semibold mb-2', text: 'Contenido de la página (en orden)' })
+    ]);
+    p.bloques.forEach(function (b, bIdx) {
+      var d = { p: pIdx, b: bIdx };
+      var fila = [el('div', { className: 'd-flex justify-content-between align-items-center mb-1' }, [
+        el('span', { className: 'badge text-bg-light border', text: TIPOS_BLOQUE[b.tipo] || b.tipo }),
+        el('span', { className: 'd-flex gap-1' }, [
+          botonMini('↑', Object.assign({ accion: 'subir-bloque' }, d)),
+          botonMini('↓', Object.assign({ accion: 'bajar-bloque' }, d)),
+          botonMini('✕', Object.assign({ accion: 'quitar-bloque' }, d), 'btn-outline-danger')
+        ])
+      ])];
+      if (b.tipo === 'cita') fila.push(input(b.etiqueta, Object.assign({ bprop: 'etiqueta' }, d)));
+      if (b.tipo === 'nota') {
+        fila.push(input(b.titulo, Object.assign({ bprop: 'titulo' }, d)));
+        var color = el('select', { className: 'form-select form-select-sm mt-1', dataset: Object.assign({ bprop: 'color' }, d) });
+        [['amarillo', 'Borde amarillo'], ['verde', 'Borde verde']].forEach(function (c) { color.appendChild(el('option', { value: c[0], text: c[1], selected: b.color === c[0] })); });
+        fila.push(color);
+      }
+      if (b.tipo === 'lista') {
+        var ta = el('textarea', { className: 'form-control form-control-sm', rows: 3, dataset: Object.assign({ bprop: 'items' }, d) });
+        ta.value = (b.items || []).join('\n');
+        fila.push(ta);
+        fila.push(el('div', { className: 'form-text', text: 'Un elemento por línea.' }));
+        fila.push(el('div', { className: 'form-check' }, [
+          el('input', { type: 'checkbox', className: 'form-check-input', id: 'num_' + pIdx + '_' + bIdx, checked: b.numerada, dataset: Object.assign({ bprop: 'numerada' }, d) }),
+          el('label', { className: 'form-check-label small', 'for': 'num_' + pIdx + '_' + bIdx, text: 'Numerada (círculos 1, 2, 3)' })
+        ]));
+      } else if (b.tipo !== 'preguntas') {
+        var t = el('textarea', { className: 'form-control form-control-sm mt-1', rows: 2, dataset: Object.assign({ bprop: 'texto' }, d) });
+        t.value = b.texto || '';
+        fila.push(t);
+        if (b.tipo === 'parrafo') fila.push(el('div', { className: 'form-check' }, [
+          el('input', { type: 'checkbox', className: 'form-check-input', id: 'enf_' + pIdx + '_' + bIdx, checked: b.enfasis, dataset: Object.assign({ bprop: 'enfasis' }, d) }),
+          el('label', { className: 'form-check-label small', 'for': 'enf_' + pIdx + '_' + bIdx, text: 'En negritas' })
+        ]));
+      }
+      caja.appendChild(el('div', { className: 'border-bottom pb-2 mb-2' }, fila));
+    });
+    var agregar = el('div', { className: 'd-flex gap-1 flex-wrap' });
+    Object.keys(TIPOS_BLOQUE).forEach(function (t) {
+      if (t === 'preguntas' && p.bloques.some(function (b) { return b.tipo === 'preguntas'; })) return;
+      agregar.appendChild(botonMini('+ ' + TIPOS_BLOQUE[t], { accion: 'nuevo-bloque', tipo: t, p: pIdx }));
+    });
+    caja.appendChild(agregar);
+    return caja;
+  }
+
   function construirPagina(p, pIdx) {
     var d = { p: pIdx };
     var cuerpo = [];
+    var selVariante = el('select', { className: 'form-select form-select-sm', dataset: Object.assign({ prop: 'variante' }, d) });
+    [['normal', 'Página normal'], ['portada', 'Portada (fondo oscuro, imagen arriba)']].forEach(function (v) {
+      selVariante.appendChild(el('option', { value: v[0], text: v[1], selected: (p.variante || 'normal') === v[0] }));
+    });
+    cuerpo.push(campoForm('Tipo de página', selVariante));
+    cuerpo.push(construirBloques(p, pIdx));
     cuerpo.push(campoForm('Texto de la página (opcional)', el('textarea', { className: 'form-control form-control-sm', rows: 3, dataset: Object.assign({ prop: 'texto' }, d) }, [])));
     cuerpo[cuerpo.length - 1].querySelector('textarea').value = p.texto || '';
 
@@ -295,10 +373,21 @@
       el('div', { className: 'form-text mb-2', text: 'El estudiante confirma antes de que se guarde. Elige qué variables son el área, el cambio y la lista de acciones.' })
     ]);
     if (conectado) {
+      var listas = el('div');
+      todosLosCampos().forEach(function (c) {
+        if (!c.variable || c.tipo !== 'lista_textos') return;
+        var id = 'mpacc_' + c.variable;
+        listas.appendChild(el('div', { className: 'form-check' }, [
+          el('input', { type: 'checkbox', className: 'form-check-input', id: id, value: c.variable, checked: (doc.mi_proceso.acciones || []).indexOf(c.variable) !== -1, dataset: { miAccion: '1' } }),
+          el('label', { className: 'form-check-label small', 'for': id, text: c.variable + ' — ' + (c.etiqueta || '').slice(0, 40) })
+        ]));
+      });
+      if (!listas.childNodes.length) listas.appendChild(el('div', { className: 'small text-muted', text: 'No hay listas con variable.' }));
       bloque.appendChild(el('div', { className: 'row g-2' }, [
-        el('div', { className: 'col-md-4' }, [selectorVariable('area', 'Área', false)]),
-        el('div', { className: 'col-md-4' }, [selectorVariable('cambio', 'Cambio', false)]),
-        el('div', { className: 'col-md-4' }, [selectorVariable('acciones', 'Acciones (lista)', true)])
+        el('div', { className: 'col-md-3' }, [selectorVariable('area', 'Área', false)]),
+        el('div', { className: 'col-md-3' }, [selectorVariable('area_detalle', 'Área escrita aparte (opcional)', false)]),
+        el('div', { className: 'col-md-3' }, [selectorVariable('cambio', 'Cambio', false)]),
+        el('div', { className: 'col-md-3' }, [campoForm('Acciones (una o varias listas)', listas)])
       ]));
     }
     return bloque;
@@ -312,6 +401,15 @@
         el('label', { className: 'form-check-label', 'for': 'instrActivo', text: 'Activo en esta lección' })
       ])]),
       el('div', { className: 'col-md-8' }, [campoForm('Título del instrumento', input(doc.titulo, { prop: 'titulo_doc' }))])
+    ]));
+    var selEstilo = el('select', { className: 'form-select form-select-sm', dataset: { prop: 'estilo' } });
+    [['simple', 'Simple'], ['cuaderno', 'Cuaderno (como los instrumentos en PDF)']].forEach(function (v) {
+      selEstilo.appendChild(el('option', { value: v[0], text: v[1], selected: doc.estilo === v[0] }));
+    });
+    raiz.appendChild(el('div', { className: 'row g-2 mb-3' }, [
+      el('div', { className: 'col-md-4' }, [campoForm('Estilo', selEstilo)]),
+      el('div', { className: 'col-md-4' }, [campoForm('Cabecera (estilo cuaderno)', input(doc.encabezado, { prop: 'encabezado' }))]),
+      el('div', { className: 'col-md-4' }, [campoForm('Pie de página (estilo cuaderno)', input(doc.pie, { prop: 'pie' }))])
     ]));
     doc.paginas.forEach(function (p, pIdx) { raiz.appendChild(construirPagina(p, pIdx)); });
     raiz.appendChild(el('div', { className: 'mb-3' }, [botonMini('+ Añadir página', { accion: 'nueva-pagina' }, 'btn-primary')]));
@@ -334,8 +432,14 @@
   raiz.addEventListener('input', function (e) {
     var t = e.target;
     var d = t.dataset;
-    if (!d || (!d.prop && !d.cond)) return;
+    if (!d || (!d.prop && !d.cond && !d.bprop)) return;
+    if (d.bprop === 'texto' || d.bprop === 'titulo' || d.bprop === 'etiqueta') { doc.paginas[+d.p].bloques[+d.b][d.bprop] = t.value; sincronizar(); return; }
+    if (d.bprop === 'items') { doc.paginas[+d.p].bloques[+d.b].items = t.value.split('\n').map(function (x) { return x.trim(); }).filter(Boolean); sincronizar(); return; }
+    if (d.bprop) return;
     if (d.prop === 'titulo_doc') doc.titulo = t.value;
+    else if (d.prop === 'encabezado') doc.encabezado = t.value;
+    else if (d.prop === 'pie') doc.pie = t.value;
+    else if (d.prop === 'inicio') doc.paginas[+d.p].campos[+d.f].inicio = Math.min(20, Math.max(1, parseInt(t.value, 10) || 1));
     else if (d.prop === 'titulo') doc.paginas[+d.p].titulo = t.value;
     else if (d.prop === 'texto') doc.paginas[+d.p].texto = t.value;
     else if (d.prop === 'etiqueta') doc.paginas[+d.p].campos[+d.f].etiqueta = t.value;
@@ -357,12 +461,22 @@
     var d = t.dataset;
     if (t.dataset.accion === 'activo') { activo = t.checked; sincronizar(); return; }
     if (t.dataset.accion === 'mi-proceso-toggle') {
-      doc.mi_proceso = t.checked ? { area: '', cambio: '', acciones: '' } : null;
+      doc.mi_proceso = t.checked ? { area: '', area_detalle: '', cambio: '', acciones: [] } : null;
       render();
       return;
     }
     if (d.accion === 'subir-imagen') { subirImagen(t, +d.p); return; }
-    if (d.mi) { doc.mi_proceso = doc.mi_proceso || { area: '', cambio: '', acciones: '' }; doc.mi_proceso[d.mi] = t.value; sincronizar(); return; }
+    if (d.mi) { doc.mi_proceso[d.mi] = t.value; sincronizar(); return; }
+    if (d.miAccion) {
+      var acc = (doc.mi_proceso.acciones || []).filter(function (v) { return v !== t.value; });
+      if (t.checked) acc.push(t.value);
+      doc.mi_proceso.acciones = acc; sincronizar(); return;
+    }
+    if (d.prop === 'ocultar_etiqueta') { doc.paginas[+d.p].campos[+d.f].ocultar_etiqueta = t.checked; sincronizar(); return; }
+    if (d.prop === 'variante') { doc.paginas[+d.p].variante = t.value; sincronizar(); return; }
+    if (d.prop === 'estilo') { doc.estilo = t.value; sincronizar(); return; }
+    if (d.bprop === 'numerada' || d.bprop === 'enfasis') { doc.paginas[+d.p].bloques[+d.b][d.bprop] = t.checked; sincronizar(); return; }
+    if (d.bprop === 'color') { doc.paginas[+d.p].bloques[+d.b].color = t.value; sincronizar(); return; }
     if (d.prop === 'requerido') { doc.paginas[+d.p].campos[+d.f].requerido = t.checked; sincronizar(); return; }
     if (d.prop === 'tipo') {
       var c = doc.paginas[+d.p].campos[+d.f];
@@ -415,6 +529,10 @@
     else if (a === 'quitar-opcion') doc.paginas[p].campos[f].opciones.splice(o, 1);
     else if (a === 'quitar-imagen') doc.paginas[p].imagen = '';
     else if (a === 'ancla') doc.paginas[p].overlay = b.dataset.ancla;
+    else if (a === 'nuevo-bloque') { doc.paginas[p].bloques = doc.paginas[p].bloques || []; doc.paginas[p].bloques.push(nuevoBloque(b.dataset.tipo)); }
+    else if (a === 'subir-bloque') mover(doc.paginas[p].bloques, +b.dataset.b, +b.dataset.b - 1);
+    else if (a === 'bajar-bloque') mover(doc.paginas[p].bloques, +b.dataset.b, +b.dataset.b + 1);
+    else if (a === 'quitar-bloque') doc.paginas[p].bloques.splice(+b.dataset.b, 1);
     else return;
     render();
   });
@@ -442,7 +560,14 @@
   var inicial = null;
   try { inicial = inicialEl ? JSON.parse(inicialEl.textContent || 'null') : null; } catch (err) { inicial = null; }
   if (inicial && inicial.paginas) {
-    doc = { titulo: inicial.titulo || '', paginas: inicial.paginas, mi_proceso: inicial.mi_proceso || null };
+    var mp = inicial.mi_proceso || null;
+    if (mp) {
+      // Compatibilidad: documentos anteriores guardaban «acciones» como una sola variable.
+      mp.acciones = Array.isArray(mp.acciones) ? mp.acciones : (mp.acciones ? [mp.acciones] : []);
+      mp.area_detalle = mp.area_detalle || '';
+    }
+    inicial.paginas.forEach(function (pg) { pg.bloques = pg.bloques || []; pg.variante = pg.variante || 'normal'; });
+    doc = { titulo: inicial.titulo || '', estilo: inicial.estilo || 'simple', encabezado: inicial.encabezado || '', pie: inicial.pie || '', paginas: inicial.paginas, mi_proceso: mp };
     activo = true;
   }
   render();

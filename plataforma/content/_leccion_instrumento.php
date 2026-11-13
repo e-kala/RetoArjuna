@@ -3,13 +3,16 @@
 // instrumento interactivo activo. Solo arma el contenedor y los datos; el
 // recorrido lo dibuja assets/leccion_instrumento.js con el estado que
 // devuelve backend/leccion_instrumento_api.php (que es quien decide la página).
+// Estilo «cuaderno»: replica el formato de los instrumentos en PDF (cabecera
+// negra con logo, títulos con subrayado amarillo, notas y pie con número).
 $tituloInstrumento = (string) ($instrumentoLeccion['documento']['titulo'] ?? 'Instrumento interactivo');
 ?>
 <section class="card mt-4 pf-instrumento" id="pfInstrumento"
   data-leccion-id="<?= (int) $leccionId ?>"
   data-endpoint="<?= htmlspecialchars(BASE_URL . '/backend/leccion_instrumento_api.php', ENT_QUOTES) ?>"
   data-csrf="<?= htmlspecialchars(csrf_token(), ENT_QUOTES) ?>"
-  data-base="<?= htmlspecialchars(BASE_URL, ENT_QUOTES) ?>">
+  data-base="<?= htmlspecialchars(BASE_URL, ENT_QUOTES) ?>"
+  data-logo="<?= htmlspecialchars(BASE_URL . '/assets/img/instrumento_logo_arjuna.png', ENT_QUOTES) ?>">
   <div class="card-body">
     <h2 class="h5 mb-1"><i class="bi bi-compass"></i> <?= htmlspecialchars($tituloInstrumento) ?></h2>
     <?php if (!$usuario): ?>
@@ -21,6 +24,8 @@ $tituloInstrumento = (string) ($instrumentoLeccion['documento']['titulo'] ?? 'In
   </div>
 </section>
 <style>
+  .pf-instrumento { --instr-amarillo: #ffc400; --instr-negro: #050505; --instr-crema: #f6f4ef; --instr-texto: #222; --instr-gris: #66615b; --instr-verde: #4a7c59; --instr-verde-fondo: #eeebe4; }
+
   /* Panel superpuesto sobre la imagen: 9 anclas. En móvil se apila debajo. */
   .pf-instr-escenario { position: relative; }
   .pf-instr-imagen { display: block; width: 100%; height: auto; border-radius: 12px; }
@@ -40,5 +45,51 @@ $tituloInstrumento = (string) ($instrumentoLeccion['documento']['titulo'] ?? 'In
     .pf-instr-escenario > [data-ancla="abajo-centro"]      { bottom: 12px; left: 50%; transform: translateX(-50%); }
     .pf-instr-escenario > [data-ancla="abajo-derecha"]     { bottom: 12px; right: 12px; }
   }
+
+  /* Bloques (válidos en ambos estilos) */
+  .pf-instr-titulo { font-weight: 800; font-size: 1.6rem; color: var(--instr-texto); margin: .2rem 0 1.1rem; padding-bottom: .35rem; position: relative; }
+  .pf-instr-titulo::after { content: ""; position: absolute; left: 0; bottom: 0; width: 3.6rem; height: 4px; background: var(--instr-amarillo); border-radius: 2px; }
+  .pf-instr-subtitulo { font-weight: 700; font-size: 1.2rem; color: var(--instr-texto); margin: 0 0 .9rem; }
+  .pf-instr-parrafo { color: var(--instr-gris); font-size: 1.05rem; line-height: 1.5; margin-bottom: 1rem; white-space: pre-line; }
+  .pf-instr-enfasis { color: var(--instr-texto); font-weight: 700; font-size: 1.05rem; margin-bottom: 1rem; white-space: pre-line; }
+  .pf-instr-llamado { color: var(--instr-amarillo); font-weight: 800; font-size: 1.25rem; margin: 1rem 0; }
+  .pf-instr-cita { margin: 0 0 1rem; }
+  .pf-instr-cita-etiqueta { display: inline-block; background: var(--instr-amarillo); color: #111; font-weight: 700; font-size: .78rem; letter-spacing: .02em; padding: .35rem 2.2rem; border-radius: 999px; margin-bottom: .8rem; }
+  .pf-instr-cita blockquote { font-weight: 700; font-size: 1.3rem; line-height: 1.3; color: var(--instr-texto); }
+  .pf-instr-nota { border-left: 6px solid var(--instr-amarillo); background: #fff; border-radius: 0 14px 14px 0; padding: 14px 18px; margin: 1.2rem 0; color: var(--instr-gris); }
+  .pf-instr-nota strong { color: var(--instr-texto); }
+  .pf-instr-nota-verde { border-left-color: var(--instr-verde); background: var(--instr-verde-fondo); }
+  .pf-instr-lista { list-style: none; padding-left: 0; margin: 0 0 1rem; }
+  .pf-instr-lista li { display: flex; gap: .8rem; align-items: flex-start; margin-bottom: .55rem; color: var(--instr-texto); font-size: 1.05rem; }
+  .pf-instr-lista-vin .pf-instr-marca { flex: 0 0 .7rem; height: .7rem; margin-top: .45rem; border-radius: 50%; background: var(--instr-amarillo); }
+  .pf-instr-lista-num li { margin-bottom: 1.4rem; align-items: center; }
+  .pf-instr-lista-num .pf-instr-marca, .pf-instr-num { flex: 0 0 2rem; width: 2rem; height: 2rem; border-radius: 50%; background: var(--instr-amarillo); color: #111; font-weight: 700; font-size: .85rem; display: inline-flex; align-items: center; justify-content: center; }
+
+  /* Preguntas */
+  .pf-instrumento .pf-instr-etiqueta { font-weight: 700; color: var(--instr-texto); font-size: 1.15rem; }
+  .pf-instr-caja { border-radius: 2px; border: 1px solid #cfd6dc; background: #fff; min-height: 3rem; }
+  .pf-instr-opcion { margin-bottom: .55rem; font-size: 1.05rem; }
+  .pf-instr-opcion .form-check-input { width: 1.15em; height: 1.15em; margin-top: .2em; }
+  .pf-instr-item { margin-bottom: .8rem !important; }
+
+  /* Estilo cuaderno (formato PDF) */
+  .pf-cuaderno { background: var(--instr-crema); border-radius: 14px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,.08); }
+  .pf-cuaderno-cabecera { background: var(--instr-negro); color: #fff; font-weight: 700; font-size: .85rem; letter-spacing: .02em; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; }
+  .pf-cuaderno-logo { height: 30px; width: auto; }
+  .pf-cuaderno-cuerpo { padding: 20px 22px 8px; }
+  .pf-cuaderno-pie { display: flex; justify-content: space-between; color: var(--instr-gris); font-size: .78rem; padding: 6px 22px 16px; }
+  .pf-cuaderno-portada { background: var(--instr-negro); }
+  .pf-cuaderno-portada .pf-cuaderno-cuerpo { padding: 0 22px 18px; }
+  .pf-cuaderno-portada-img { display: block; width: 100%; max-width: 560px; margin: 0 auto 1.4rem; height: auto; }
+  .pf-instrumento .pf-cuaderno-portada-titulo { color: #fff; font-weight: 800; font-size: 2.1rem; margin-bottom: .6rem; }
+  .pf-cuaderno-portada .pf-instr-subtitulo { color: var(--instr-amarillo); }
+  .pf-cuaderno-portada .pf-instr-parrafo, .pf-cuaderno-portada .pf-instr-enfasis { color: #fff; }
+  .pf-cuaderno-portada .pf-instr-llamado { font-size: .95rem; letter-spacing: .03em; }
+  .pf-cuaderno-portada .pf-cuaderno-pie { color: #9a958d; }
+  @media (max-width: 575.98px) {
+    .pf-cuaderno-cuerpo { padding: 16px 16px 6px; }
+    .pf-instr-titulo { font-size: 1.4rem; }
+    .pf-instrumento .pf-cuaderno-portada-titulo { font-size: 1.8rem; }
+  }
 </style>
-<script src="<?= htmlspecialchars(BASE_URL, ENT_QUOTES) ?>/assets/leccion_instrumento.js?v=1"></script>
+<script src="<?= htmlspecialchars(BASE_URL, ENT_QUOTES) ?>/assets/leccion_instrumento.js?v=2"></script>

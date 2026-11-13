@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../backend/audio_progreso.php';
 require_once __DIR__ . '/../backend/audio_marcadores.php';
 require_once __DIR__ . '/../backend/eventos_recurrentes.php';
+require_once __DIR__ . '/../backend/leccion_instrumento.php';
 require_once __DIR__ . '/_contenido_like.php';
 eventos_recurrentes_asegurar_esquema($conn);
 lecciones_grabaciones_asegurar_esquema($conn);
@@ -474,6 +475,15 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
             <?php endif; ?>
 
             <?php $pfTipoQuiz = 'leccion'; $pfContenidoQuizId = $leccionId; $pfQuizModal = true; include __DIR__ . '/_quiz_dinamico_contexto.php'; ?>
+
+            <?php
+            // Instrumento interactivo: solo si está activo y el usuario tiene acceso
+            // (o es vista previa/demo). Sin sesión se muestra el aviso de login.
+            $instrumentoLeccion = leccion_instrumento_obtener_por_leccion($conn, (int) $leccionId);
+            if ($instrumentoLeccion && $instrumentoLeccion['activo'] && ($tieneAcceso || $esDemo)) {
+                include __DIR__ . '/_leccion_instrumento.php';
+            }
+            ?>
 
             <?php if ($tieneAcceso): ?>
               <div class="mt-4">

@@ -1,0 +1,140 @@
+<?php
+// Endpoint del estudiante para el instrumento interactivo de una lección.
+// Acciones: estado | guardar (direccion: guardar|avanzar|anterior) | editar | mi_proceso.
+// Cada acción revalida sesión, CSRF, acceso a la lección y las reglas de cada
+// campo; el cliente nunca decide qué página sigue ni si una respuesta es válida.
+require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/leccion_instrumento.php';
+header('Content-Type: application/json');
+requerir_csrf_json();
+
+function leccion_instrumento_responder(array $datos, int $codigo = 200): void
+{
+    http_response_code($codigo);
+    echo json_encode($datos, JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+if (!is_logged_in() || empty($_SESSION['usuario_perfil_id'])) {
+    leccion_instrumento_responder(['success' => false, 'message' => 'Debes iniciar sesión para continuar.'], 401);
+}
+
+$usuarioSesion = current_user() ?? [];
+$usuarioId = (int) $_SESSION['usuario_perfil_id'];
+$usuario = ['id' => $usuarioId, 'rol' => (string) ($usuarioSesion['rol'] ?? '')];
+$leccionId = (int) ($_POST['leccion_id'] ?? 0);
+$accion = (string) ($_POST['accion'] ?? 'estado');
+
+if ($leccionId <= 0 || !leccion_instrumento_usuario_puede($conn, $leccionId, $usuario)) {
+    leccion_instrumento_responder(['success' => false, 'message' => 'No tienes acceso a este instrumento.'], 403);
+}
+
+$instrumento = leccion_instrumento_obtener_por_leccion($conn, $leccionId);
+if (!$instrumento || !$instrumento['activo']) {
+    leccion_instrumento_responder(['success' => false, 'message' => 'Este instrumento no está disponible.'], 404);
+}
+$documento = $instrumento['documento'];
+
+try {
+    if ($accion === 'estado') {
+        leccion_instrumento_responder(leccion_instrumento_estado_para_cliente($conn, $instrumento, $usuarioId));
+    }
+
+    if ($accion === 'editar') {
+        $primera = $documento['paginas'][0]['key'];
+        $valores = leccion_instrumento_valores_usuario($conn, $instrumento['id'], $usuarioId);
+        $visibles = leccion_instrumento_paginas_visibles($documento, $valores);
+        $paginaInicial = $documento['paginas'][$visibles[0]]['key'] ?? $primera;
+        leccion_instrumento_guardar_estado($conn, $instrumento['id'], $usuarioId, $paginaInicial, false);
+        leccion_instrumento_responder(leccion_instrumento_estado_para_cliente($conn, $instrumento, $usuarioId));
+    }
+
+    if ($accion === 'mi_proceso') {
+        $estado = leccion_instrumento_estado_usuario($conn, $instrumento['id'], $usuarioId);
+        if (!$estado || $estado['completado_at'] === null) {
+            leccion_instrumento_responder(['success' => false, 'message' => 'Termina el instrumento antes de agregarlo a Mi proceso.'], 409);
+        }
+        if (empty($documento['mi_proceso'])) {
+            leccion_instrumento_responder(['success' => false, 'message' => 'Este instrumento no se conecta con Mi proceso.'], 409);
+        }
+        if (empty($estado['mi_proceso_at'])) {
+            if (($_POST['confirmar'] ?? '') !== '1') {
+                leccion_instrumento_responder(['success' => false, 'message' => 'Confirma antes de agregarlo a Mi proceso.'], 400);
+            }
+            leccion_instrumento_agregar_a_mi_proceso($conn, $instrumento, $usuarioId);
+        }
+        leccion_instrumento_responder(leccion_instrumento_estado_para_cliente($conn, $instrumento, $usuarioId));
+    }
+
+    if ($accion === 'guardar') {
+        $direccion = (string) ($_POST['direccion'] ?? 'guardar');
+        if (!in_array($direccion, ['guardar', 'avanzar', 'anterior'], true)) {
+            leccion_instrumento_responder(['success' => false, 'message' => 'Acción no válida.'], 400);
+        }
+        $valoresActuales = leccion_instrumento_valores_usuario($conn, $instrumento['id'], $usuarioId);
+        $visiblesAntes = leccion_instrumento_paginas_visibles($documento, $valoresActuales);
+
+        // Página sobre la que se responde: debe existir y estar visible ahora mismo.
+        $claveActual = (string) ($_POST['pagina_key'] ?? '');
+        $indiceActual = null;
+        foreach ($documento['paginas'] as $indice => $pagina) {
+            if ($pagina['key'] === $claveActual) { $indiceActual = $indice; break; }
+        }
+        if ($indiceActual === null || !in_array($indiceActual, $visiblesAntes, true)) {
+            leccion_instrumento_responder(['success' => false, 'message' => 'La página cambió. Se recargó tu progreso.', 'recargar' => true], 409);
+        }
+        $pagina = $documento['paginas'][$indiceActual];
+
+        $entrada = json_decode((string) ($_POST['valores'] ?? '{}'), true);
+        if (!is_array($entrada)) $entrada = [];
+        $clavesPagina = array_column($pagina['campos'], 'key');
+        $entrada = array_intersect_key($entrada, array_flip($clavesPagina));
+
+        // Al retroceder no se exigen requeridos: solo se guarda lo que haya.
+        $exigir = $direccion === 'avanzar';
+        [$limpios, $errores] = leccion_instrumento_validar_pagina($pagina, $entrada, $valoresActuales, $exigir);
+        if ($errores) {
+            leccion_instrumento_responder(['success' => false, 'message' => 'Revisa los campos marcados.', 'errores' => $errores], 422);
+        }
+
+        foreach ($limpios as $campoKey => $valor) {
+            if ($valor === null) {
+                $stmt = $conn->prepare('DELETE FROM leccion_instrumento_respuestas WHERE instrumento_id = ? AND usuario_id = ? AND campo_key = ?');
+                $stmt->bind_param('iis', $instrumento['id'], $usuarioId, $campoKey);
+            } else {
+                $json = json_encode($valor, JSON_UNESCAPED_UNICODE);
+                $stmt = $conn->prepare('INSERT INTO leccion_instrumento_respuestas (instrumento_id, usuario_id, campo_key, valor_json) VALUES (?, ?, ?, ?)
+                    ON DUPLICATE KEY UPDATE valor_json = VALUES(valor_json)');
+                $stmt->bind_param('iiss', $instrumento['id'], $usuarioId, $campoKey, $json);
+            }
+            $stmt->execute();
+            $stmt->close();
+        }
+        $valoresNuevos = $valoresActuales;
+        foreach ($limpios as $campoKey => $valor) {
+            if ($valor === null) unset($valoresNuevos[$campoKey]); else $valoresNuevos[$campoKey] = $valor;
+        }
+
+        if ($direccion === 'guardar') {
+            leccion_instrumento_guardar_estado($conn, $instrumento['id'], $usuarioId, $pagina['key'], false);
+        } elseif ($direccion === 'anterior') {
+            $anteriores = array_values(array_filter($visiblesAntes, static fn($i) => $i < $indiceActual));
+            $destino = $anteriores ? $documento['paginas'][end($anteriores)]['key'] : $pagina['key'];
+            leccion_instrumento_guardar_estado($conn, $instrumento['id'], $usuarioId, $destino, false);
+        } else {
+            $visiblesDespues = leccion_instrumento_paginas_visibles($documento, $valoresNuevos);
+            $siguientes = array_values(array_filter($visiblesDespues, static fn($i) => $i > $indiceActual));
+            if ($siguientes) {
+                leccion_instrumento_guardar_estado($conn, $instrumento['id'], $usuarioId, $documento['paginas'][$siguientes[0]]['key'], false);
+            } else {
+                leccion_instrumento_guardar_estado($conn, $instrumento['id'], $usuarioId, $pagina['key'], true);
+            }
+        }
+        leccion_instrumento_responder(leccion_instrumento_estado_para_cliente($conn, $instrumento, $usuarioId));
+    }
+
+    leccion_instrumento_responder(['success' => false, 'message' => 'Acción no válida.'], 400);
+} catch (Throwable $e) {
+    error_log('[LeccionInstrumento] ' . $e->getMessage());
+    leccion_instrumento_responder(['success' => false, 'message' => 'No se pudo guardar. Intenta de nuevo.'], 500);
+}

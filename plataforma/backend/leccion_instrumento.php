@@ -1,0 +1,708 @@
+<?php
+// Instrumento interactivo de lección: un recorrido por páginas (texto, campos,
+// listas, imagen con panel superpuesto) definido como documento JSON por el
+// admin dentro del editor de la lección. El contenido del documento es SOLO
+// datos (nunca HTML ni JS): el servidor valida y normaliza todo al guardar, y
+// vuelve a validar cada respuesta del estudiante.
+//
+// Tablas:
+//   leccion_instrumentos             — documento JSON (1 por lección)
+//   leccion_instrumento_respuestas   — valor por campo y usuario (JSON)
+//   leccion_instrumento_estado       — página actual, completado, Mi proceso
+
+require_once __DIR__ . '/wizard_procesos.php';
+
+const LECCION_INSTRUMENTO_TIPOS = ['texto_corto', 'texto_largo', 'opcion_unica', 'lista_textos'];
+const LECCION_INSTRUMENTO_ANCLAS = ['arriba-izquierda', 'arriba-centro', 'arriba-derecha', 'centro-izquierda', 'centro', 'centro-derecha', 'abajo-izquierda', 'abajo-centro', 'abajo-derecha'];
+const LECCION_INSTRUMENTO_OPERADORES = ['igual', 'distinto', 'no_vacio'];
+const LECCION_INSTRUMENTO_CARPETA_IMAGENES = 'uploads/leccion_instrumento/';
+
+function leccion_instrumento_asegurar_esquema(mysqli $conn): void
+{
+    static $preparado = false;
+    if ($preparado) return;
+
+    $sentencias = [
+        "CREATE TABLE IF NOT EXISTS leccion_instrumentos (
+          id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          leccion_id INT UNSIGNED NOT NULL,
+          activo TINYINT(1) NOT NULL DEFAULT 1,
+          documento_json LONGTEXT NOT NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (id),
+          UNIQUE KEY uq_li_leccion (leccion_id),
+          CONSTRAINT fk_li_leccion FOREIGN KEY (leccion_id) REFERENCES lecciones (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS leccion_instrumento_respuestas (
+          instrumento_id INT UNSIGNED NOT NULL,
+          usuario_id INT UNSIGNED NOT NULL,
+          campo_key VARCHAR(64) NOT NULL,
+          valor_json MEDIUMTEXT NOT NULL,
+          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (instrumento_id, usuario_id, campo_key),
+          CONSTRAINT fk_lir_instrumento FOREIGN KEY (instrumento_id) REFERENCES leccion_instrumentos (id) ON DELETE CASCADE,
+          CONSTRAINT fk_lir_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios_perfil (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS leccion_instrumento_estado (
+          instrumento_id INT UNSIGNED NOT NULL,
+          usuario_id INT UNSIGNED NOT NULL,
+          pagina_key VARCHAR(64) NOT NULL,
+          completado_at DATETIME DEFAULT NULL,
+          mi_proceso_at DATETIME DEFAULT NULL,
+          mi_proceso_proceso_id INT UNSIGNED DEFAULT NULL,
+          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (instrumento_id, usuario_id),
+          CONSTRAINT fk_lie_instrumento FOREIGN KEY (instrumento_id) REFERENCES leccion_instrumentos (id) ON DELETE CASCADE,
+          CONSTRAINT fk_lie_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios_perfil (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    ];
+    foreach ($sentencias as $sql) {
+        if (!$conn->query($sql)) {
+            throw new RuntimeException('No se pudo preparar el instrumento: ' . $conn->error);
+        }
+    }
+    $preparado = true;
+}
+
+/* ---------------------------------------------------------------------------
+ * Normalización y validación del documento (lado admin, al guardar)
+ * ------------------------------------------------------------------------- */
+
+function leccion_instrumento_clave($valor, string $contexto): string
+{
+    $clave = is_string($valor) ? trim($valor) : '';
+    if (!preg_match('/^[a-z][a-z0-9_]{1,40}$/', $clave)) {
+        throw new RuntimeException("La clave interna de $contexto no es válida.");
+    }
+    return $clave;
+}
+
+function leccion_instrumento_texto($valor, int $max, bool $multilinea = false): string
+{
+    $texto = is_scalar($valor) ? (string) $valor : '';
+    $texto = strip_tags($texto);
+    $texto = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $texto) ?? '';
+    $texto = $multilinea ? str_replace("\r\n", "\n", trim($texto)) : trim(preg_replace('/\s+/u', ' ', $texto) ?? '');
+    return mb_substr($texto, 0, $max);
+}
+
+/** Variables {{nombre}} presentes en un texto. */
+function leccion_instrumento_variables_en_texto(string $texto): array
+{
+    preg_match_all('/\{\{([a-z][a-z0-9_]{1,30})\}\}/', $texto, $coincidencias);
+    return array_values(array_unique($coincidencias[1]));
+}
+
+function leccion_instrumento_validar_textos_variables(string $texto, array $variablesDisponibles, string $contexto): void
+{
+    foreach (leccion_instrumento_variables_en_texto($texto) as $variable) {
+        if (!isset($variablesDisponibles[$variable])) {
+            throw new RuntimeException(ucfirst("$contexto usa la variable {{{$variable}}} que no existe antes de esa página."));
+        }
+    }
+}
+
+function leccion_instrumento_condicion_valida($condicion, array $camposPrevios, string $contexto): ?array
+{
+    if ($condicion === null || $condicion === '' || $condicion === []) return null;
+    if (!is_array($condicion)) throw new RuntimeException("La condición de $contexto no es válida.");
+
+    $campo = leccion_instrumento_clave($condicion['campo'] ?? '', 'condición de ' . $contexto);
+    if (!isset($camposPrevios[$campo])) {
+        throw new RuntimeException("La condición de $contexto debe apuntar a una pregunta anterior.");
+    }
+    $operador = (string) ($condicion['operador'] ?? 'igual');
+    if (!in_array($operador, LECCION_INSTRUMENTO_OPERADORES, true)) {
+        throw new RuntimeException("El operador de la condición de $contexto no es válido.");
+    }
+    $valor = '';
+    if ($operador !== 'no_vacio') {
+        $valor = leccion_instrumento_texto($condicion['valor'] ?? '', 200);
+        if ($camposPrevios[$campo]['tipo'] === 'opcion_unica' && !in_array($valor, $camposPrevios[$campo]['opciones'], true)) {
+            throw new RuntimeException("La condición de $contexto usa una opción que ya no existe.");
+        }
+    }
+    return ['campo' => $campo, 'operador' => $operador, 'valor' => $valor];
+}
+
+/**
+ * Valida y limpia el documento completo. Devuelve el documento normalizado
+ * listo para guardarse o lanza RuntimeException con un mensaje para el admin.
+ */
+function leccion_instrumento_normalizar($entrada): array
+{
+    if (is_string($entrada)) {
+        $entrada = json_decode($entrada, true);
+    }
+    if (!is_array($entrada)) {
+        throw new RuntimeException('El instrumento no tiene un formato válido.');
+    }
+    $paginasEntrada = $entrada['paginas'] ?? [];
+    if (!is_array($paginasEntrada) || count($paginasEntrada) < 1 || count($paginasEntrada) > 30) {
+        throw new RuntimeException('Un instrumento necesita entre 1 y 30 páginas.');
+    }
+
+    $clavesUsadas = [];
+    $camposPrevios = [];
+    $variablesDisponibles = [];
+    $paginas = [];
+
+    foreach ($paginasEntrada as $i => $paginaEntrada) {
+        $numero = $i + 1;
+        if (!is_array($paginaEntrada)) throw new RuntimeException("La página $numero no es válida.");
+
+        $pKey = leccion_instrumento_clave($paginaEntrada['key'] ?? '', "la página $numero");
+        if (isset($clavesUsadas[$pKey])) throw new RuntimeException("La clave de la página $numero está repetida.");
+        $clavesUsadas[$pKey] = true;
+
+        $titulo = leccion_instrumento_texto($paginaEntrada['titulo'] ?? '', 200);
+        if ($titulo === '') throw new RuntimeException("La página $numero necesita un título.");
+        $texto = leccion_instrumento_texto($paginaEntrada['texto'] ?? '', 4000, true);
+        $contextoPagina = "la página $numero";
+        leccion_instrumento_validar_textos_variables($titulo . ' ' . $texto, $variablesDisponibles, $contextoPagina);
+
+        $imagen = trim((string) ($paginaEntrada['imagen'] ?? ''));
+        if ($imagen !== '' && !preg_match('#^uploads/leccion_instrumento/[a-f0-9]{32}\.(jpg|png|webp|gif)$#', $imagen)) {
+            throw new RuntimeException("La imagen de $contextoPagina no es válida.");
+        }
+        $ancla = (string) ($paginaEntrada['overlay'] ?? 'centro');
+        if (!in_array($ancla, LECCION_INSTRUMENTO_ANCLAS, true)) {
+            throw new RuntimeException("La posición del panel en $contextoPagina no es válida.");
+        }
+
+        $condicionPagina = leccion_instrumento_condicion_valida($paginaEntrada['condicion'] ?? null, $camposPrevios, $contextoPagina);
+
+        $camposEntrada = $paginaEntrada['campos'] ?? [];
+        if (!is_array($camposEntrada) || count($camposEntrada) > 20) {
+            throw new RuntimeException(ucfirst("$contextoPagina tiene demasiadas preguntas (máximo 20)."));
+        }
+        $campos = [];
+        foreach ($camposEntrada as $j => $campoEntrada) {
+            $contextoCampo = 'la pregunta ' . ($j + 1) . " de $contextoPagina";
+            if (!is_array($campoEntrada)) throw new RuntimeException(ucfirst("$contextoCampo no es válida."));
+
+            $cKey = leccion_instrumento_clave($campoEntrada['key'] ?? '', $contextoCampo);
+            if (isset($clavesUsadas[$cKey])) throw new RuntimeException("La clave de $contextoCampo está repetida.");
+            $clavesUsadas[$cKey] = true;
+
+            $tipo = (string) ($campoEntrada['tipo'] ?? '');
+            if (!in_array($tipo, LECCION_INSTRUMENTO_TIPOS, true)) {
+                throw new RuntimeException("El tipo de $contextoCampo no es válido.");
+            }
+            $etiqueta = leccion_instrumento_texto($campoEntrada['etiqueta'] ?? '', 300);
+            if ($etiqueta === '') throw new RuntimeException(ucfirst("$contextoCampo necesita un enunciado."));
+            $ayuda = leccion_instrumento_texto($campoEntrada['ayuda'] ?? '', 500);
+            leccion_instrumento_validar_textos_variables($etiqueta . ' ' . $ayuda, $variablesDisponibles, $contextoCampo);
+
+            $variable = trim((string) ($campoEntrada['variable'] ?? ''));
+            if ($variable !== '') {
+                if (!preg_match('/^[a-z][a-z0-9_]{1,30}$/', $variable)) {
+                    throw new RuntimeException("El nombre de variable de $contextoCampo no es válido (minúsculas, números y guion bajo).");
+                }
+                if (isset($variablesDisponibles[$variable]) || in_array($variable, array_column($campos, 'variable'), true)) {
+                    throw new RuntimeException("La variable «$variable» ya está usada.");
+                }
+            }
+
+            $opciones = [];
+            $min = 0;
+            $max = 1;
+            if ($tipo === 'opcion_unica') {
+                $opcionesEntrada = $campoEntrada['opciones'] ?? [];
+                if (!is_array($opcionesEntrada) || count($opcionesEntrada) < 2 || count($opcionesEntrada) > 12) {
+                    throw new RuntimeException(ucfirst("$contextoCampo necesita entre 2 y 12 opciones."));
+                }
+                $valoresOpcion = [];
+                foreach ($opcionesEntrada as $opcionEntrada) {
+                    $valor = leccion_instrumento_clave($opcionEntrada['value'] ?? '', 'una opción de ' . $contextoCampo);
+                    if (isset($valoresOpcion[$valor])) throw new RuntimeException("Hay opciones repetidas en $contextoCampo.");
+                    $valoresOpcion[$valor] = true;
+                    $etiquetaOpcion = leccion_instrumento_texto($opcionEntrada['label'] ?? '', 300);
+                    if ($etiquetaOpcion === '') throw new RuntimeException("Una opción de $contextoCampo no tiene texto.");
+                    $opciones[] = ['value' => $valor, 'label' => $etiquetaOpcion];
+                }
+            } elseif ($tipo === 'lista_textos') {
+                $min = (int) ($campoEntrada['min'] ?? 0);
+                $max = (int) ($campoEntrada['max'] ?? 5);
+                if ($min < 0 || $max < 1 || $max > 10 || $min > $max) {
+                    throw new RuntimeException("Los límites de la lista en $contextoCampo no son válidos (máximo 10 elementos).");
+                }
+            }
+
+            $condicionCampo = leccion_instrumento_condicion_valida($campoEntrada['condicion'] ?? null, $camposPrevios, $contextoCampo);
+
+            $campo = [
+                'key' => $cKey,
+                'tipo' => $tipo,
+                'etiqueta' => $etiqueta,
+                'ayuda' => $ayuda,
+                'requerido' => !empty($campoEntrada['requerido']),
+                'variable' => $variable,
+                'opciones' => $opciones,
+                'min' => $min,
+                'max' => $max,
+                'condicion' => $condicionCampo,
+            ];
+            $campos[] = $campo;
+            $camposPrevios[$cKey] = [
+                'tipo' => $tipo,
+                'opciones' => array_column($opciones, 'value'),
+            ];
+            if ($variable !== '') {
+                $variablesDisponibles[$variable] = $tipo;
+            }
+        }
+
+        $paginas[] = [
+            'key' => $pKey,
+            'titulo' => $titulo,
+            'texto' => $texto,
+            'imagen' => $imagen,
+            'overlay' => $ancla,
+            'condicion' => $condicionPagina,
+            'campos' => $campos,
+        ];
+    }
+
+    $miProceso = null;
+    $miProcesoEntrada = $entrada['mi_proceso'] ?? null;
+    if (is_array($miProcesoEntrada) && array_filter($miProcesoEntrada)) {
+        $miProceso = ['area' => '', 'cambio' => '', 'acciones' => ''];
+        foreach (['area', 'cambio', 'acciones'] as $rol) {
+            $variable = trim((string) ($miProcesoEntrada[$rol] ?? ''));
+            if ($variable === '') continue;
+            if (!isset($variablesDisponibles[$variable])) {
+                throw new RuntimeException("Mi proceso usa la variable «$variable» que no existe.");
+            }
+            $tipoVariable = $variablesDisponibles[$variable];
+            if ($rol === 'acciones' && $tipoVariable !== 'lista_textos') {
+                throw new RuntimeException('La variable de acciones de Mi proceso debe ser una lista.');
+            }
+            if ($rol !== 'acciones' && $tipoVariable === 'lista_textos') {
+                throw new RuntimeException("La variable de «$rol» en Mi proceso no puede ser una lista.");
+            }
+            $miProceso[$rol] = $variable;
+        }
+        if ($miProceso['area'] === '' || $miProceso['cambio'] === '') {
+            throw new RuntimeException('Para usar Mi proceso elige la variable de área y la de cambio.');
+        }
+    }
+
+    return [
+        'version' => 1,
+        'titulo' => leccion_instrumento_texto($entrada['titulo'] ?? '', 200) ?: 'Instrumento interactivo',
+        'paginas' => $paginas,
+        'mi_proceso' => $miProceso,
+    ];
+}
+
+/* ---------------------------------------------------------------------------
+ * Motor: condiciones, páginas visibles, variables y validación de respuestas
+ * ------------------------------------------------------------------------- */
+
+function leccion_instrumento_valor_vacio($valor): bool
+{
+    if ($valor === null) return true;
+    if (is_array($valor)) return count(array_filter($valor, static fn($v) => trim((string) $v) !== '')) === 0;
+    return trim((string) $valor) === '';
+}
+
+function leccion_instrumento_cumple(?array $condicion, array $valores): bool
+{
+    if ($condicion === null) return true;
+    $valor = $valores[$condicion['campo']] ?? null;
+    switch ($condicion['operador']) {
+        case 'no_vacio':
+            return !leccion_instrumento_valor_vacio($valor);
+        case 'distinto':
+            $igual = is_array($valor) ? in_array($condicion['valor'], $valor, true) : (string) $valor === $condicion['valor'];
+            return !$igual;
+        case 'igual':
+        default:
+            return is_array($valor) ? in_array($condicion['valor'], $valor, true) : (string) $valor === $condicion['valor'];
+    }
+}
+
+function leccion_instrumento_paginas_visibles(array $documento, array $valores): array
+{
+    $visibles = [];
+    foreach ($documento['paginas'] as $indice => $pagina) {
+        if (leccion_instrumento_cumple($pagina['condicion'], $valores)) {
+            $visibles[] = $indice;
+        }
+    }
+    return $visibles;
+}
+
+function leccion_instrumento_etiqueta_opcion(array $campo, string $valor): string
+{
+    foreach ($campo['opciones'] as $opcion) {
+        if ($opcion['value'] === $valor) return $opcion['label'];
+    }
+    return $valor;
+}
+
+/** Texto legible de la respuesta de un campo, para sustituir variables. */
+function leccion_instrumento_texto_respuesta(array $campo, $valor): string
+{
+    if ($campo['tipo'] === 'lista_textos') {
+        $items = array_values(array_filter(array_map('strval', (array) $valor), static fn($v) => trim($v) !== ''));
+        return $items ? implode(', ', $items) : '—';
+    }
+    if ($campo['tipo'] === 'opcion_unica') {
+        return (string) $valor !== '' ? leccion_instrumento_etiqueta_opcion($campo, (string) $valor) : '—';
+    }
+    return trim((string) $valor) !== '' ? (string) $valor : '—';
+}
+
+/** Sustituye {{variable}} por la respuesta guardada (siempre texto plano). */
+function leccion_instrumento_resolver_texto(string $texto, array $documento, array $valores): string
+{
+    if ($texto === '' || strpos($texto, '{{') === false) return $texto;
+    $mapa = [];
+    foreach ($documento['paginas'] as $pagina) {
+        foreach ($pagina['campos'] as $campo) {
+            if ($campo['variable'] !== '') {
+                $mapa[$campo['variable']] = leccion_instrumento_texto_respuesta($campo, $valores[$campo['key']] ?? null);
+            }
+        }
+    }
+    return preg_replace_callback('/\{\{([a-z][a-z0-9_]{1,30})\}\}/', static function ($m) use ($mapa) {
+        return $mapa[$m[1]] ?? '—';
+    }, $texto) ?? $texto;
+}
+
+/**
+ * Normaliza y valida las respuestas enviadas para UNA página. Devuelve
+ * [valoresLimpios, errores]. Los campos ocultos por condición se ignoran.
+ * $exigirRequeridos = false para autoguardado (no bloquea por campos vacíos).
+ */
+function leccion_instrumento_validar_pagina(array $pagina, array $entrada, array $valoresActuales, bool $exigirRequeridos): array
+{
+    $todos = array_merge($valoresActuales, []);
+    $limpios = [];
+    $errores = [];
+    foreach ($pagina['campos'] as $campo) {
+        $clave = $campo['key'];
+        $etiqueta = $campo['etiqueta'];
+        if (!leccion_instrumento_cumple($campo['condicion'], $todos)) {
+            $limpios[$clave] = null; // oculto: se borra
+            continue;
+        }
+        if (!array_key_exists($clave, $entrada)) {
+            $valor = $valoresActuales[$clave] ?? null;
+        } else {
+            $valor = $entrada[$clave];
+        }
+
+        if ($campo['tipo'] === 'lista_textos') {
+            $items = [];
+            if ($valor !== null && !is_array($valor)) {
+                $errores[$clave] = "Respuesta con formato no válido.";
+                continue;
+            }
+            foreach ((array) $valor as $item) {
+                $texto = leccion_instrumento_texto($item, 300);
+                if ($texto !== '') $items[] = $texto;
+            }
+            if (count($items) > $campo['max']) {
+                $errores[$clave] = "Hay más respuestas de las permitidas.";
+                continue;
+            }
+            $minimo = max($campo['min'], $campo['requerido'] ? 1 : 0);
+            if ($exigirRequeridos && count($items) < $minimo) {
+                $errores[$clave] = $minimo === 1 ? "Escribe al menos una respuesta." : "Escribe al menos $minimo respuestas.";
+                continue;
+            }
+            $limpios[$clave] = $items;
+        } elseif ($campo['tipo'] === 'opcion_unica') {
+            $texto = $valor === null ? '' : (string) $valor;
+            if ($texto !== '' && !in_array($texto, array_column($campo['opciones'], 'value'), true)) {
+                $errores[$clave] = "La opción elegida no es válida.";
+                continue;
+            }
+            if ($exigirRequeridos && $campo['requerido'] && $texto === '') {
+                $errores[$clave] = "Esta pregunta es obligatoria.";
+                continue;
+            }
+            $limpios[$clave] = $texto;
+        } else {
+            $maximo = $campo['tipo'] === 'texto_largo' ? 3000 : 300;
+            $texto = $campo['tipo'] === 'texto_largo'
+                ? leccion_instrumento_texto($valor, $maximo, true)
+                : leccion_instrumento_texto($valor, $maximo);
+            if ($exigirRequeridos && $campo['requerido'] && $texto === '') {
+                $errores[$clave] = "Esta pregunta es obligatoria.";
+                continue;
+            }
+            $limpios[$clave] = $texto;
+        }
+        // Actualiza el mapa de valores para evaluar condiciones de campos siguientes.
+        $todos[$clave] = $limpios[$clave];
+    }
+    return [$limpios, $errores];
+}
+
+/* ---------------------------------------------------------------------------
+ * Acceso a la base de datos
+ * ------------------------------------------------------------------------- */
+
+function leccion_instrumento_obtener_por_leccion(mysqli $conn, int $leccionId): ?array
+{
+    leccion_instrumento_asegurar_esquema($conn);
+    $stmt = $conn->prepare('SELECT id, leccion_id, activo, documento_json FROM leccion_instrumentos WHERE leccion_id = ?');
+    $stmt->bind_param('i', $leccionId);
+    $stmt->execute();
+    $fila = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if (!$fila) return null;
+    $documento = json_decode((string) $fila['documento_json'], true);
+    if (!is_array($documento)) return null;
+    return ['id' => (int) $fila['id'], 'activo' => (int) $fila['activo'] === 1, 'documento' => $documento];
+}
+
+/** Guarda (crea o reemplaza) el instrumento de una lección. $json vacío lo desactiva sin borrar respuestas. */
+function leccion_instrumento_guardar_admin(mysqli $conn, int $leccionId, string $json): void
+{
+    leccion_instrumento_asegurar_esquema($conn);
+    $json = trim($json);
+    if ($json === '') {
+        $stmt = $conn->prepare('UPDATE leccion_instrumentos SET activo = 0 WHERE leccion_id = ?');
+        $stmt->bind_param('i', $leccionId);
+        $stmt->execute();
+        $stmt->close();
+        return;
+    }
+    $documento = leccion_instrumento_normalizar($json);
+    $documentoJson = json_encode($documento, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $stmt = $conn->prepare('INSERT INTO leccion_instrumentos (leccion_id, activo, documento_json) VALUES (?, 1, ?)
+        ON DUPLICATE KEY UPDATE activo = 1, documento_json = VALUES(documento_json)');
+    $stmt->bind_param('is', $leccionId, $documentoJson);
+    $stmt->execute();
+    $stmt->close();
+}
+
+function leccion_instrumento_valores_usuario(mysqli $conn, int $instrumentoId, int $usuarioId): array
+{
+    $stmt = $conn->prepare('SELECT campo_key, valor_json FROM leccion_instrumento_respuestas WHERE instrumento_id = ? AND usuario_id = ?');
+    $stmt->bind_param('ii', $instrumentoId, $usuarioId);
+    $stmt->execute();
+    $filas = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+    $valores = [];
+    foreach ($filas as $fila) {
+        $valores[$fila['campo_key']] = json_decode((string) $fila['valor_json'], true);
+    }
+    return $valores;
+}
+
+function leccion_instrumento_estado_usuario(mysqli $conn, int $instrumentoId, int $usuarioId): ?array
+{
+    $stmt = $conn->prepare('SELECT pagina_key, completado_at, mi_proceso_at, mi_proceso_proceso_id FROM leccion_instrumento_estado WHERE instrumento_id = ? AND usuario_id = ?');
+    $stmt->bind_param('ii', $instrumentoId, $usuarioId);
+    $stmt->execute();
+    $fila = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return $fila ?: null;
+}
+
+function leccion_instrumento_guardar_estado(mysqli $conn, int $instrumentoId, int $usuarioId, string $paginaKey, bool $completado): void
+{
+    $stmt = $conn->prepare('INSERT INTO leccion_instrumento_estado (instrumento_id, usuario_id, pagina_key, completado_at)
+        VALUES (?, ?, ?, ' . ($completado ? 'NOW()' : 'NULL') . ')
+        ON DUPLICATE KEY UPDATE pagina_key = VALUES(pagina_key), completado_at = ' . ($completado ? 'COALESCE(completado_at, NOW())' : 'NULL'));
+    $stmt->bind_param('iis', $instrumentoId, $usuarioId, $paginaKey);
+    $stmt->execute();
+    $stmt->close();
+}
+
+/** Puede el usuario ver/usar el instrumento de esta lección (mismas reglas que la lección). */
+function leccion_instrumento_usuario_puede(mysqli $conn, int $leccionId, ?array $usuario): bool
+{
+    if (!$usuario) return false;
+    if (($usuario['rol'] ?? '') === 'admin') return true;
+    $stmt = $conn->prepare('SELECT curso_id, evento_id, vista_previa, estado_publicacion FROM lecciones WHERE id = ?');
+    $stmt->bind_param('i', $leccionId);
+    $stmt->execute();
+    $leccion = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if (!$leccion || $leccion['estado_publicacion'] !== 'publicado') return false;
+    if ((int) $leccion['vista_previa'] === 1) return true;
+    if ($leccion['curso_id'] !== null) {
+        return usuario_tiene_acceso_curso((int) $usuario['id'], (int) $leccion['curso_id']);
+    }
+    return usuario_esta_inscrito_evento((int) $usuario['id'], (int) $leccion['evento_id']);
+}
+
+/* ---------------------------------------------------------------------------
+ * Vista del estudiante
+ * ------------------------------------------------------------------------- */
+
+/**
+ * Estado completo para el cliente: página actual (con textos ya resueltos),
+ * valores guardados, progreso y resumen para Mi proceso.
+ */
+function leccion_instrumento_estado_para_cliente(mysqli $conn, array $instrumento, int $usuarioId): array
+{
+    $documento = $instrumento['documento'];
+    $valores = leccion_instrumento_valores_usuario($conn, $instrumento['id'], $usuarioId);
+    $estado = leccion_instrumento_estado_usuario($conn, $instrumento['id'], $usuarioId);
+    $visibles = leccion_instrumento_paginas_visibles($documento, $valores);
+    if (!$visibles) {
+        return ['success' => false, 'message' => 'Este instrumento no tiene páginas disponibles.'];
+    }
+
+    $completado = $estado && $estado['completado_at'] !== null;
+    $indiceActual = $visibles[0];
+    if ($estado) {
+        foreach ($documento['paginas'] as $indice => $pagina) {
+            if ($pagina['key'] === $estado['pagina_key']) {
+                // La página guardada puede haber quedado oculta; se toma la visible más cercana.
+                foreach ($visibles as $visible) {
+                    if ($visible >= $indice) { $indiceActual = $visible; break 2; }
+                }
+                break;
+            }
+        }
+    }
+    $posicion = array_search($indiceActual, $visibles, true);
+
+    $respuesta = [
+        'success' => true,
+        'titulo' => $documento['titulo'],
+        'completado' => $completado,
+        'paso' => ['actual' => $posicion + 1, 'total' => count($visibles)],
+        'pagina' => null,
+        'valores' => [],
+        'mi_proceso' => null,
+    ];
+
+    if ($completado) {
+        $respuesta['resumen'] = leccion_instrumento_resumen($documento, $valores);
+        $respuesta['mi_proceso'] = leccion_instrumento_info_mi_proceso($documento, $estado);
+        return $respuesta;
+    }
+
+    $pagina = $documento['paginas'][$indiceActual];
+    $campos = [];
+    foreach ($pagina['campos'] as $campo) {
+        $campos[] = [
+            'key' => $campo['key'],
+            'tipo' => $campo['tipo'],
+            'etiqueta' => leccion_instrumento_resolver_texto($campo['etiqueta'], $documento, $valores),
+            'ayuda' => leccion_instrumento_resolver_texto($campo['ayuda'], $documento, $valores),
+            'requerido' => $campo['requerido'],
+            'opciones' => $campo['opciones'],
+            'min' => $campo['min'],
+            'max' => $campo['max'],
+            'condicion' => $campo['condicion'],
+        ];
+        $respuesta['valores'][$campo['key']] = $valores[$campo['key']] ?? ($campo['tipo'] === 'lista_textos' ? [] : '');
+    }
+    $respuesta['pagina'] = [
+        'key' => $pagina['key'],
+        'titulo' => leccion_instrumento_resolver_texto($pagina['titulo'], $documento, $valores),
+        'texto' => leccion_instrumento_resolver_texto($pagina['texto'], $documento, $valores),
+        'imagen' => $pagina['imagen'],
+        'overlay' => $pagina['overlay'],
+        'campos' => $campos,
+        'primera' => $posicion === 0,
+        'ultima' => $posicion === count($visibles) - 1,
+    ];
+    return $respuesta;
+}
+
+function leccion_instrumento_resumen(array $documento, array $valores): array
+{
+    $mi = $documento['mi_proceso'] ?? null;
+    if (!$mi) return [];
+    $porVariable = [];
+    foreach ($documento['paginas'] as $pagina) {
+        foreach ($pagina['campos'] as $campo) {
+            if ($campo['variable'] !== '') $porVariable[$campo['variable']] = $campo;
+        }
+    }
+    // Texto legible (etiqueta de la opción, no su clave interna) de la variable pedida.
+    $leer = static function (?string $variable) use ($porVariable, $valores) {
+        if (!$variable || !isset($porVariable[$variable])) return null;
+        $campo = $porVariable[$variable];
+        return leccion_instrumento_texto_respuesta($campo, $valores[$campo['key']] ?? null);
+    };
+    $acciones = [];
+    if (!empty($mi['acciones']) && isset($porVariable[$mi['acciones']])) {
+        $campoAcciones = $porVariable[$mi['acciones']];
+        $acciones = array_values(array_filter(array_map('strval', (array) ($valores[$campoAcciones['key']] ?? [])), static fn($v) => trim($v) !== ''));
+    }
+    return [
+        'area' => trim((string) ($leer($mi['area'] ?? null) ?? '')),
+        'cambio' => trim((string) ($leer($mi['cambio'] ?? null) ?? '')),
+        'acciones' => $acciones,
+    ];
+}
+
+function leccion_instrumento_info_mi_proceso(array $documento, ?array $estado): ?array
+{
+    if (empty($documento['mi_proceso'])) return null;
+    return ['configurado' => true, 'ya_agregado' => !empty($estado['mi_proceso_at'])];
+}
+
+/* ---------------------------------------------------------------------------
+ * Mi proceso: se escribe solo tras confirmación explícita del estudiante
+ * ------------------------------------------------------------------------- */
+
+function leccion_instrumento_agregar_a_mi_proceso(mysqli $conn, array $instrumento, int $usuarioId): array
+{
+    wizard_procesos_asegurar_esquema($conn);
+    $documento = $instrumento['documento'];
+    $valores = leccion_instrumento_valores_usuario($conn, $instrumento['id'], $usuarioId);
+    $resumen = leccion_instrumento_resumen($documento, $valores);
+    if ($resumen['area'] === '' || $resumen['cambio'] === '') {
+        throw new RuntimeException('Faltan el área o el cambio para agregarlo a Mi proceso.');
+    }
+    $area = mb_substr($resumen['area'], 0, 180);
+    $cambio = mb_substr($resumen['cambio'], 0, 500);
+
+    $conn->begin_transaction();
+    try {
+        $procesoId = 0;
+        $normalArea = wizard_procesos_normalizar($area);
+        $normalCambio = wizard_procesos_normalizar($cambio);
+        foreach (wizard_procesos_usuario($conn, $usuarioId, false) as $existente) {
+            if (wizard_procesos_normalizar((string) $existente['area']) === $normalArea
+                && wizard_procesos_normalizar((string) $existente['cambio']) === $normalCambio) {
+                $procesoId = (int) $existente['id'];
+                $acciones = $existente['acciones'];
+                break;
+            }
+        }
+        if (!$procesoId) {
+            $motivacion = '';
+            $ins = $conn->prepare("INSERT INTO usuario_wizard_procesos (usuario_id, area, cambio, motivacion, estado) VALUES (?, ?, ?, ?, 'activo')");
+            $ins->bind_param('isss', $usuarioId, $area, $cambio, $motivacion);
+            $ins->execute();
+            $procesoId = (int) $ins->insert_id;
+            $ins->close();
+            $acciones = [];
+        }
+        $existentesNormalizadas = array_map(static fn($a) => wizard_procesos_normalizar((string) $a['descripcion']), $acciones);
+        foreach (array_slice($resumen['acciones'], 0, 12) as $accion) {
+            $descripcion = mb_substr(trim($accion), 0, 700);
+            if ($descripcion === '' || in_array(wizard_procesos_normalizar($descripcion), $existentesNormalizadas, true)) continue;
+            $ins = $conn->prepare("INSERT INTO usuario_wizard_acciones (proceso_id, descripcion, estado) VALUES (?, ?, 'pendiente')");
+            $ins->bind_param('is', $procesoId, $descripcion);
+            $ins->execute();
+            $ins->close();
+        }
+
+        $stmt = $conn->prepare('UPDATE leccion_instrumento_estado SET mi_proceso_at = NOW(), mi_proceso_proceso_id = ? WHERE instrumento_id = ? AND usuario_id = ?');
+        $stmt->bind_param('iii', $procesoId, $instrumento['id'], $usuarioId);
+        $stmt->execute();
+        $stmt->close();
+        $conn->commit();
+    } catch (Throwable $e) {
+        $conn->rollback();
+        throw $e;
+    }
+    return ['proceso_id' => $procesoId];
+}

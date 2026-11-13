@@ -2558,3 +2558,40 @@ CREATE TABLE IF NOT EXISTS `admin_herramienta_uso` (
   PRIMARY KEY (`usuario_id`,`href`),
   CONSTRAINT `fk_admin_herramienta_uso_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Instrumento interactivo de lección (documento JSON por lección, respuestas por campo y avance por usuario).
+CREATE TABLE IF NOT EXISTS `leccion_instrumentos` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `leccion_id` int(10) unsigned NOT NULL,
+  `activo` tinyint(1) NOT NULL DEFAULT 1,
+  `documento_json` longtext NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_li_leccion` (`leccion_id`),
+  CONSTRAINT `fk_li_leccion` FOREIGN KEY (`leccion_id`) REFERENCES `lecciones` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `leccion_instrumento_respuestas` (
+  `instrumento_id` int unsigned NOT NULL,
+  `usuario_id` int(10) unsigned NOT NULL,
+  `campo_key` varchar(64) NOT NULL,
+  `valor_json` mediumtext NOT NULL,
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`instrumento_id`,`usuario_id`,`campo_key`),
+  CONSTRAINT `fk_lir_instrumento` FOREIGN KEY (`instrumento_id`) REFERENCES `leccion_instrumentos` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_lir_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `leccion_instrumento_estado` (
+  `instrumento_id` int unsigned NOT NULL,
+  `usuario_id` int(10) unsigned NOT NULL,
+  `pagina_key` varchar(64) NOT NULL,
+  `completado_at` datetime DEFAULT NULL,
+  `mi_proceso_at` datetime DEFAULT NULL,
+  `mi_proceso_proceso_id` int unsigned DEFAULT NULL,
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`instrumento_id`,`usuario_id`),
+  CONSTRAINT `fk_lie_instrumento` FOREIGN KEY (`instrumento_id`) REFERENCES `leccion_instrumentos` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_lie_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

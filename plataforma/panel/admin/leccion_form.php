@@ -11,6 +11,7 @@ require_once __DIR__ . '/../../foro/backend/foro_helpers.php';
 require_once __DIR__ . '/../../backend/preventa_notificaciones.php';
 require_once __DIR__ . '/../../backend/quiz_dinamico.php';
 require_once __DIR__ . '/../../backend/eventos_recurrentes.php';
+require_once __DIR__ . '/../../backend/leccion_instrumento.php';
 require_role('admin');
 
 // Log de diagnóstico temporal — "vista previa"/"guardar borrador"/
@@ -94,6 +95,14 @@ if ($id) {
     $stmt->close();
 }
 
+// Instrumento interactivo: se carga para el constructor y se valida antes de
+// tocar la lección, para que un JSON inválido no deje la lección a medias.
+leccion_instrumento_asegurar_esquema($conn);
+$instrumentoActual = $id ? leccion_instrumento_obtener_por_leccion($conn, $id) : null;
+$instrumentoJsonInicial = ($instrumentoActual && $instrumentoActual['activo'])
+    ? json_encode($instrumentoActual['documento'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+    : '';
+
 $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') !== 'eliminar_leccion') {
     $esAjax = es_peticion_ajax();
@@ -138,8 +147,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') !== 'elimi
     $sePublicaPorPrimeraVez = $estadoPublicacion === 'publicado'
         && ($leccion['estado_publicacion'] ?? 'borrador') !== 'publicado';
 
+    $instrumentoJsonPost = trim((string) ($_POST['instrumento_json'] ?? ''));
+    $errorInstrumento = null;
+    try {
+        if ($instrumentoJsonPost !== '') leccion_instrumento_normalizar($instrumentoJsonPost);
+    } catch (RuntimeException $e) {
+        $errorInstrumento = $e->getMessage();
+    }
+
     if ($titulo === '') {
         $error = 'El título es obligatorio.';
+    } elseif ($errorInstrumento !== null) {
+        $error = 'Instrumento interactivo: ' . $errorInstrumento;
     } else {
         if ($id) {
             $stmt = $esEvento
@@ -179,6 +198,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') !== 'elimi
                     $stmtQuiz->execute();
                 }
                 $stmtQuiz->close();
+            }
+
+            // El instrumento se guarda con la lección (vacío = desactivado, sin borrar respuestas).
+            try {
+                leccion_instrumento_guardar_admin($conn, $leccionId, $instrumentoJsonPost);
+            } catch (Throwable $e) {
+                ra_registrar_error('leccion_form.php: no se pudo guardar el instrumento — ' . $e->getMessage(), __FILE__, __LINE__);
             }
 
             // Tema "ancla" de la lección en el foro — ver la misma nota junto
@@ -343,6 +369,19 @@ include __DIR__ . '/_header.php';
     </details>
   </div>
 
+  <div class="col-12">
+    <details class="pf-editor-collapsible" id="seccionInstrumento"<?= $instrumentoActual ? ' open' : '' ?>>
+      <summary><strong>🧩 Instrumento interactivo</strong><span>Recorrido por páginas con preguntas, listas, condiciones e imagen de fondo</span></summary>
+      <div class="p-3">
+        <p class="small text-muted mb-3">El estudiante responde paso a paso dentro de la lección y su avance se guarda solo. Las condiciones solo pueden apuntar a preguntas anteriores, y las variables {{nombre}} solo pueden usarse en páginas posteriores a la que las define.</p>
+        <div id="instrumentoBuilder" data-endpoint-imagen="../../backend/leccion_instrumento_imagen.php" data-csrf="<?= htmlspecialchars(csrf_token(), ENT_QUOTES) ?>" data-imagen-base="../../"></div>
+        <div id="instrumentoEstado" class="small text-muted mt-2"></div>
+        <input type="hidden" name="instrumento_json" id="instrumentoJson" value="<?= htmlspecialchars($instrumentoJsonInicial, ENT_QUOTES) ?>">
+        <script type="application/json" id="instrumentoInicial"><?= json_encode($instrumentoActual && $instrumentoActual['activo'] ? $instrumentoActual['documento'] : null, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?></script>
+      </div>
+    </details>
+  </div>
+
   <div class="col-12 d-flex gap-2 flex-wrap align-items-center">
     <button type="submit" class="btn btn-success" id="btnGuardarPublicar">Guardar y publicar</button>
     <button type="button" class="btn btn-outline-secondary" id="btnGuardarBorrador">Guardar borrador</button>
@@ -365,6 +404,7 @@ include __DIR__ . '/_header.php';
      editable con data-audio-id, que content/leccion.php convierte en el
      reproductor real al mostrarse). -->
 <script src="../../assets/pf_editor.js?v=27"></script>
+<script src="../../assets/leccion_instrumento_admin.js?v=1"></script>
 <script>
 // Aviso VISIBLE de cualquier error de JS sin capturar en esta página — la
 // vez pasada un bug real en el editor quedó invisible hasta que se abrió la

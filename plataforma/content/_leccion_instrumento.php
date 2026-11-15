@@ -86,10 +86,18 @@ $tituloInstrumento = (string) ($instrumentoLeccion['documento']['titulo'] ?? 'In
   .pf-cuaderno-portada .pf-instr-parrafo, .pf-cuaderno-portada .pf-instr-enfasis { color: #fff; }
   .pf-cuaderno-portada .pf-instr-llamado { font-size: .95rem; letter-spacing: .03em; }
   .pf-cuaderno-portada .pf-cuaderno-pie { color: #9a958d; }
+  /* Modo presentación: barra de sincronía y video de YouTube flotante */
+  .pf-instr-sinc { background: var(--instr-crema); border-radius: 10px; padding: 8px 12px; }
+  iframe.ql-video.pf-instr-video-flotante {
+    position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 1030;
+    width: min(360px, calc(100vw - 32px)) !important; height: auto; aspect-ratio: 16 / 9;
+    border-radius: 10px; box-shadow: 0 10px 28px rgba(0,0,0,.35);
+  }
   @media (max-width: 575.98px) {
+    iframe.ql-video.pf-instr-video-flotante { width: 55vw !important; }
     .pf-cuaderno-cuerpo { padding: 16px 16px 6px; }
     .pf-instr-titulo { font-size: 1.4rem; }
     .pf-instrumento .pf-cuaderno-portada-titulo { font-size: 1.8rem; }
   }
 </style>
-<script src="<?= htmlspecialchars(BASE_URL, ENT_QUOTES) ?>/assets/leccion_instrumento.js?v=2"></script>
+<script src="<?= htmlspecialchars(BASE_URL, ENT_QUOTES) ?>/assets/leccion_instrumento.js?v=3"></script>

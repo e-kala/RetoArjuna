@@ -30,7 +30,7 @@
   var imagenBase = raiz.dataset.imagenBase || '';
   var estadoEl = document.getElementById('instrumentoEstado');
 
-  var doc = { titulo: '', estilo: 'simple', encabezado: '', pie: '', paginas: [], mi_proceso: null };
+  var doc = { titulo: '', estilo: 'simple', encabezado: '', pie: '', sincronia: null, paginas: [], mi_proceso: null };
   var activo = false;
 
   function clave(prefijo) {
@@ -47,7 +47,7 @@
   }
 
   function nuevaPagina() {
-    return { key: clave('p'), titulo: 'Nueva página', texto: '', imagen: '', overlay: 'centro', variante: 'normal', bloques: [], condicion: null, campos: [] };
+    return { key: clave('p'), inicio_seg: null, titulo: 'Nueva página', texto: '', imagen: '', overlay: 'centro', variante: 'normal', bloques: [], condicion: null, campos: [] };
   }
   function nuevoCampo(tipo) {
     var c = { key: clave('c'), tipo: tipo, etiqueta: 'Nueva pregunta', ayuda: '', requerido: false, ocultar_etiqueta: false, variable: '', opciones: [], min: 0, max: 5, inicio: 1, condicion: null };
@@ -74,6 +74,47 @@
     var lista = [];
     doc.paginas.forEach(function (p) { p.campos.forEach(function (c) { lista.push(c); }); });
     return lista;
+  }
+
+  // Modo presentación: audios y videos de YouTube que hay ahora en el editor de la lección.
+  function mediosDeLaLeccion() {
+    var editor = document.getElementById('editorContenidoTexto');
+    var lista = [];
+    if (!editor) return lista;
+    editor.querySelectorAll('.pf-audio-embed[data-audio-id]').forEach(function (a) {
+      // El bloque del editor trae íconos (🔊, asa de arrastre) antes del nombre del archivo.
+      var nombre = (a.textContent || '').replace(/^[^\p{L}\p{N}]+/u, '').trim();
+      lista.push({ fuente: 'audio', id: String(a.dataset.audioId), nombre: 'Audio: ' + (nombre || 'audio ' + a.dataset.audioId) });
+    });
+    editor.querySelectorAll('iframe.ql-video').forEach(function (f) {
+      var m = (f.getAttribute('src') || '').match(/\/embed\/([A-Za-z0-9_-]{6,20})/);
+      if (m) lista.push({ fuente: 'youtube', id: m[1], nombre: 'Video de YouTube: ' + m[1] });
+    });
+    return lista;
+  }
+  function llenarSelectorMedio(sel) {
+    var actual = doc.sincronia ? doc.sincronia.fuente + ':' + doc.sincronia.id : '';
+    sel.textContent = '';
+    sel.appendChild(el('option', { value: '', text: 'No (el estudiante pasa las páginas)', selected: !actual }));
+    var hay = false;
+    mediosDeLaLeccion().forEach(function (m) {
+      var v = m.fuente + ':' + m.id;
+      if (v === actual) hay = true;
+      sel.appendChild(el('option', { value: v, text: m.nombre, selected: v === actual }));
+    });
+    if (actual && !hay) sel.appendChild(el('option', { value: actual, text: (doc.sincronia.fuente === 'audio' ? 'Audio ' : 'Video ') + doc.sincronia.id + ' (ya no está en el contenido)', selected: true }));
+  }
+  // "1:30", "01:02:03" o "90" → segundos; '' → null; inválido → NaN.
+  function leerMomento(texto) {
+    texto = String(texto || '').trim();
+    if (texto === '') return null;
+    if (!/^\d+(:\d{1,2}){0,2}$/.test(texto)) return NaN;
+    return texto.split(':').reduce(function (acc, parte) { return acc * 60 + parseInt(parte, 10); }, 0);
+  }
+  function escribirMomento(seg) {
+    if (seg === null || seg === undefined) return '';
+    var h = Math.floor(seg / 3600), m = Math.floor((seg % 3600) / 60), s = seg % 60;
+    return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0');
   }
 
   function sanearVariable(v) {
@@ -113,6 +154,7 @@
         estilo: doc.estilo,
         encabezado: doc.encabezado,
         pie: doc.pie,
+        sincronia: doc.sincronia,
         paginas: doc.paginas,
         mi_proceso: doc.mi_proceso && (doc.mi_proceso.area || doc.mi_proceso.cambio || doc.mi_proceso.acciones.length) ? doc.mi_proceso : null
       });
@@ -347,6 +389,11 @@
       botonMini('Quitar', Object.assign({ accion: 'quitar-pagina' }, d), 'btn-outline-danger')
     ]);
     cabecera.querySelector('input').classList.add('flex-grow-1');
+    if (doc.sincronia) {
+      var momento = el('input', { type: 'text', className: 'form-control form-control-sm', style: 'max-width:6.5rem', placeholder: 'mm:ss', value: escribirMomento(p.inicio_seg), 'aria-label': 'Minuto en que aparece la página ' + (pIdx + 1), title: 'Minuto del audio/video en que aparece esta página', dataset: Object.assign({ prop: 'inicio_seg' }, d) });
+      cabecera.insertBefore(el('span', { className: 'small text-muted text-nowrap', text: '⏱ aparece en' }), cabecera.children[2]);
+      cabecera.insertBefore(momento, cabecera.children[3]);
+    }
     return el('div', { className: 'card mb-3' }, [
       el('div', { className: 'card-body' }, [cabecera, el('div', null, cuerpo)])
     ]);
@@ -411,6 +458,14 @@
       el('div', { className: 'col-md-4' }, [campoForm('Cabecera (estilo cuaderno)', input(doc.encabezado, { prop: 'encabezado' }))]),
       el('div', { className: 'col-md-4' }, [campoForm('Pie de página (estilo cuaderno)', input(doc.pie, { prop: 'pie' }))])
     ]));
+    var selMedio = el('select', { className: 'form-select form-select-sm', dataset: { prop: 'sincronia' } });
+    llenarSelectorMedio(selMedio);
+    raiz.appendChild(el('div', { className: 'border rounded p-3 mb-3', style: 'background:#fbfaf7' }, [
+      campoForm('Modo presentación: cambiar de página con el audio o video de la lección', selMedio,
+        doc.sincronia
+          ? 'Indica en cada página en qué minuto aparece (mm:ss). Una página sin minuto comparte el tramo de la anterior. Si una página tiene preguntas obligatorias sin responder, el audio se pausa al terminar su tramo.'
+          : 'Primero inserta el audio (🔊) o el video (🎬) en el contenido de la lección; aquí aparecerán para elegir.')
+    ]));
     doc.paginas.forEach(function (p, pIdx) { raiz.appendChild(construirPagina(p, pIdx)); });
     raiz.appendChild(el('div', { className: 'mb-3' }, [botonMini('+ Añadir página', { accion: 'nueva-pagina' }, 'btn-primary')]));
     raiz.appendChild(construirMiProceso());
@@ -439,6 +494,12 @@
     if (d.prop === 'titulo_doc') doc.titulo = t.value;
     else if (d.prop === 'encabezado') doc.encabezado = t.value;
     else if (d.prop === 'pie') doc.pie = t.value;
+    else if (d.prop === 'inicio_seg') {
+      // Inválido se guarda tal cual para que el servidor lo rechace con mensaje claro.
+      var seg = leerMomento(t.value);
+      t.classList.toggle('is-invalid', seg !== null && isNaN(seg));
+      doc.paginas[+d.p].inicio_seg = (seg !== null && isNaN(seg)) ? t.value : seg;
+    }
     else if (d.prop === 'inicio') doc.paginas[+d.p].campos[+d.f].inicio = Math.min(20, Math.max(1, parseInt(t.value, 10) || 1));
     else if (d.prop === 'titulo') doc.paginas[+d.p].titulo = t.value;
     else if (d.prop === 'texto') doc.paginas[+d.p].texto = t.value;
@@ -475,6 +536,12 @@
     if (d.prop === 'ocultar_etiqueta') { doc.paginas[+d.p].campos[+d.f].ocultar_etiqueta = t.checked; sincronizar(); return; }
     if (d.prop === 'variante') { doc.paginas[+d.p].variante = t.value; sincronizar(); return; }
     if (d.prop === 'estilo') { doc.estilo = t.value; sincronizar(); return; }
+    if (d.prop === 'sincronia') {
+      var partes = t.value.split(':');
+      doc.sincronia = t.value ? { fuente: partes[0], id: partes[1] } : null;
+      render();
+      return;
+    }
     if (d.bprop === 'numerada' || d.bprop === 'enfasis') { doc.paginas[+d.p].bloques[+d.b][d.bprop] = t.checked; sincronizar(); return; }
     if (d.bprop === 'color') { doc.paginas[+d.p].bloques[+d.b].color = t.value; sincronizar(); return; }
     if (d.prop === 'requerido') { doc.paginas[+d.p].campos[+d.f].requerido = t.checked; sincronizar(); return; }
@@ -508,6 +575,11 @@
       if (d.prop === 'variable' || d.prop === 'etiqueta') render();
       else sincronizar();
     }
+  });
+
+  // La lista de audios/videos se relee al abrir el selector (el contenido pudo cambiar).
+  raiz.addEventListener('focusin', function (e) {
+    if (e.target.dataset && e.target.dataset.prop === 'sincronia') llenarSelectorMedio(e.target);
   });
 
   raiz.addEventListener('click', function (e) {
@@ -567,8 +639,15 @@
       mp.area_detalle = mp.area_detalle || '';
     }
     inicial.paginas.forEach(function (pg) { pg.bloques = pg.bloques || []; pg.variante = pg.variante || 'normal'; });
-    doc = { titulo: inicial.titulo || '', estilo: inicial.estilo || 'simple', encabezado: inicial.encabezado || '', pie: inicial.pie || '', paginas: inicial.paginas, mi_proceso: mp };
+    inicial.paginas.forEach(function (pg) { if (pg.inicio_seg === undefined) pg.inicio_seg = null; });
+    doc = { titulo: inicial.titulo || '', estilo: inicial.estilo || 'simple', encabezado: inicial.encabezado || '', pie: inicial.pie || '', sincronia: inicial.sincronia || null, paginas: inicial.paginas, mi_proceso: mp };
     activo = true;
   }
   render();
+  // El editor de contenido se crea después de este script: al terminar la
+  // carga se relee la lista de audios/videos con su nombre real.
+  window.addEventListener('load', function () {
+    var sel = raiz.querySelector('[data-prop="sincronia"]');
+    if (sel) llenarSelectorMedio(sel);
+  });
 })();

@@ -1,6 +1,7 @@
 <?php
 // Endpoint del estudiante para el instrumento interactivo de una lección.
-// Acciones: estado | guardar (direccion: guardar|avanzar|anterior) | editar | mi_proceso.
+// Acciones: estado | guardar (direccion: guardar|avanzar|anterior|ir) | editar | mi_proceso.
+// «ir» (modo presentación) mueve a la página que marca el audio/video.
 // Cada acción revalida sesión, CSRF, acceso a la lección y las reglas de cada
 // campo; el cliente nunca decide qué página sigue ni si una respuesta es válida.
 require_once __DIR__ . '/auth.php';
@@ -68,8 +69,22 @@ try {
 
     if ($accion === 'guardar') {
         $direccion = (string) ($_POST['direccion'] ?? 'guardar');
-        if (!in_array($direccion, ['guardar', 'avanzar', 'anterior'], true)) {
+        if (!in_array($direccion, ['guardar', 'avanzar', 'anterior', 'ir'], true)) {
             leccion_instrumento_responder(['success' => false, 'message' => 'Acción no válida.'], 400);
+        }
+        // «ir»: el audio/video del modo presentación llegó a otra página.
+        $indiceDestino = null;
+        if ($direccion === 'ir') {
+            if (empty($documento['sincronia'])) {
+                leccion_instrumento_responder(['success' => false, 'message' => 'Acción no válida.'], 400);
+            }
+            $claveDestino = (string) ($_POST['destino_key'] ?? '');
+            foreach ($documento['paginas'] as $indice => $paginaDestino) {
+                if ($paginaDestino['key'] === $claveDestino) { $indiceDestino = $indice; break; }
+            }
+            if ($indiceDestino === null) {
+                leccion_instrumento_responder(['success' => false, 'message' => 'La página cambió. Se recargó tu progreso.', 'recargar' => true], 409);
+            }
         }
         $valoresActuales = leccion_instrumento_valores_usuario($conn, $instrumento['id'], $usuarioId);
         $visiblesAntes = leccion_instrumento_paginas_visibles($documento, $valoresActuales);
@@ -91,8 +106,13 @@ try {
         $entrada = array_intersect_key($entrada, array_flip($clavesPagina));
 
         // Al retroceder no se exigen requeridos: solo se guarda lo que haya.
-        $exigir = $direccion === 'avanzar';
-        [$limpios, $errores] = leccion_instrumento_validar_pagina($pagina, $entrada, $valoresActuales, $exigir);
+        // Con «ir» hacia adelante sí se exigen, pero antes se guarda lo escrito
+        // (el audio se pausa y el estudiante no pierde nada).
+        $exigir = $direccion === 'avanzar' || ($direccion === 'ir' && $indiceDestino > $indiceActual);
+        [$limpios, $errores] = leccion_instrumento_validar_pagina($pagina, $entrada, $valoresActuales, $direccion === 'ir' ? false : $exigir);
+        if (!$errores && $direccion === 'ir' && $exigir) {
+            [, $erroresRequeridos] = leccion_instrumento_validar_pagina($pagina, $entrada, $valoresActuales, true);
+        }
         if ($errores) {
             leccion_instrumento_responder(['success' => false, 'message' => 'Revisa los campos marcados.', 'errores' => $errores], 422);
         }
@@ -115,7 +135,17 @@ try {
             if ($valor === null) unset($valoresNuevos[$campoKey]); else $valoresNuevos[$campoKey] = $valor;
         }
 
-        if ($direccion === 'guardar') {
+        if ($direccion === 'ir') {
+            if (!empty($erroresRequeridos)) {
+                leccion_instrumento_guardar_estado($conn, $instrumento['id'], $usuarioId, $pagina['key'], false);
+                leccion_instrumento_responder(['success' => false, 'message' => 'Faltan respuestas obligatorias.', 'errores' => $erroresRequeridos, 'detenido' => true], 422);
+            }
+            [$indiceFinal, $detenido] = leccion_instrumento_destino_por_tiempo($documento, $valoresNuevos, $indiceActual, $indiceDestino);
+            leccion_instrumento_guardar_estado($conn, $instrumento['id'], $usuarioId, $documento['paginas'][$indiceFinal]['key'], false);
+            $respuesta = leccion_instrumento_estado_para_cliente($conn, $instrumento, $usuarioId);
+            $respuesta['detenido_en'] = $detenido ? $documento['paginas'][$indiceFinal]['key'] : null;
+            leccion_instrumento_responder($respuesta);
+        } elseif ($direccion === 'guardar') {
             leccion_instrumento_guardar_estado($conn, $instrumento['id'], $usuarioId, $pagina['key'], false);
         } elseif ($direccion === 'anterior') {
             $anteriores = array_values(array_filter($visiblesAntes, static fn($i) => $i < $indiceActual));

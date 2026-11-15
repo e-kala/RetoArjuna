@@ -22,6 +22,14 @@
   var temporizador = null;
   var enCurso = false;
 
+  // Modo presentación (páginas sincronizadas con un audio o video de la lección).
+  var sinc = null;        // { fuente, id, linea: [{ key, inicio|null }] }
+  var medio = null;       // adaptador del reproductor (audio protegido o YouTube)
+  var pedido = null;      // última página pedida por el tiempo del medio
+  var detenido = false;   // el medio se pausó por obligatorias sin responder
+  var ultimoTecleo = 0;
+  var barraSinc = null;
+
   function enviar(datos) {
     var cuerpo = new URLSearchParams();
     cuerpo.append('csrf_token', csrf);
@@ -171,7 +179,9 @@
         el('div', { className: 'progress-bar', role: 'progressbar', style: 'width:' + Math.round(100 * estado.paso.actual / estado.paso.total) + '%' })
       ])
     ]));
-    if (Object.keys(errores).length) {
+    if (detenido) {
+      cont.appendChild(el('div', { className: 'alert alert-warning py-2', role: 'alert', text: 'Pausamos ' + nombreMedio() + ' para que respondas las preguntas obligatorias. Cuando termines, pulsa «Continuar».' }));
+    } else if (Object.keys(errores).length) {
       cont.appendChild(el('div', { className: 'alert alert-danger py-2', role: 'alert', text: 'Revisa los campos marcados para continuar.' }));
     }
 
@@ -219,7 +229,7 @@
 
     cont.appendChild(el('div', { className: 'd-flex justify-content-between gap-2 flex-wrap mt-3' }, [
       el('button', { type: 'button', className: 'btn btn-outline-secondary', text: '← Anterior', disabled: p.primera, dataset: { nav: 'anterior' } }),
-      el('button', { type: 'button', className: 'btn btn-warning fw-semibold', text: p.ultima ? 'Terminar' : 'Siguiente →', dataset: { nav: 'avanzar' } })
+      el('button', { type: 'button', className: 'btn btn-warning fw-semibold', text: p.ultima ? 'Terminar' : (detenido ? 'Continuar ▶' : 'Siguiente →'), dataset: { nav: 'avanzar' } })
     ]));
   }
 
@@ -286,6 +296,7 @@
         return;
       }
       avisarEstado('', false);
+      if (estado.sincronia && !sinc) iniciarSincronia(estado.sincronia);
     }).catch(function () {
       avisarEstado('No se pudo cargar. Revisa tu conexión e intenta de nuevo.', true);
     });
@@ -348,6 +359,18 @@
       }
       if (aplicarEstado(r)) {
         avisarEstado(direccion === 'guardar' ? 'Guardado ✓' : '', false);
+        // Modo presentación: Siguiente/Anterior/Continuar también mueven el audio.
+        if (medio && direccion !== 'guardar') {
+          var reanudar = detenido;
+          detenido = false;
+          pedido = null;
+          if (!estado.completado) {
+            alinearMedioConPagina();
+            if (reanudar) medio.play();
+            pintar();
+            llevarALaVista();
+          }
+        }
       } else {
         avisarEstado((r.cuerpo && r.cuerpo.message) || 'No se pudo guardar.', true);
       }
@@ -365,6 +388,7 @@
   raiz.addEventListener('input', function (e) {
     var t = e.target;
     if (!t.dataset || !t.dataset.campo) return;
+    ultimoTecleo = Date.now();
     if (t.dataset.lista !== undefined) {
       // Entradas de lista: el valor real se recoge al guardar.
       guardarDespues();
@@ -386,7 +410,12 @@
   raiz.addEventListener('click', function (e) {
     var b = e.target.closest('button');
     if (!b || !estado) return;
-    if (b.dataset.nav) {
+    if (b.dataset.sinc === 'play') {
+      if (!medio) return;
+      if (medio.sonando()) { medio.pause(); return; }
+      if (estado.pagina && !estado.completado) alinearMedioConPagina();
+      medio.play();
+    } else if (b.dataset.nav) {
       clearTimeout(temporizador);
       guardar(b.dataset.nav);
     } else if (b.dataset.anadir) {
@@ -422,6 +451,261 @@
       }
     }
   });
+
+  /* -----------------------------------------------------------------------
+   * Modo presentación: la página del instrumento sigue el tiempo del audio
+   * protegido o del video de YouTube de la lección. El servidor sigue siendo
+   * quien decide (acción guardar/ir): si faltan obligatorias, el medio se
+   * pausa al final del tramo de la página y aparece «Continuar».
+   * --------------------------------------------------------------------- */
+
+  function nombreMedio() {
+    return sinc && sinc.fuente === 'youtube' ? 'el video' : 'el audio';
+  }
+
+  function formatoTiempo(s) {
+    s = Math.max(0, Math.floor(s || 0));
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), seg = s % 60;
+    return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(seg).padStart(2, '0');
+  }
+
+  // Página con momento propio que manda en el segundo t (null antes de la primera).
+  function paginaEnTiempo(t) {
+    var clave = null;
+    sinc.linea.forEach(function (x) { if (x.inicio !== null && x.inicio <= t + 0.3) clave = x.key; });
+    return clave;
+  }
+  // Tramo al que pertenece una página: ella misma si tiene momento, o la anterior que lo tenga.
+  function tramoDe(clave) {
+    var tramo = null;
+    for (var i = 0; i < sinc.linea.length; i++) {
+      if (sinc.linea[i].inicio !== null) tramo = sinc.linea[i].key;
+      if (sinc.linea[i].key === clave) return tramo;
+    }
+    return null;
+  }
+  function inicioDe(clave) {
+    for (var i = 0; i < sinc.linea.length; i++) if (sinc.linea[i].key === clave) return sinc.linea[i].inicio;
+    return null;
+  }
+
+  // Si el medio está fuera del tramo de la página actual, lo lleva a su inicio.
+  function alinearMedioConPagina() {
+    if (!medio || !estado || !estado.pagina) return;
+    var tramo = tramoDe(estado.pagina.key);
+    if (tramo === null) return;
+    if (paginaEnTiempo(medio.tiempo()) !== tramo) medio.ir(inicioDe(tramo) + 0.05);
+  }
+
+  function offsetSuperior() {
+    var extra = 12;
+    var navbar = document.getElementById('navbar');
+    if (navbar) {
+      var r = navbar.getBoundingClientRect();
+      if (r.bottom > 0) extra += r.bottom;
+    }
+    var anclado = document.querySelector('.pf-audio-player-anclado');
+    if (anclado) extra = Math.max(extra, anclado.getBoundingClientRect().bottom + 12);
+    return extra;
+  }
+
+  // Lleva el instrumento a la vista cuando cambia la página por el medio.
+  function llevarALaVista() {
+    if (!medio || !(medio.sonando() || detenido)) return;
+    var r = raiz.getBoundingClientRect();
+    var off = offsetSuperior();
+    if (r.top < off - 4 || r.top > window.innerHeight * 0.45) {
+      window.scrollTo({ top: window.scrollY + r.top - off, behavior: 'smooth' });
+    }
+  }
+
+  function actualizarBarra() {
+    if (!barraSinc || !medio) return;
+    var sonando = medio.sonando();
+    var boton = barraSinc.querySelector('[data-sinc="play"]');
+    boton.textContent = sonando ? '❚❚ Pausar' : '▶ Reproducir';
+    boton.setAttribute('aria-label', (sonando ? 'Pausar ' : 'Reproducir ') + nombreMedio());
+    barraSinc.querySelector('.pf-instr-sinc-tiempo').textContent = formatoTiempo(medio.tiempo());
+  }
+
+  // El medio llegó a otra página: se guarda lo escrito y el servidor decide.
+  function irA(destino) {
+    clearTimeout(temporizador);
+    ocupado = true;
+    var valoresEnviar = recogerValores();
+    enviar({
+      accion: 'guardar',
+      direccion: 'ir',
+      pagina_key: estado.pagina.key,
+      destino_key: destino,
+      valores: JSON.stringify(valoresEnviar)
+    }).then(function (r) {
+      ocupado = false;
+      var c = r.cuerpo || {};
+      if (c.recargar) { pedido = null; cargar(); return; }
+      if (c.detenido) {
+        // Faltan obligatorias: se pausa al final del tramo de esta página.
+        medio.pause();
+        var inicio = inicioDe(destino);
+        if (inicio !== null) medio.ir(Math.max(0, inicio - 0.6));
+        detenido = true;
+        errores = c.errores || {};
+        estado.valores = Object.assign({}, estado.valores, valoresEnviar);
+        pintar();
+        avisarEstado('', false);
+        llevarALaVista();
+        return;
+      }
+      if (c.errores) {
+        errores = c.errores;
+        estado.valores = Object.assign({}, estado.valores, valoresEnviar);
+        pintar();
+        avisarEstado('Revisa los campos marcados.', true);
+        return;
+      }
+      var antes = estado.pagina ? estado.pagina.key : null;
+      if (!aplicarEstado(r)) { pedido = null; return; }
+      detenido = false;
+      if (c.detenido_en) {
+        // Se saltó una página con obligatorias: se vuelve a ella y a su momento.
+        var tramo = tramoDe(c.detenido_en);
+        if (tramo !== null) medio.ir(inicioDe(tramo) + 0.05);
+        avisarEstado('Volvimos a esta página porque tiene preguntas obligatorias sin responder.', true);
+      }
+      if (estado.pagina && estado.pagina.key !== antes) llevarALaVista();
+    }).catch(function () {
+      ocupado = false;
+      pedido = null;
+    });
+  }
+
+  function alAvanzarElTiempo() {
+    actualizarBarra();
+    if (!estado || estado.completado || !estado.pagina || ocupado) return;
+    var objetivo = paginaEnTiempo(medio.tiempo());
+    if (objetivo === null || objetivo === tramoDe(estado.pagina.key)) { pedido = null; return; }
+    if (objetivo === pedido) return;
+    // Si está escribiendo en este momento, se espera a que termine la frase.
+    if (cont.contains(document.activeElement) && Date.now() - ultimoTecleo < 2500) return;
+    pedido = objetivo;
+    irA(objetivo);
+  }
+
+  function medioAudio(id) {
+    var jugador = document.querySelector('.pf-audio-player[data-audio-id="' + id + '"]');
+    var audio = jugador && jugador.querySelector('audio');
+    if (!audio) return null;
+    var cargado = function () { return jugador.classList.contains('pf-audio-player-cargado') && !!audio.getAttribute('src'); };
+    ['timeupdate', 'seeked', 'play', 'pause'].forEach(function (ev) { audio.addEventListener(ev, alAvanzarElTiempo); });
+    return {
+      tiempo: function () {
+        if (cargado()) return audio.currentTime || 0;
+        var salto = Number(jugador.dataset.saltoPendiente);
+        return isFinite(salto) && jugador.dataset.saltoPendiente !== undefined ? salto : (Number(jugador.dataset.posicionInicial) || 0);
+      },
+      sonando: function () { return cargado() && !audio.paused; },
+      // Antes de la primera reproducción, el reproductor carga el audio
+      // protegido al pulsar su botón (y respeta data-salto-pendiente).
+      play: function () {
+        if (cargado()) { audio.play().catch(function () {}); return; }
+        var boton = jugador.querySelector('.pf-audio-player-boton');
+        if (boton && !boton.disabled) boton.click();
+      },
+      pause: function () { if (cargado()) audio.pause(); },
+      ir: function (s) {
+        if (cargado() && audio.duration) audio.currentTime = Math.min(s, audio.duration);
+        else jugador.dataset.saltoPendiente = String(s);
+      }
+    };
+  }
+
+  function cargarApiYoutube(listo) {
+    if (window.YT && window.YT.Player) { listo(); return; }
+    var previo = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = function () { if (previo) previo(); listo(); };
+    if (!document.querySelector('script[src*="youtube.com/iframe_api"]')) {
+      var s = document.createElement('script');
+      s.src = 'https://www.youtube.com/iframe_api';
+      s.onerror = function () { avisarEstado('No se pudo conectar con YouTube; usa «Siguiente» para avanzar.', true); };
+      document.head.appendChild(s);
+    }
+  }
+
+  function medioYoutube(id) {
+    var iframe = Array.prototype.filter.call(document.querySelectorAll('iframe.ql-video'), function (f) {
+      return (f.getAttribute('src') || '').indexOf('/embed/' + id) !== -1;
+    })[0];
+    if (!iframe) return null;
+    var src = iframe.getAttribute('src');
+    if (!/[?&]enablejsapi=1/.test(src)) {
+      iframe.setAttribute('src', src + (src.indexOf('?') === -1 ? '?' : '&') + 'enablejsapi=1&origin=' + encodeURIComponent(location.origin));
+    }
+    var player = null, listo = false, sonando = false, ultimo = -1;
+    var saltoPendiente = null, quierePlay = false, hueco = null;
+
+    // Video flotante en una esquina cuando su lugar original sale de la vista.
+    function flotar() {
+      var ref = hueco || iframe;
+      var r = ref.getBoundingClientRect();
+      var fuera = r.bottom < 80 || r.top > window.innerHeight;
+      if (fuera && sonando && !hueco) {
+        hueco = document.createElement('div');
+        hueco.style.height = r.height + 'px';
+        iframe.before(hueco);
+        iframe.classList.add('pf-instr-video-flotante');
+      } else if (!fuera && hueco) {
+        hueco.remove();
+        hueco = null;
+        iframe.classList.remove('pf-instr-video-flotante');
+      }
+    }
+    window.addEventListener('scroll', flotar, { passive: true });
+
+    cargarApiYoutube(function () {
+      player = new window.YT.Player(iframe, {
+        events: {
+          onReady: function () {
+            listo = true;
+            if (saltoPendiente !== null) { player.seekTo(saltoPendiente, true); saltoPendiente = null; }
+            if (quierePlay) player.playVideo();
+            setInterval(function () {
+              var t = player.getCurrentTime ? player.getCurrentTime() : 0;
+              if (Math.abs(t - ultimo) > 0.2) { ultimo = t; alAvanzarElTiempo(); }
+            }, 400);
+          },
+          onStateChange: function (e) {
+            sonando = e.data === window.YT.PlayerState.PLAYING;
+            flotar();
+            alAvanzarElTiempo();
+          }
+        }
+      });
+    });
+
+    return {
+      tiempo: function () { return listo && player.getCurrentTime ? player.getCurrentTime() : (saltoPendiente || 0); },
+      sonando: function () { return sonando; },
+      play: function () { if (listo) player.playVideo(); else quierePlay = true; },
+      pause: function () { if (listo) player.pauseVideo(); },
+      ir: function (s) { if (listo) player.seekTo(s, true); else saltoPendiente = s; }
+    };
+  }
+
+  function iniciarSincronia(datos) {
+    if (!datos || !Array.isArray(datos.linea)) return;
+    sinc = datos;
+    medio = datos.fuente === 'youtube' ? medioYoutube(datos.id) : medioAudio(datos.id);
+    if (!medio) { sinc = null; return; } // el reproductor ya no está en la lección
+    barraSinc = el('div', { className: 'pf-instr-sinc d-flex align-items-center gap-2 flex-wrap mb-3' }, [
+      el('button', { type: 'button', className: 'btn btn-sm btn-dark', text: '▶ Reproducir', dataset: { sinc: 'play' } }),
+      el('span', { className: 'small text-muted' }, [
+        document.createTextNode('Las páginas avanzan solas con ' + nombreMedio() + ' · '),
+        el('span', { className: 'pf-instr-sinc-tiempo', text: '0:00' })
+      ])
+    ]);
+    cont.parentNode.insertBefore(barraSinc, cont);
+    actualizarBarra();
+  }
 
   cargar();
 })();

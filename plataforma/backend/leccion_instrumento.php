@@ -198,6 +198,7 @@ function leccion_instrumento_normalizar($entrada): array
     $camposPrevios = [];
     $variablesDisponibles = [];
     $paginas = [];
+    $ultimoInicio = null;
 
     foreach ($paginasEntrada as $i => $paginaEntrada) {
         $numero = $i + 1;
@@ -312,8 +313,23 @@ function leccion_instrumento_normalizar($entrada): array
             }
         }
 
+        // Momento del audio/video en que aparece la página (modo presentación).
+        $inicioSeg = $paginaEntrada['inicio_seg'] ?? null;
+        if ($inicioSeg === '' || $inicioSeg === null) {
+            $inicioSeg = null;
+        } elseif (!is_numeric($inicioSeg) || (int) $inicioSeg < 0 || (int) $inicioSeg > 43200) {
+            throw new RuntimeException(ucfirst("el momento de $contextoPagina no es válido (máximo 12 horas)."));
+        } else {
+            $inicioSeg = (int) $inicioSeg;
+            if ($ultimoInicio !== null && $inicioSeg <= $ultimoInicio) {
+                throw new RuntimeException(ucfirst("$contextoPagina debe aparecer después que la página anterior con momento (revisa los tiempos)."));
+            }
+            $ultimoInicio = $inicioSeg;
+        }
+
         $paginas[] = [
             'key' => $pKey,
+            'inicio_seg' => $inicioSeg,
             'titulo' => $titulo,
             'texto' => $texto,
             'imagen' => $imagen,
@@ -354,12 +370,33 @@ function leccion_instrumento_normalizar($entrada): array
         }
     }
 
+    // Modo presentación: las páginas siguen un audio protegido o un video de
+    // YouTube de la misma lección. Solo se guarda el identificador; el cliente
+    // busca ese reproductor en la página de la lección.
+    $sincronia = null;
+    $sincroniaEntrada = $entrada['sincronia'] ?? null;
+    if (is_array($sincroniaEntrada) && ($sincroniaEntrada['fuente'] ?? '') !== '') {
+        $fuente = (string) $sincroniaEntrada['fuente'];
+        $idMedio = trim((string) ($sincroniaEntrada['id'] ?? ''));
+        if ($fuente === 'audio' && ctype_digit($idMedio) && (int) $idMedio > 0) {
+            $sincronia = ['fuente' => 'audio', 'id' => (string) (int) $idMedio];
+        } elseif ($fuente === 'youtube' && preg_match('/^[A-Za-z0-9_-]{6,20}$/', $idMedio)) {
+            $sincronia = ['fuente' => 'youtube', 'id' => $idMedio];
+        } else {
+            throw new RuntimeException('El audio o video para sincronizar no es válido.');
+        }
+        if (!array_filter($paginas, static fn($p) => $p['inicio_seg'] !== null)) {
+            throw new RuntimeException('Para sincronizar con el audio o video, indica en qué momento aparece al menos una página.');
+        }
+    }
+
     return [
         'version' => 1,
         'titulo' => leccion_instrumento_texto($entrada['titulo'] ?? '', 200) ?: 'Instrumento interactivo',
         'estilo' => ($entrada['estilo'] ?? '') === 'cuaderno' ? 'cuaderno' : 'simple',
         'encabezado' => leccion_instrumento_texto($entrada['encabezado'] ?? '', 60),
         'pie' => leccion_instrumento_texto($entrada['pie'] ?? '', 80),
+        'sincronia' => $sincronia,
         'paginas' => $paginas,
         'mi_proceso' => $miProceso,
     ];
@@ -642,6 +679,7 @@ function leccion_instrumento_estado_para_cliente(mysqli $conn, array $instrument
         'estilo' => $documento['estilo'] ?? 'simple',
         'encabezado' => $documento['encabezado'] ?? '',
         'pie' => $documento['pie'] ?? '',
+        'sincronia' => leccion_instrumento_sincronia_cliente($documento),
         'completado' => $completado,
         'paso' => ['actual' => $posicion + 1, 'total' => count($visibles)],
         'pagina' => null,
@@ -697,6 +735,46 @@ function leccion_instrumento_estado_para_cliente(mysqli $conn, array $instrument
         'ultima' => $posicion === count($visibles) - 1,
     ];
     return $respuesta;
+}
+
+/**
+ * Fuente y línea de tiempo del modo presentación: todas las páginas en orden
+ * (solo clave y segundo; null = comparte el tramo de la página anterior).
+ */
+function leccion_instrumento_sincronia_cliente(array $documento): ?array
+{
+    $sincronia = $documento['sincronia'] ?? null;
+    if (!$sincronia) return null;
+    $linea = [];
+    foreach ($documento['paginas'] as $pagina) {
+        $inicio = $pagina['inicio_seg'] ?? null;
+        $linea[] = ['key' => $pagina['key'], 'inicio' => $inicio === null ? null : (int) $inicio];
+    }
+    return ['fuente' => $sincronia['fuente'], 'id' => $sincronia['id'], 'linea' => $linea];
+}
+
+/**
+ * Página a la que puede llegar el estudiante si el audio/video salta de la
+ * página $indiceActual a $indiceDestino. Hacia atrás siempre se puede. Hacia
+ * adelante, la primera página visible intermedia con obligatorias sin
+ * responder detiene el salto. Devuelve [índice, detenido].
+ */
+function leccion_instrumento_destino_por_tiempo(array $documento, array $valores, int $indiceActual, int $indiceDestino): array
+{
+    $visibles = leccion_instrumento_paginas_visibles($documento, $valores);
+    // Si el destino quedó oculto por una condición, se usa la visible anterior más cercana.
+    $destino = null;
+    foreach ($visibles as $i) {
+        if ($i <= $indiceDestino) $destino = $i;
+    }
+    if ($destino === null) $destino = $visibles[0];
+    if ($destino <= $indiceActual) return [$destino, false];
+    foreach ($visibles as $i) {
+        if ($i <= $indiceActual || $i >= $destino) continue;
+        [, $errores] = leccion_instrumento_validar_pagina($documento['paginas'][$i], [], $valores, true);
+        if ($errores) return [$i, true];
+    }
+    return [$destino, false];
 }
 
 function leccion_instrumento_resumen(array $documento, array $valores): array

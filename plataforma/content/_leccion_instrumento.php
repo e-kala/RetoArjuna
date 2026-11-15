@@ -100,4 +100,4 @@ $tituloInstrumento = (string) ($instrumentoLeccion['documento']['titulo'] ?? 'In
     .pf-instrumento .pf-cuaderno-portada-titulo { font-size: 1.8rem; }
   }
 </style>
-<script src="<?= htmlspecialchars(BASE_URL, ENT_QUOTES) ?>/assets/leccion_instrumento.js?v=3"></script>
+<script src="<?= htmlspecialchars(BASE_URL, ENT_QUOTES) ?>/assets/leccion_instrumento.js?v=4"></script>

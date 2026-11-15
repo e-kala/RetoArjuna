@@ -41,6 +41,27 @@ try {
         leccion_instrumento_responder(leccion_instrumento_estado_para_cliente($conn, $instrumento, $usuarioId));
     }
 
+    // Audio de un tramo del guion del narrador (voz de Asistente Arjuna, con caché en disco).
+    if ($accion === 'narracion') {
+        $sincronia = $documento['sincronia'] ?? null;
+        if (!$sincronia || ($sincronia['fuente'] ?? '') !== 'narrador') {
+            leccion_instrumento_responder(['success' => false, 'message' => 'Este instrumento no tiene narrador.'], 400);
+        }
+        $guion = leccion_instrumento_guion_parsear((string) $sincronia['guion'], $documento['paginas']);
+        $n = (int) ($_POST['n'] ?? -1);
+        if (!isset($guion['voces'][$n])) {
+            leccion_instrumento_responder(['success' => false, 'message' => 'Ese tramo de la narración no existe.'], 404);
+        }
+        require_once __DIR__ . '/asistente_arjuna.php';
+        try {
+            $ruta = asistente_arjuna_audio_cacheado($guion['voces'][$n], asistente_arjuna_voz_obtener_config($conn));
+        } catch (Throwable $e) {
+            error_log('[LeccionInstrumentoNarrador] ' . $e->getMessage());
+            leccion_instrumento_responder(['success' => false, 'message' => 'No se pudo preparar la narración. Intenta más tarde.'], 503);
+        }
+        leccion_instrumento_responder(['success' => true, 'url' => $ruta]);
+    }
+
     if ($accion === 'editar') {
         $primera = $documento['paginas'][0]['key'];
         $valores = leccion_instrumento_valores_usuario($conn, $instrumento['id'], $usuarioId);

@@ -374,7 +374,7 @@ include __DIR__ . '/_header.php';
       <summary><strong>🧩 Instrumento interactivo</strong><span>Recorrido por páginas con preguntas, listas, condiciones e imagen de fondo</span></summary>
       <div class="p-3">
         <p class="small text-muted mb-3">El estudiante responde paso a paso dentro de la lección y su avance se guarda solo. Las condiciones solo pueden apuntar a preguntas anteriores, y las variables {{nombre}} solo pueden usarse en páginas posteriores a la que las define.</p>
-        <div id="instrumentoBuilder" data-endpoint-imagen="../../backend/leccion_instrumento_imagen.php" data-csrf="<?= htmlspecialchars(csrf_token(), ENT_QUOTES) ?>" data-imagen-base="../../"></div>
+        <div id="instrumentoBuilder" data-endpoint-imagen="../../backend/leccion_instrumento_imagen.php" data-endpoint-narracion="../../backend/leccion_instrumento_narracion.php" data-csrf="<?= htmlspecialchars(csrf_token(), ENT_QUOTES) ?>" data-imagen-base="../../"></div>
         <div id="instrumentoEstado" class="small text-muted mt-2"></div>
         <input type="hidden" name="instrumento_json" id="instrumentoJson" value="<?= htmlspecialchars($instrumentoJsonInicial, ENT_QUOTES) ?>">
         <script type="application/json" id="instrumentoInicial"><?= json_encode($instrumentoActual && $instrumentoActual['activo'] ? $instrumentoActual['documento'] : null, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?></script>
@@ -404,7 +404,7 @@ include __DIR__ . '/_header.php';
      editable con data-audio-id, que content/leccion.php convierte en el
      reproductor real al mostrarse). -->
 <script src="../../assets/pf_editor.js?v=27"></script>
-<script src="../../assets/leccion_instrumento_admin.js?v=4"></script>
+<script src="../../assets/leccion_instrumento_admin.js?v=5"></script>
 <script>
 // Aviso VISIBLE de cualquier error de JS sin capturar en esta página — la
 // vez pasada un bug real en el editor quedó invisible hasta que se abrió la

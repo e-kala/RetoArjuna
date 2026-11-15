@@ -375,7 +375,15 @@ function leccion_instrumento_normalizar($entrada): array
     // busca ese reproductor en la página de la lección.
     $sincronia = null;
     $sincroniaEntrada = $entrada['sincronia'] ?? null;
-    if (is_array($sincroniaEntrada) && ($sincroniaEntrada['fuente'] ?? '') !== '') {
+    if (is_array($sincroniaEntrada) && ($sincroniaEntrada['fuente'] ?? '') === 'narrador') {
+        // Narrador: guion con etiquetas [página N] y [pausa N], leído con la voz de Asistente Arjuna.
+        $guion = leccion_instrumento_texto($sincroniaEntrada['guion'] ?? '', 30000, true);
+        if (strpos($guion, '{{') !== false) {
+            throw new RuntimeException('El guion del narrador no puede usar variables {{…}}: la voz se genera una sola vez para todos.');
+        }
+        leccion_instrumento_guion_parsear($guion, $paginas);
+        $sincronia = ['fuente' => 'narrador', 'guion' => $guion];
+    } elseif (is_array($sincroniaEntrada) && ($sincroniaEntrada['fuente'] ?? '') !== '') {
         $fuente = (string) $sincroniaEntrada['fuente'];
         $idMedio = trim((string) ($sincroniaEntrada['id'] ?? ''));
         if ($fuente === 'audio' && ctype_digit($idMedio) && (int) $idMedio > 0) {
@@ -745,12 +753,75 @@ function leccion_instrumento_sincronia_cliente(array $documento): ?array
 {
     $sincronia = $documento['sincronia'] ?? null;
     if (!$sincronia) return null;
+    if ($sincronia['fuente'] === 'narrador') {
+        // «Tiempo» del narrador = posición en la lista de pasos; cada página
+        // empieza en el paso de su etiqueta. El texto se pide aparte (acción narracion).
+        try {
+            $guion = leccion_instrumento_guion_parsear((string) $sincronia['guion'], $documento['paginas']);
+        } catch (RuntimeException $e) {
+            return null;
+        }
+        $linea = [];
+        foreach ($documento['paginas'] as $pagina) {
+            $linea[] = ['key' => $pagina['key'], 'inicio' => $guion['linea'][$pagina['key']] ?? null];
+        }
+        $pasos = array_map(static fn($p) => $p['t'] === 'voz' ? ['t' => 'voz', 'n' => $p['n']] : $p, $guion['items']);
+        return ['fuente' => 'narrador', 'id' => '', 'linea' => $linea, 'items' => $pasos];
+    }
     $linea = [];
     foreach ($documento['paginas'] as $pagina) {
         $inicio = $pagina['inicio_seg'] ?? null;
         $linea[] = ['key' => $pagina['key'], 'inicio' => $inicio === null ? null : (int) $inicio];
     }
     return ['fuente' => $sincronia['fuente'], 'id' => $sincronia['id'], 'linea' => $linea];
+}
+
+/**
+ * Interpreta el guion del narrador. Etiquetas: [página N] (cambia a la
+ * página N; van en orden creciente) y [pausa N] (N segundos de silencio,
+ * 1–600). El texto entre etiquetas es lo que se narra. Devuelve
+ * items (pasos: pagina|voz|pausa), linea (clave de página → paso) y voces
+ * (textos a narrar). Lanza RuntimeException con mensaje para el admin.
+ */
+function leccion_instrumento_guion_parsear(string $guion, array $paginas): array
+{
+    $patron = '/(\[\s*(?:p[aá]gina|pausa)\s*:?\s*\d+\s*\])/iu';
+    $trozos = preg_split($patron, $guion, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY) ?: [];
+    $items = [];
+    $linea = [];
+    $voces = [];
+    $ultimaPagina = 0;
+    $total = count($paginas);
+    foreach ($trozos as $trozo) {
+        if (preg_match('/^\[\s*(p[aá]gina|pausa)\s*:?\s*(\d+)\s*\]$/iu', $trozo, $m)) {
+            $n = (int) $m[2];
+            if (!$ultimaPagina && mb_strtolower($m[1]) === 'pausa') {
+                throw new RuntimeException('El guion del narrador debe empezar con una etiqueta [página N].');
+            }
+            if (mb_strtolower($m[1]) === 'pausa') {
+                if ($n < 1 || $n > 600) throw new RuntimeException("Las pausas del guion van de 1 a 600 segundos ([pausa $n]).");
+                $items[] = ['t' => 'pausa', 's' => $n];
+                continue;
+            }
+            if ($n < 1 || $n > $total) throw new RuntimeException("El guion usa [página $n], pero el instrumento tiene $total páginas.");
+            if ($n <= $ultimaPagina) throw new RuntimeException("En el guion, [página $n] debe ir después de [página $ultimaPagina]: las páginas van en orden.");
+            $ultimaPagina = $n;
+            $linea[$paginas[$n - 1]['key']] = count($items);
+            $items[] = ['t' => 'pagina', 'key' => $paginas[$n - 1]['key']];
+            continue;
+        }
+        $texto = trim(preg_replace('/\s+/u', ' ', $trozo) ?? '');
+        if ($texto === '') continue;
+        if (!$ultimaPagina) throw new RuntimeException('El guion del narrador debe empezar con una etiqueta [página N].');
+        if (mb_strlen($texto) > 4000) {
+            throw new RuntimeException("Un texto del guion en la página $ultimaPagina es demasiado largo (máximo 4000 caracteres entre etiquetas).");
+        }
+        $items[] = ['t' => 'voz', 'n' => count($voces)];
+        $voces[] = $texto;
+    }
+    if (!$voces) throw new RuntimeException('El guion del narrador no tiene texto para narrar.');
+    if (count($voces) > 120) throw new RuntimeException('El guion tiene demasiados tramos de voz (máximo 120).');
+    return ['items' => $items, 'linea' => $linea, 'voces' => $voces];
 }
 
 /**

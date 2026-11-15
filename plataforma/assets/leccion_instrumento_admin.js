@@ -32,6 +32,8 @@
 
   var doc = { titulo: '', estilo: 'simple', encabezado: '', pie: '', sincronia: null, paginas: [], mi_proceso: null };
   var activo = false;
+  var temporizadorGuion = null;
+  var guionGuardado = '';
 
   function clave(prefijo) {
     var usadas = {};
@@ -93,10 +95,11 @@
     return lista;
   }
   function llenarSelectorMedio(sel) {
-    var actual = doc.sincronia ? doc.sincronia.fuente + ':' + doc.sincronia.id : '';
+    var actual = doc.sincronia ? (doc.sincronia.fuente === 'narrador' ? 'narrador:' : doc.sincronia.fuente + ':' + doc.sincronia.id) : '';
     sel.textContent = '';
     sel.appendChild(el('option', { value: '', text: 'No (el estudiante pasa las páginas)', selected: !actual }));
-    var hay = false;
+    sel.appendChild(el('option', { value: 'narrador:', text: 'Narrador con guion (voz de Asistente Arjuna)', selected: actual === 'narrador:' }));
+    var hay = actual === 'narrador:';
     mediosDeLaLeccion().forEach(function (m) {
       var v = m.fuente + ':' + m.id;
       if (v === actual) hay = true;
@@ -104,6 +107,118 @@
     });
     if (actual && !hay) sel.appendChild(el('option', { value: actual, text: (doc.sincronia.fuente === 'audio' ? 'Audio ' : 'Video ') + doc.sincronia.id + ' (ya no está en el contenido)', selected: true }));
   }
+  /* ---------- Narrador: guion con etiquetas [página N] y [pausa N] ---------- */
+  var PATRON_ETIQUETA = /(\[\s*(?:p[aá]gina|pausa)\s*:?\s*\d+\s*\])/iu;
+
+  // Misma lectura que el servidor (leccion_instrumento_guion_parsear) para avisar antes de guardar.
+  function leerGuion(guion) {
+    var pasos = [], errores = [], ultima = 0, total = doc.paginas.length;
+    String(guion || '').split(PATRON_ETIQUETA).forEach(function (trozo) {
+      if (!trozo) return;
+      var m = trozo.match(/^\[\s*(p[aá]gina|pausa)\s*:?\s*(\d+)\s*\]$/iu);
+      if (m) {
+        var n = parseInt(m[2], 10);
+        if (/^pausa$/i.test(m[1])) {
+          if (!ultima) errores.push('El guion debe empezar con [página N].');
+          else if (n < 1 || n > 600) errores.push('Las pausas van de 1 a 600 segundos ([pausa ' + n + ']).');
+          else pasos.push({ t: 'pausa', s: n, pagina: ultima });
+        } else if (n < 1 || n > total) errores.push('[página ' + n + '] no existe: el instrumento tiene ' + total + ' páginas.');
+        else if (n <= ultima) errores.push('[página ' + n + '] debe ir después de [página ' + ultima + ']: las páginas van en orden.');
+        else { ultima = n; pasos.push({ t: 'pagina', pagina: n }); }
+        return;
+      }
+      var texto = trozo.replace(/\s+/g, ' ').trim();
+      if (!texto) return;
+      if (!ultima) { errores.push('El guion debe empezar con [página N].'); return; }
+      if (texto.length > 4000) errores.push('Un texto de la página ' + ultima + ' pasa de 4000 caracteres.');
+      pasos.push({ t: 'voz', texto: texto, pagina: ultima });
+    });
+    if (/\{\{/.test(guion || '')) errores.push('El guion no puede usar variables {{…}}.');
+    if (!pasos.some(function (p) { return p.t === 'voz'; })) errores.push('El guion no tiene texto para narrar.');
+    return { pasos: pasos, errores: errores.filter(function (e, i, a) { return a.indexOf(e) === i; }) };
+  }
+
+  // Primer borrador del guion con el texto de cada página (para editarlo después).
+  function armarGuion() {
+    var sinVariables = function (t) { return String(t || '').replace(/\{\{[a-z0-9_]+\}\}/g, 'lo que escribiste').trim(); };
+    return doc.paginas.map(function (p, i) {
+      var lineas = ['[página ' + (i + 1) + ']', p.titulo];
+      if (p.texto) lineas.push(p.texto);
+      (p.bloques || []).forEach(function (b) {
+        if (b.tipo === 'lista') lineas.push((b.items || []).join('. ') + '.');
+        else if (b.tipo === 'nota') { if (b.titulo) lineas.push(b.titulo + '.'); if (b.texto) lineas.push(b.texto); }
+        else if (b.tipo !== 'preguntas' && b.texto) lineas.push(b.texto);
+      });
+      p.campos.forEach(function (c) { if (!c.ocultar_etiqueta) lineas.push(c.etiqueta); });
+      lineas.push(p.campos.length ? '[pausa 15]' : '[pausa 2]');
+      return lineas.map(sinVariables).filter(Boolean).join('\n');
+    }).join('\n\n');
+  }
+
+  function construirNarrador() {
+    var caja = el('div', { className: 'mt-2' });
+    var ta = el('textarea', { className: 'form-control form-control-sm font-monospace', rows: 14, dataset: { prop: 'guion' }, 'aria-label': 'Guion del narrador' });
+    ta.value = doc.sincronia.guion || '';
+    caja.appendChild(el('div', { className: 'd-flex justify-content-between align-items-end gap-2 flex-wrap mb-1' }, [
+      el('label', { className: 'form-label small mb-0 fw-semibold', text: 'Guion del narrador' }),
+      botonMini('Armar guion con el texto de las páginas', { accion: 'armar-guion' }, 'btn-outline-primary')
+    ]));
+    caja.appendChild(ta);
+    caja.appendChild(el('div', { className: 'form-text', text: 'Escribe lo que dirá la voz. [página N] cambia el instrumento a esa página (en orden). [pausa N] deja N segundos de silencio (por ejemplo, para escribir). Si una página tiene preguntas obligatorias sin responder, el narrador espera a que el estudiante pulse «Continuar» antes de pasar a la siguiente. La voz, velocidad y estilo son los de Asistente Arjuna.' }));
+    caja.appendChild(el('div', { id: 'instrGuionRevision', className: 'mt-2' }));
+    return caja;
+  }
+
+  // Revisión del guion: errores y lista de tramos con botón para escucharlos.
+  function pintarRevisionGuion() {
+    var cont = document.getElementById('instrGuionRevision');
+    if (!cont || !doc.sincronia || doc.sincronia.fuente !== 'narrador') return;
+    var r = leerGuion(doc.sincronia.guion);
+    cont.textContent = '';
+    if (r.errores.length) {
+      var ul = el('ul', { className: 'mb-0 ps-3' });
+      r.errores.forEach(function (e) { ul.appendChild(el('li', { text: e })); });
+      cont.appendChild(el('div', { className: 'alert alert-warning py-2 small mb-2' }, [ul]));
+    }
+    var lista = el('div', { className: 'small' });
+    var segundos = 0, tramos = 0;
+    r.pasos.forEach(function (p, i) {
+      if (p.t === 'pagina') {
+        var pg = doc.paginas[p.pagina - 1];
+        lista.appendChild(el('div', { className: 'fw-semibold mt-2', text: 'Página ' + p.pagina + ' · ' + (pg ? pg.titulo : '') }));
+      } else if (p.t === 'pausa') {
+        segundos += p.s;
+        lista.appendChild(el('div', { className: 'text-muted ms-3', text: '⏸ pausa de ' + p.s + ' s' }));
+      } else {
+        tramos++;
+        lista.appendChild(el('div', { className: 'd-flex gap-2 align-items-start ms-3 mb-1' }, [
+          el('button', { type: 'button', className: 'btn btn-sm btn-outline-dark py-0', text: '▶', title: 'Escuchar este tramo', 'aria-label': 'Escuchar este tramo', dataset: { accion: 'escuchar-tramo', i: String(i) } }),
+          el('span', { text: p.texto.length > 160 ? p.texto.slice(0, 160) + '…' : p.texto })
+        ]));
+      }
+    });
+    cont.appendChild(el('div', { className: 'small text-muted', text: tramos + ' tramos de voz · ' + segundos + ' s de pausas. Al escuchar un tramo, su audio queda listo para los estudiantes.' }));
+    cont.appendChild(lista);
+  }
+
+  var audioPrueba = null;
+  function escucharTramo(boton, texto) {
+    var original = boton.textContent;
+    boton.disabled = true;
+    boton.textContent = '…';
+    var datos = new URLSearchParams({ csrf_token: csrf, texto: texto });
+    fetch(raiz.dataset.endpointNarracion, { method: 'POST', body: datos, credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        boton.disabled = false; boton.textContent = original;
+        if (!j.success) { marcarEstado(j.message || 'No se pudo generar la voz.', true); return; }
+        if (audioPrueba) audioPrueba.pause();
+        audioPrueba = new Audio(imagenBase + j.url);
+        audioPrueba.play().catch(function () { marcarEstado('El navegador no pudo reproducir el audio.', true); });
+      })
+      .catch(function () { boton.disabled = false; boton.textContent = original; marcarEstado('No se pudo generar la voz. Revisa tu conexión.', true); });
+  }
+
   // "1:30", "01:02:03" o "90" → segundos; '' → null; inválido → NaN.
   function leerMomento(texto) {
     texto = String(texto || '').trim();
@@ -389,7 +504,7 @@
       botonMini('Quitar', Object.assign({ accion: 'quitar-pagina' }, d), 'btn-outline-danger')
     ]);
     cabecera.querySelector('input').classList.add('flex-grow-1');
-    if (doc.sincronia) {
+    if (doc.sincronia && doc.sincronia.fuente !== 'narrador') {
       var momento = el('input', { type: 'text', className: 'form-control form-control-sm', style: 'max-width:6.5rem', placeholder: 'mm:ss', value: escribirMomento(p.inicio_seg), 'aria-label': 'Minuto en que aparece la página ' + (pIdx + 1), title: 'Minuto del audio/video en que aparece esta página', dataset: Object.assign({ prop: 'inicio_seg' }, d) });
       cabecera.insertBefore(el('span', { className: 'small text-muted text-nowrap', text: '⏱ aparece en' }), cabecera.children[2]);
       cabecera.insertBefore(momento, cabecera.children[3]);
@@ -460,16 +575,20 @@
     ]));
     var selMedio = el('select', { className: 'form-select form-select-sm', dataset: { prop: 'sincronia' } });
     llenarSelectorMedio(selMedio);
+    var esNarrador = !!doc.sincronia && doc.sincronia.fuente === 'narrador';
     raiz.appendChild(el('div', { className: 'border rounded p-3 mb-3', style: 'background:#fbfaf7' }, [
-      campoForm('Modo presentación: cambiar de página con el audio o video de la lección', selMedio,
-        doc.sincronia
-          ? 'Indica en cada página en qué minuto aparece (mm:ss). Una página sin minuto comparte el tramo de la anterior. Si una página tiene preguntas obligatorias sin responder, el audio se pausa al terminar su tramo.'
-          : 'Primero inserta el audio (🔊) o el video (🎬) en el contenido de la lección; aquí aparecerán para elegir.')
+      campoForm('Modo presentación: cambiar de página con un narrador o con el audio/video de la lección', selMedio,
+        esNarrador ? ''
+          : doc.sincronia
+            ? 'Indica en cada página en qué minuto aparece (mm:ss). Una página sin minuto comparte el tramo de la anterior. Si una página tiene preguntas obligatorias sin responder, el audio se pausa al terminar su tramo.'
+            : 'Narrador: escribes un guion y la voz de Asistente Arjuna lo lee. Audio/video grabado: primero insértalo (🔊/🎬) en el contenido de la lección y aquí aparecerá.'),
+      esNarrador ? construirNarrador() : null
     ]));
     doc.paginas.forEach(function (p, pIdx) { raiz.appendChild(construirPagina(p, pIdx)); });
     raiz.appendChild(el('div', { className: 'mb-3' }, [botonMini('+ Añadir página', { accion: 'nueva-pagina' }, 'btn-primary')]));
     raiz.appendChild(construirMiProceso());
     sincronizar();
+    pintarRevisionGuion();
   }
 
   function marcarEstado(texto, esError) {
@@ -491,6 +610,13 @@
     if (d.bprop === 'texto' || d.bprop === 'titulo' || d.bprop === 'etiqueta') { doc.paginas[+d.p].bloques[+d.b][d.bprop] = t.value; sincronizar(); return; }
     if (d.bprop === 'items') { doc.paginas[+d.p].bloques[+d.b].items = t.value.split('\n').map(function (x) { return x.trim(); }).filter(Boolean); sincronizar(); return; }
     if (d.bprop) return;
+    if (d.prop === 'guion') {
+      doc.sincronia.guion = t.value;
+      sincronizar();
+      clearTimeout(temporizadorGuion);
+      temporizadorGuion = setTimeout(pintarRevisionGuion, 400);
+      return;
+    }
     if (d.prop === 'titulo_doc') doc.titulo = t.value;
     else if (d.prop === 'encabezado') doc.encabezado = t.value;
     else if (d.prop === 'pie') doc.pie = t.value;
@@ -538,7 +664,10 @@
     if (d.prop === 'estilo') { doc.estilo = t.value; sincronizar(); return; }
     if (d.prop === 'sincronia') {
       var partes = t.value.split(':');
-      doc.sincronia = t.value ? { fuente: partes[0], id: partes[1] } : null;
+      // Al cambiar de modo se conserva el guion escrito (por si se vuelve al narrador).
+      if (doc.sincronia && doc.sincronia.guion) guionGuardado = doc.sincronia.guion;
+      if (partes[0] === 'narrador') doc.sincronia = { fuente: 'narrador', guion: guionGuardado || armarGuion() };
+      else doc.sincronia = t.value ? { fuente: partes[0], id: partes[1] } : null;
       render();
       return;
     }
@@ -586,6 +715,17 @@
     var b = e.target.closest('[data-accion]');
     if (!b || b.tagName === 'INPUT' || b.tagName === 'SELECT') return;
     var a = b.dataset.accion;
+    if (a === 'armar-guion') {
+      if ((doc.sincronia.guion || '').trim() && !confirm('¿Reemplazar el guion actual por uno nuevo armado con el texto de las páginas?')) return;
+      doc.sincronia.guion = armarGuion();
+      render();
+      return;
+    }
+    if (a === 'escuchar-tramo') {
+      var paso = leerGuion(doc.sincronia.guion).pasos[+b.dataset.i];
+      if (paso && paso.t === 'voz') escucharTramo(b, paso.texto);
+      return;
+    }
     var p = b.dataset.p !== undefined ? +b.dataset.p : null;
     var f = b.dataset.f !== undefined ? +b.dataset.f : null;
     var o = b.dataset.o !== undefined ? +b.dataset.o : null;

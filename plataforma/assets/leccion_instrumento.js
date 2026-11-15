@@ -460,6 +460,7 @@
    * --------------------------------------------------------------------- */
 
   function nombreMedio() {
+    if (sinc && sinc.fuente === 'narrador') return 'el narrador';
     return sinc && sinc.fuente === 'youtube' ? 'el video' : 'el audio';
   }
 
@@ -523,9 +524,9 @@
     if (!barraSinc || !medio) return;
     var sonando = medio.sonando();
     var boton = barraSinc.querySelector('[data-sinc="play"]');
-    boton.textContent = sonando ? '❚❚ Pausar' : '▶ Reproducir';
+    boton.textContent = sonando ? '❚❚ Pausar' : (sinc.fuente === 'narrador' ? '▶ Escuchar narrador' : '▶ Reproducir');
     boton.setAttribute('aria-label', (sonando ? 'Pausar ' : 'Reproducir ') + nombreMedio());
-    barraSinc.querySelector('.pf-instr-sinc-tiempo').textContent = formatoTiempo(medio.tiempo());
+    barraSinc.querySelector('.pf-instr-sinc-tiempo').textContent = medio.etiqueta ? medio.etiqueta() : formatoTiempo(medio.tiempo());
   }
 
   // El medio llegó a otra página: se guarda lo escrito y el servidor decide.
@@ -564,13 +565,17 @@
         return;
       }
       var antes = estado.pagina ? estado.pagina.key : null;
-      if (!aplicarEstado(r)) { pedido = null; return; }
+      if (!aplicarEstado(r)) { pedido = null; if (medio.pause) medio.pause(); return; }
       detenido = false;
       if (c.detenido_en) {
         // Se saltó una página con obligatorias: se vuelve a ella y a su momento.
         var tramo = tramoDe(c.detenido_en);
         if (tramo !== null) medio.ir(inicioDe(tramo) + 0.05);
         avisarEstado('Volvimos a esta página porque tiene preguntas obligatorias sin responder.', true);
+      } else if (medio.continuar) {
+        // Narrador: sigue leyendo. Si la página pedida está oculta para este
+        // estudiante (condición), se salta lo que el guion dice de ella.
+        medio.continuar(!estado.pagina || tramoDe(estado.pagina.key) !== destino);
       }
       if (estado.pagina && estado.pagina.key !== antes) llevarALaVista();
     }).catch(function () {
@@ -691,13 +696,143 @@
     };
   }
 
+  // Narrador: recorre los pasos del guion (página / voz / pausa). Su «tiempo»
+  // es la posición en esa lista, así reutiliza la misma lógica de sincronía.
+  // Al llegar a una etiqueta de página espera a que el servidor mueva el
+  // instrumento (o lo detenga por obligatorias) antes de seguir leyendo.
+  function medioNarrador(datos) {
+    var items = Array.isArray(datos.items) ? datos.items : [];
+    var pos = 0, actual = -1, sonando = false, esperandoPagina = -1;
+    var espera = null, restante = 0, finEspera = 0;
+    var urls = {}, pedidas = {};
+    var audio = new Audio();
+    audio.preload = 'auto';
+
+    function url(n) {
+      if (urls[n]) return Promise.resolve(urls[n]);
+      if (!pedidas[n]) {
+        pedidas[n] = enviar({ accion: 'narracion', n: String(n) }).then(function (r) {
+          if (r.cuerpo && r.cuerpo.success) { urls[n] = base + '/' + r.cuerpo.url; return urls[n]; }
+          delete pedidas[n];
+          throw new Error((r.cuerpo && r.cuerpo.message) || 'No se pudo preparar la narración.');
+        }, function (e) { delete pedidas[n]; throw e; });
+      }
+      return pedidas[n];
+    }
+    // Pide por adelantado el siguiente tramo de voz para que no haya silencios.
+    function precargar(desde) {
+      for (var i = desde; i < items.length; i++) {
+        if (items[i].t === 'voz') { url(items[i].n).catch(function () {}); return; }
+      }
+    }
+    function cancelar() {
+      clearTimeout(espera); espera = null; restante = 0;
+      audio.pause();
+      actual = -1; esperandoPagina = -1;
+    }
+    function esperar(i) {
+      finEspera = Date.now() + restante;
+      espera = setTimeout(function () { espera = null; restante = 0; if (sonando && actual === i) correr(i + 1); }, restante);
+    }
+    function correr(i) {
+      if (!sonando) return;
+      if (i >= items.length) { sonando = false; actual = -1; pos = items.length; actualizarBarra(); return; }
+      pos = i; actual = i; esperandoPagina = -1;
+      var paso = items[i];
+      alAvanzarElTiempo();
+      if (!sonando || actual !== i) return; // la sincronía lo pausó o lo movió
+      if (paso.t === 'pagina') {
+        var yaEsta = !estado || estado.completado || !estado.pagina || tramoDe(estado.pagina.key) === paso.key;
+        if (yaEsta) correr(i + 1); else esperandoPagina = i;
+        return;
+      }
+      if (paso.t === 'pausa') { restante = paso.s * 1000; esperar(i); return; }
+      precargar(i + 1);
+      url(paso.n).then(function (u) {
+        if (!sonando || actual !== i) return;
+        audio.src = u;
+        return audio.play();
+      }).catch(function (e) {
+        if (actual !== i) return;
+        sonando = false;
+        avisarEstado((e && e.message) || 'No se pudo reproducir la narración.', true);
+        actualizarBarra();
+      });
+    }
+    audio.addEventListener('ended', function () { if (sonando && actual >= 0) correr(actual + 1); });
+    setInterval(function () {
+      if (!sonando) return;
+      alAvanzarElTiempo();
+      // Respaldo si el narrador quedó esperando una página: el estudiante ya
+      // llegó por su cuenta (Siguiente), o el servidor no la mostró (oculta).
+      if (esperandoPagina >= 0 && esperandoPagina === actual && !ocupado && !detenido && estado && estado.pagina) {
+        var clave = items[esperandoPagina].key;
+        if (tramoDe(estado.pagina.key) === clave) { esperandoPagina = -1; correr(actual + 1); }
+        else if (pedido === clave) {
+          var d = actual + 1;
+          while (d < items.length && items[d].t !== 'pagina') d++;
+          esperandoPagina = -1;
+          correr(d);
+        }
+      }
+    }, 500);
+
+    return {
+      tiempo: function () { return pos; },
+      sonando: function () { return sonando; },
+      etiqueta: function () {
+        if (!sonando) return pos >= items.length ? 'Narración terminada' : 'Narrador en pausa';
+        var paso = items[actual];
+        if (paso && paso.t === 'pausa') return 'Pausa · ' + Math.ceil(Math.max(0, finEspera - Date.now()) / 1000) + ' s';
+        if (esperandoPagina >= 0) return 'Cambiando de página…';
+        return 'Narrando…';
+      },
+      play: function () {
+        if (sonando) return;
+        sonando = true;
+        var paso = items[actual];
+        if (paso && paso.t === 'voz' && audio.getAttribute('src') && audio.currentTime > 0 && !audio.ended) { audio.play().catch(function () {}); actualizarBarra(); return; }
+        if (paso && paso.t === 'pausa' && restante > 0) { esperar(actual); actualizarBarra(); return; }
+        var i = Math.ceil(pos - 1e-6);
+        if (i >= items.length) { sonando = false; actualizarBarra(); return; }
+        correr(i);
+        actualizarBarra();
+      },
+      pause: function () {
+        if (!sonando) return;
+        sonando = false;
+        if (espera) { clearTimeout(espera); espera = null; restante = Math.max(0, finEspera - Date.now()); }
+        audio.pause();
+        actualizarBarra();
+      },
+      ir: function (s) {
+        var seguia = sonando;
+        cancelar();
+        pos = s;
+        if (seguia) correr(Math.ceil(pos - 1e-6));
+        else actualizarBarra();
+      },
+      // El servidor ya movió la página: sigue leyendo (o salta la sección de una página oculta).
+      continuar: function (saltarSeccion) {
+        if (!sonando || esperandoPagina < 0 || esperandoPagina !== actual) return;
+        var desde = actual + 1;
+        if (saltarSeccion) {
+          while (desde < items.length && items[desde].t !== 'pagina') desde++;
+        }
+        esperandoPagina = -1;
+        correr(desde);
+      }
+    };
+  }
+
   function iniciarSincronia(datos) {
     if (!datos || !Array.isArray(datos.linea)) return;
     sinc = datos;
-    medio = datos.fuente === 'youtube' ? medioYoutube(datos.id) : medioAudio(datos.id);
+    medio = datos.fuente === 'narrador' ? medioNarrador(datos)
+      : datos.fuente === 'youtube' ? medioYoutube(datos.id) : medioAudio(datos.id);
     if (!medio) { sinc = null; return; } // el reproductor ya no está en la lección
     barraSinc = el('div', { className: 'pf-instr-sinc d-flex align-items-center gap-2 flex-wrap mb-3' }, [
-      el('button', { type: 'button', className: 'btn btn-sm btn-dark', text: '▶ Reproducir', dataset: { sinc: 'play' } }),
+      el('button', { type: 'button', className: 'btn btn-sm btn-dark', text: datos.fuente === 'narrador' ? '▶ Escuchar narrador' : '▶ Reproducir', dataset: { sinc: 'play' } }),
       el('span', { className: 'small text-muted' }, [
         document.createTextNode('Las páginas avanzan solas con ' + nombreMedio() + ' · '),
         el('span', { className: 'pf-instr-sinc-tiempo', text: '0:00' })

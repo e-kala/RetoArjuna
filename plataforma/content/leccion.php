@@ -45,17 +45,34 @@ function pf_hidratar_audios_embebidos(
                 <i class="bi bi-play-fill"></i>
               </button>
               <div class="pf-audio-player-cuerpo">
-                <div class="pf-audio-player-barra" role="slider" aria-label="Progreso del audio" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
-                  <div class="pf-audio-player-barra-relleno"></div>
+                <?php
+                // Dónde se quedó el usuario la última vez (se guarda al pausar, cada
+                // pocos segundos y al salir): se marca en la barra y se avisa.
+                $duracionGuardada = $progreso ? (int) $progreso['duracion_seg'] : 0;
+                $pctRetomar = $posicionInicial > 0 && $duracionGuardada > 0 ? min(100, round($posicionInicial / $duracionGuardada * 100, 2)) : 0;
+                $textoRetomar = floor($posicionInicial / 60) . ':' . str_pad((string) ($posicionInicial % 60), 2, '0', STR_PAD_LEFT);
+                ?>
+                <div class="pf-audio-player-barra" role="slider" aria-label="Progreso del audio" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?= (int) $pctRetomar ?>" tabindex="0">
+                  <div class="pf-audio-player-barra-relleno" style="width:<?= $pctRetomar ?>%"></div>
                   <div class="pf-audio-marcadores-pistas"></div>
+                  <?php if ($pctRetomar > 0): ?><div class="pf-audio-retomar-pista" style="left:<?= $pctRetomar ?>%" title="Aquí te quedaste"></div><?php endif; ?>
                 </div>
                 <div class="pf-audio-player-tiempos">
-                  <span class="pf-audio-player-actual"><?= floor($posicionInicial / 60) ?>:<?= str_pad((string) ($posicionInicial % 60), 2, '0', STR_PAD_LEFT) ?></span>
-                  <span class="pf-audio-player-total">&nbsp;</span>
+                  <span class="pf-audio-player-actual"><?= $textoRetomar ?></span>
+                  <span class="pf-audio-player-total"><?= $duracionGuardada > 0 ? floor($duracionGuardada / 60) . ':' . str_pad((string) ($duracionGuardada % 60), 2, '0', STR_PAD_LEFT) : '&nbsp;' ?></span>
                 </div>
+                <?php if ($posicionInicial > 0): ?>
+                  <div class="pf-audio-retomar" role="status">
+                    <i class="bi bi-bookmark-fill" aria-hidden="true"></i>
+                    <span>Te quedaste en <strong><?= $textoRetomar ?></strong>. Al reproducir, continúas desde ahí.</span>
+                    <button type="button" class="pf-audio-desde-inicio">Empezar desde el inicio</button>
+                  </div>
+                <?php endif; ?>
                 <div class="pf-audio-player-controles" aria-label="Controles de reproduccion">
+                  <button type="button" class="pf-audio-salto" data-segundos="-30" disabled aria-label="Retroceder 30 segundos"><i class="bi bi-arrow-counterclockwise"></i><span>30 s</span></button>
                   <button type="button" class="pf-audio-salto" data-segundos="-5" disabled aria-label="Retroceder 5 segundos"><i class="bi bi-arrow-counterclockwise"></i><span>5 s</span></button>
                   <button type="button" class="pf-audio-salto" data-segundos="5" disabled aria-label="Avanzar 5 segundos"><span>5 s</span><i class="bi bi-arrow-clockwise"></i></button>
+                  <button type="button" class="pf-audio-salto" data-segundos="30" disabled aria-label="Avanzar 30 segundos"><span>30 s</span><i class="bi bi-arrow-clockwise"></i></button>
                   <label class="pf-audio-velocidad-label">Velocidad
                     <select class="pf-audio-velocidad" disabled aria-label="Velocidad de reproduccion">
                       <option value="0.75">0.75x</option>
@@ -881,15 +898,19 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
         audioEl.src = urlAudio;
         audioEl.load();
         const posicionInicial = Math.max(0, Number(jugador.dataset.posicionInicial) || 0);
-        const saltoPendiente = Number(jugador.dataset.saltoPendiente);
+        const saltoPendiente = jugador.dataset.saltoPendiente !== undefined ? Number(jugador.dataset.saltoPendiente) : NaN;
+        const fraccionPendiente = jugador.dataset.fraccionPendiente !== undefined ? Number(jugador.dataset.fraccionPendiente) : NaN;
         // Un audio nuevo puede empezar apenas haya suficientes bytes; no se
         // espera ni metadata completa ni descarga total. Solo al reanudar una
-        // posición guardada hace falta conocer primero la duración.
-        if (posicionInicial > 0 || isFinite(saltoPendiente)) {
+        // posición guardada (o al pulsar la barra antes de dar play) hace
+        // falta conocer primero la duración.
+        if (posicionInicial > 0 || isFinite(saltoPendiente) || isFinite(fraccionPendiente)) {
           await pfEsperarMetadatos(audioEl);
-          const destino = isFinite(saltoPendiente) ? saltoPendiente : posicionInicial;
+          const destino = isFinite(fraccionPendiente) ? fraccionPendiente * audioEl.duration
+            : isFinite(saltoPendiente) ? saltoPendiente : posicionInicial;
           if (destino < audioEl.duration) audioEl.currentTime = Math.max(0, destino);
           delete jugador.dataset.saltoPendiente;
+          delete jugador.dataset.fraccionPendiente;
         }
         jugador.classList.add('pf-audio-player-cargado');
         jugador.querySelectorAll('.pf-audio-salto,.pf-audio-velocidad,.pf-audio-marcador-agregar').forEach(function (control) {
@@ -911,13 +932,75 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
     if (barra) {
       const jugador = barra.closest('.pf-audio-player');
       const audioEl = jugador.querySelector('audio');
-      if (!audioEl.duration) return;
       const rect = barra.getBoundingClientRect();
       const fraccion = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+      if (!audioEl.duration || !jugador.classList.contains('pf-audio-player-cargado')) {
+        // Aún no se ha dado play: se carga el audio y empieza en ese punto.
+        const botonPlay = jugador.querySelector('.pf-audio-player-boton');
+        if (botonPlay && !botonPlay.disabled && !jugador.classList.contains('pf-audio-player-cargado')) {
+          jugador.dataset.fraccionPendiente = String(fraccion);
+          botonPlay.click();
+        }
+        return;
+      }
       audioEl.currentTime = fraccion * audioEl.duration;
       pfGuardarProgresoAudio(audioEl, true, false);
+      return;
+    }
+
+    // «Empezar desde el inicio» en el aviso de dónde se quedó.
+    const desdeInicio = event.target.closest('.pf-audio-desde-inicio');
+    if (desdeInicio) {
+      const jugador = desdeInicio.closest('.pf-audio-player');
+      const audioEl = jugador.querySelector('audio');
+      jugador.dataset.posicionInicial = '0';
+      if (jugador.classList.contains('pf-audio-player-cargado') && audioEl.duration) {
+        audioEl.currentTime = 0;
+        pfGuardarProgresoAudio(audioEl, true, false);
+      } else {
+        jugador.querySelector('.pf-audio-player-actual').textContent = '0:00';
+        jugador.querySelector('.pf-audio-player-barra-relleno').style.width = '0%';
+      }
+      jugador.querySelector('.pf-audio-retomar-pista')?.remove();
+      desdeInicio.closest('.pf-audio-retomar').remove();
     }
   });
+
+  // Al reproducir, el aviso «Te quedaste en…» ya cumplió su función.
+  document.addEventListener('play', function (e) {
+    if (e.target.tagName !== 'AUDIO') return;
+    const jugador = e.target.closest('.pf-audio-player');
+    if (!jugador) return;
+    jugador.querySelector('.pf-audio-retomar')?.remove();
+    jugador.querySelector('.pf-audio-retomar-pista')?.remove();
+  }, true);
+
+  // Si el enlace temporal del audio vence o falla a media escucha, se pide
+  // otro y se retoma en el mismo segundo (hasta 2 intentos seguidos).
+  document.addEventListener('timeupdate', function (e) {
+    if (e.target.tagName !== 'AUDIO') return;
+    const jugador = e.target.closest('.pf-audio-player');
+    if (jugador && e.target.currentTime > 0) jugador.dataset.ultimaPosicion = String(e.target.currentTime);
+  }, true);
+  document.addEventListener('error', async function (e) {
+    const audioEl = e.target;
+    if (!audioEl || audioEl.tagName !== 'AUDIO') return;
+    const jugador = audioEl.closest('.pf-audio-player');
+    if (!jugador || !jugador.classList.contains('pf-audio-player-cargado')) return;
+    const intentos = Number(jugador.dataset.reintentosAudio || 0);
+    if (intentos >= 2) { pfMensajeAudio('Se perdió la conexión con el audio. Recarga la página para continuar.'); return; }
+    jugador.dataset.reintentosAudio = String(intentos + 1);
+    const posicion = Number(jugador.dataset.ultimaPosicion) || 0;
+    const boton = jugador.querySelector('.pf-audio-player-boton');
+    audioEl.src = 'backend/audio_stream.php?id=' + jugador.dataset.audioId + (boton && boton.dataset.preview ? '&preview=1' : '') + '&r=' + Date.now();
+    audioEl.load();
+    try {
+      await pfEsperarMetadatos(audioEl);
+      if (posicion < audioEl.duration) audioEl.currentTime = posicion;
+      await audioEl.play();
+      jugador.dataset.reintentosAudio = '0';
+    } catch (err) { /* el siguiente error vuelve a entrar aquí */ }
+  }, true);
 
   document.addEventListener('change', function (event) {
     if (event.target.matches('.pf-audio-marcador-form [name="posicion_seg"]')) {
@@ -1657,6 +1740,21 @@ document.addEventListener('DOMContentLoaded', function () {
     color: var(--pf-text, #25221e);
     font-size: 13px;
     font-weight: 600;
+  }
+  /* Dónde se quedó el usuario la última vez (marca en la barra + aviso). */
+  .pf-audio-retomar-pista {
+    position: absolute; top: -4px; width: 4px; height: 18px; margin-left: -2px;
+    border-radius: 2px; background: var(--pf-accent-strong, #c6650c); pointer-events: none;
+  }
+  .pf-audio-retomar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+    margin-top: 8px; padding: 8px 12px; border-radius: 12px;
+    background: var(--pf-surface-soft, #f1eadf); color: var(--pf-text, #2b241b); font-size: .9rem;
+  }
+  .pf-audio-retomar i { color: var(--pf-accent-strong, #c6650c); }
+  .pf-audio-desde-inicio {
+    border: 0; background: none; padding: 0; text-decoration: underline;
+    color: var(--pf-text-muted, #6b6153); font-size: .85rem;
   }
   .pf-audio-salto:hover:not(:disabled) { border-color: var(--pf-accent, #f7931e); color: var(--pf-accent-strong, #c6650c); }
   .pf-audio-salto:disabled, .pf-audio-velocidad:disabled, .pf-audio-marcador-agregar:disabled { opacity: .45; cursor: default; }

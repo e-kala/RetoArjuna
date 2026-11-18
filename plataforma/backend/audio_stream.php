@@ -7,6 +7,59 @@
 // cuál sea. Soporta Range para que el reproductor pueda buscar/adelantar.
 require_once __DIR__ . '/auth.php';
 
+const AUDIO_TEMPORAL_DIR = __DIR__ . '/../uploads/audio_temporal';
+const AUDIO_TEMPORAL_VIDA = 43200; // 12 h: un enlace dura lo que una sesión de estudio larga
+
+/**
+ * Enlace temporal (carpeta aleatoria de 128 bits) a una copia del audio que el
+ * servidor web sirve como estático. Se reutiliza durante la sesión mientras le
+ * queden al menos 2 h; las carpetas vencidas se borran aquí mismo.
+ * Devuelve la URL o null si no se pudo crear (se usa el envío por PHP).
+ */
+function audio_stream_enlace_temporal(string $origen, int $audioId, string $extension): ?string
+{
+    $ahora = time();
+    $enSesion = $_SESSION['pf_audio_temporal'][$audioId] ?? null;
+    if (is_array($enSesion) && ($enSesion['vence'] ?? 0) > $ahora + 7200
+        && is_file(AUDIO_TEMPORAL_DIR . '/' . $enSesion['carpeta'] . '/' . $audioId . '.' . $extension)) {
+        return BASE_URL . '/uploads/audio_temporal/' . $enSesion['carpeta'] . '/' . $audioId . '.' . $extension;
+    }
+
+    if (!is_dir(AUDIO_TEMPORAL_DIR) && !@mkdir(AUDIO_TEMPORAL_DIR, 0755, true) && !is_dir(AUDIO_TEMPORAL_DIR)) {
+        return null;
+    }
+    if (!is_file(AUDIO_TEMPORAL_DIR . '/index.html')) @file_put_contents(AUDIO_TEMPORAL_DIR . '/index.html', '');
+
+    // Limpieza de enlaces vencidos (con margen sobre la vida del enlace).
+    foreach (glob(AUDIO_TEMPORAL_DIR . '/*', GLOB_ONLYDIR) ?: [] as $carpetaVieja) {
+        if (@filemtime($carpetaVieja) < $ahora - AUDIO_TEMPORAL_VIDA - 3600) {
+            foreach (glob($carpetaVieja . '/*') ?: [] as $archivo) @unlink($archivo);
+            @rmdir($carpetaVieja);
+        }
+    }
+
+    $carpeta = bin2hex(random_bytes(16));
+    $destinoDir = AUDIO_TEMPORAL_DIR . '/' . $carpeta;
+    $destino = $destinoDir . '/' . $audioId . '.' . $extension;
+    if (!@mkdir($destinoDir, 0755)) return null;
+    // Enlace duro (no ocupa espacio); si el sistema no lo permite (en hosting
+    // compartido link() suele estar deshabilitada), copia.
+    // (chmod solo en la copia: en un enlace duro cambiaría también el original.)
+    $enlazado = false;
+    if (function_exists('link')) {
+        try { $enlazado = @link($origen, $destino); } catch (Throwable $e) { $enlazado = false; }
+    }
+    if (!$enlazado) {
+        if (!@copy($origen, $destino)) {
+            @rmdir($destinoDir);
+            return null;
+        }
+        @chmod($destino, 0644);
+    }
+    $_SESSION['pf_audio_temporal'][$audioId] = ['carpeta' => $carpeta, 'vence' => $ahora + AUDIO_TEMPORAL_VIDA];
+    return BASE_URL . '/uploads/audio_temporal/' . $carpeta . '/' . $audioId . '.' . $extension;
+}
+
 $audioId = (int) ($_GET['id'] ?? 0);
 
 $stmt = $conn->prepare(
@@ -52,6 +105,27 @@ if (!is_file($rutaAbsoluta)) {
 $extension = strtolower((string) pathinfo($rutaAbsoluta, PATHINFO_EXTENSION));
 $tiposMime = ['mp3' => 'audio/mpeg', 'm4a' => 'audio/mp4', 'wav' => 'audio/wav', 'ogg' => 'audio/ogg'];
 $mime = $tiposMime[$extension] ?? 'application/octet-stream';
+
+// El nginx del hosting le quita a PHP la cabecera Range y solo aplica rangos a
+// respuestas que guarda en su caché (y un audio protegido no debe cachearse:
+// se serviría sin revisar acceso). Sin rangos el navegador no puede adelantar,
+// retomar donde se quedó ni reanudar tras una pausa larga (vuelve al inicio).
+// Por eso, ya validado el acceso, se entrega un enlace temporal con nombre
+// aleatorio que el servidor web sirve como archivo estático (con rangos).
+// ?directo=1 conserva el envío por PHP como respaldo.
+if (($_GET['directo'] ?? '') !== '1' && isset($tiposMime[$extension])) {
+    try {
+        $urlTemporal = audio_stream_enlace_temporal($rutaAbsoluta, $audioId, $extension);
+    } catch (Throwable $e) {
+        error_log('[audio_stream] enlace temporal: ' . $e->getMessage());
+        $urlTemporal = null;
+    }
+    if ($urlTemporal !== null) {
+        header('Cache-Control: no-store');
+        header('Location: ' . $urlTemporal, true, 302);
+        exit;
+    }
+}
 
 $tamano = filesize($rutaAbsoluta);
 if ($tamano === false || $tamano <= 0) {

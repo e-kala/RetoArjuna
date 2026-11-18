@@ -351,6 +351,6 @@
     tabla.closest('.table-responsive').classList.add('pf-tabla-acciones-fijas');
   });
   </script>
-  <script src="../../content/session_watch.js" data-check-url="../../backend/session_check.php"></script>
+  <script src="../../content/session_watch.js?v=2" data-check-url="../../backend/session_check.php"<?php require_once __DIR__ . '/../../backend/sesion_borradores.php'; echo pf_session_watch_atributos(); ?>></script>
 </body>
 </html>

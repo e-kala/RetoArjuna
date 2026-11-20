@@ -52,14 +52,14 @@ try {
         if (!isset($guion['voces'][$n])) {
             leccion_instrumento_responder(['success' => false, 'message' => 'Ese tramo de la narración no existe.'], 404);
         }
-        require_once __DIR__ . '/asistente_arjuna.php';
-        try {
-            $ruta = asistente_arjuna_audio_cacheado($guion['voces'][$n], asistente_arjuna_voz_obtener_config($conn));
-        } catch (Throwable $e) {
-            error_log('[LeccionInstrumentoNarrador] ' . $e->getMessage());
-            leccion_instrumento_responder(['success' => false, 'message' => 'No se pudo preparar la narración. Intenta más tarde.'], 503);
+        // El estudiante solo reproduce lo que el admin ya generó y quedó guardado
+        // (backend/narracion_voz.php); nunca dispara la generación con IA.
+        require_once __DIR__ . '/narracion_voz.php';
+        $estado = narracion_voz_estado($conn, [$guion['voces'][$n]])[0];
+        if (!$estado['listo']) {
+            leccion_instrumento_responder(['success' => false, 'pendiente' => true, 'message' => 'Esta parte de la narración todavía no está lista.'], 404);
         }
-        leccion_instrumento_responder(['success' => true, 'url' => $ruta]);
+        leccion_instrumento_responder(['success' => true, 'url' => $estado['url']]);
     }
 
     if ($accion === 'editar') {

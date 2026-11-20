@@ -704,7 +704,7 @@
     var items = Array.isArray(datos.items) ? datos.items : [];
     var pos = 0, actual = -1, sonando = false, esperandoPagina = -1;
     var espera = null, restante = 0, finEspera = 0;
-    var urls = {}, pedidas = {};
+    var urls = {}, pedidas = {}, avisoPendiente = false;
     var audio = new Audio();
     audio.preload = 'auto';
 
@@ -714,7 +714,9 @@
         pedidas[n] = enviar({ accion: 'narracion', n: String(n) }).then(function (r) {
           if (r.cuerpo && r.cuerpo.success) { urls[n] = base + '/' + r.cuerpo.url; return urls[n]; }
           delete pedidas[n];
-          throw new Error((r.cuerpo && r.cuerpo.message) || 'No se pudo preparar la narración.');
+          var error = new Error((r.cuerpo && r.cuerpo.message) || 'No se pudo preparar la narración.');
+          error.pendiente = !!(r.cuerpo && r.cuerpo.pendiente);
+          throw error;
         }, function (e) { delete pedidas[n]; throw e; });
       }
       return pedidas[n];
@@ -754,6 +756,12 @@
         return audio.play();
       }).catch(function (e) {
         if (actual !== i) return;
+        if (e && e.pendiente) {
+          // El admin aún no generó este tramo: se sigue con el resto sin detenerse.
+          if (!avisoPendiente) { avisoPendiente = true; avisarEstado('Algunas partes de la narración todavía no están listas; el recorrido sigue sin ellas.', false); }
+          correr(i + 1);
+          return;
+        }
         sonando = false;
         avisarEstado((e && e.message) || 'No se pudo reproducir la narración.', true);
         actualizarBarra();

@@ -169,8 +169,38 @@
     return caja;
   }
 
-  // Revisión del guion: errores y lista de tramos con botón para escucharlos.
-  function pintarRevisionGuion() {
+  // Revisión del guion: errores, tramos y si su audio ya está guardado.
+  // Los audios se generan una vez (solo aquí, por el admin) y quedan
+  // guardados en la plataforma; los estudiantes solo los reproducen.
+  var estadoTramos = {};      // texto → { listo, url }
+  var generando = false;
+  var temporizadorEstado = null;
+
+  function pedirNarracion(datos) {
+    datos.csrf_token = csrf;
+    return fetch(raiz.dataset.endpointNarracion, { method: 'POST', body: new URLSearchParams(datos), credentials: 'same-origin' })
+      .then(function (r) { return r.json(); });
+  }
+
+  function textosDelGuion() {
+    return leerGuion(doc.sincronia.guion).pasos.filter(function (p) { return p.t === 'voz'; }).map(function (p) { return p.texto; });
+  }
+
+  // Consulta qué tramos ya tienen audio (no genera nada ni gasta).
+  function actualizarEstadoTramos() {
+    if (!doc.sincronia || doc.sincronia.fuente !== 'narrador') return;
+    var textos = textosDelGuion();
+    if (!textos.length) return;
+    pedirNarracion({ accion: 'estado', textos: JSON.stringify(textos) })
+      .then(function (j) {
+        if (!j.success) return;
+        textos.forEach(function (t, k) { estadoTramos[t] = j.tramos[k]; });
+        pintarRevisionGuion(true);
+      })
+      .catch(function () { marcarEstado('No se pudo consultar qué partes de la narración están listas.', true); });
+  }
+
+  function pintarRevisionGuion(sinConsultar) {
     var cont = document.getElementById('instrGuionRevision');
     if (!cont || !doc.sincronia || doc.sincronia.fuente !== 'narrador') return;
     var r = leerGuion(doc.sincronia.guion);
@@ -181,7 +211,7 @@
       cont.appendChild(el('div', { className: 'alert alert-warning py-2 small mb-2' }, [ul]));
     }
     var lista = el('div', { className: 'small' });
-    var segundos = 0, tramos = 0;
+    var segundos = 0, tramos = 0, listos = 0, conocidos = 0;
     r.pasos.forEach(function (p, i) {
       if (p.t === 'pagina') {
         var pg = doc.paginas[p.pagina - 1];
@@ -191,32 +221,84 @@
         lista.appendChild(el('div', { className: 'text-muted ms-3', text: '⏸ pausa de ' + p.s + ' s' }));
       } else {
         tramos++;
-        lista.appendChild(el('div', { className: 'd-flex gap-2 align-items-start ms-3 mb-1' }, [
-          el('button', { type: 'button', className: 'btn btn-sm btn-outline-dark py-0', text: '▶', title: 'Escuchar este tramo', 'aria-label': 'Escuchar este tramo', dataset: { accion: 'escuchar-tramo', i: String(i) } }),
-          el('span', { text: p.texto.length > 160 ? p.texto.slice(0, 160) + '…' : p.texto })
+        var est = estadoTramos[p.texto];
+        if (est) { conocidos++; if (est.listo) listos++; }
+        var etiqueta = !est ? el('span', { className: 'badge text-bg-light border', text: '…' })
+          : est.listo ? el('span', { className: 'badge text-bg-success', text: 'Guardado' })
+          : el('span', { className: 'badge text-bg-warning', text: 'Pendiente' });
+        lista.appendChild(el('div', { className: 'd-flex gap-2 align-items-start ms-3 mb-1 flex-wrap' }, [
+          el('button', { type: 'button', className: 'btn btn-sm btn-outline-dark py-0', text: '▶', title: est && est.listo ? 'Escuchar este tramo' : 'Generar y escuchar este tramo', 'aria-label': est && est.listo ? 'Escuchar este tramo' : 'Generar y escuchar este tramo', disabled: generando, dataset: { accion: 'escuchar-tramo', i: String(i) } }),
+          etiqueta,
+          el('span', { className: 'flex-grow-1', style: 'min-width:12rem', text: p.texto.length > 160 ? p.texto.slice(0, 160) + '…' : p.texto }),
+          est && est.listo ? el('button', { type: 'button', className: 'btn btn-sm btn-link py-0', text: 'Regenerar', title: 'Volver a generar este tramo con la voz actual', disabled: generando, dataset: { accion: 'regenerar-tramo', i: String(i) } }) : null
         ]));
       }
     });
-    cont.appendChild(el('div', { className: 'small text-muted', text: tramos + ' tramos de voz · ' + segundos + ' s de pausas. Al escuchar un tramo, su audio queda listo para los estudiantes.' }));
+    var pendientes = conocidos === tramos ? tramos - listos : null;
+    var resumen = tramos + ' tramos de voz · ' + segundos + ' s de pausas · ' +
+      (pendientes === null ? 'revisando cuáles están guardados…' : pendientes === 0 ? 'todos guardados: los estudiantes ya pueden escucharlo.' : pendientes + ' pendientes de generar (los estudiantes no los escucharán hasta generarlos).');
+    cont.appendChild(el('div', { className: 'd-flex gap-2 align-items-center flex-wrap mb-1' }, [
+      el('div', { className: 'small text-muted flex-grow-1', text: resumen }),
+      pendientes ? el('button', { type: 'button', className: 'btn btn-sm btn-primary', text: generando ? 'Generando…' : 'Generar ' + pendientes + ' pendientes', disabled: generando, dataset: { accion: 'generar-pendientes' } }) : null
+    ]));
     cont.appendChild(lista);
+    if (!sinConsultar) {
+      clearTimeout(temporizadorEstado);
+      temporizadorEstado = setTimeout(actualizarEstadoTramos, 300);
+    }
   }
 
   var audioPrueba = null;
-  function escucharTramo(boton, texto) {
+  function reproducir(url) {
+    if (audioPrueba) audioPrueba.pause();
+    audioPrueba = new Audio(imagenBase + url);
+    audioPrueba.play().catch(function () { marcarEstado('El navegador no pudo reproducir el audio.', true); });
+  }
+
+  // Genera (si hace falta, o si se pide regenerar) y guarda un tramo. Devuelve una promesa.
+  function generarTramo(texto, regenerar) {
+    return pedirNarracion({ accion: 'generar', texto: texto, regenerar: regenerar ? '1' : '0' }).then(function (j) {
+      if (!j.success) throw new Error(j.message || 'No se pudo generar la voz.');
+      estadoTramos[texto] = { listo: true, url: j.url };
+      return j.url;
+    });
+  }
+
+  function escucharTramo(boton, texto, regenerar) {
+    var est = estadoTramos[texto];
+    if (est && est.listo && !regenerar) { reproducir(est.url); return; }
     var original = boton.textContent;
     boton.disabled = true;
     boton.textContent = '…';
-    var datos = new URLSearchParams({ csrf_token: csrf, texto: texto });
-    fetch(raiz.dataset.endpointNarracion, { method: 'POST', body: datos, credentials: 'same-origin' })
-      .then(function (r) { return r.json(); })
-      .then(function (j) {
-        boton.disabled = false; boton.textContent = original;
-        if (!j.success) { marcarEstado(j.message || 'No se pudo generar la voz.', true); return; }
-        if (audioPrueba) audioPrueba.pause();
-        audioPrueba = new Audio(imagenBase + j.url);
-        audioPrueba.play().catch(function () { marcarEstado('El navegador no pudo reproducir el audio.', true); });
-      })
-      .catch(function () { boton.disabled = false; boton.textContent = original; marcarEstado('No se pudo generar la voz. Revisa tu conexión.', true); });
+    marcarEstado(regenerar ? 'Regenerando la voz de este tramo…' : 'Generando la voz de este tramo…', false);
+    generarTramo(texto, regenerar)
+      .then(function (url) { marcarEstado('Audio guardado. Ya no se vuelve a generar.', false); pintarRevisionGuion(true); reproducir(url); })
+      .catch(function (e) { boton.disabled = false; boton.textContent = original; marcarEstado(e.message || 'No se pudo generar la voz. Revisa tu conexión.', true); });
+  }
+
+  // Genera uno por uno los tramos pendientes; se detiene en el primer error (p. ej. clave vencida).
+  function generarPendientes() {
+    var faltan = textosDelGuion().filter(function (t, k, a) { return a.indexOf(t) === k && !(estadoTramos[t] && estadoTramos[t].listo); });
+    if (!faltan.length || generando) return;
+    generando = true;
+    var hechos = 0;
+    pintarRevisionGuion(true);
+    (function siguiente() {
+      if (!faltan.length) {
+        generando = false;
+        marcarEstado('Listo: ' + hechos + ' tramos generados y guardados.', false);
+        pintarRevisionGuion(true);
+        return;
+      }
+      marcarEstado('Generando narración: ' + (hechos + 1) + ' de ' + (hechos + faltan.length) + '…', false);
+      generarTramo(faltan.shift(), false)
+        .then(function () { hechos++; pintarRevisionGuion(true); siguiente(); })
+        .catch(function (e) {
+          generando = false;
+          marcarEstado('Se generaron ' + hechos + ' tramos y se detuvo: ' + (e.message || 'error al generar la voz.'), true);
+          pintarRevisionGuion(true);
+        });
+    })();
   }
 
   // "1:30", "01:02:03" o "90" → segundos; '' → null; inválido → NaN.
@@ -721,11 +803,13 @@
       render();
       return;
     }
-    if (a === 'escuchar-tramo') {
+    if (a === 'escuchar-tramo' || a === 'regenerar-tramo') {
       var paso = leerGuion(doc.sincronia.guion).pasos[+b.dataset.i];
-      if (paso && paso.t === 'voz') escucharTramo(b, paso.texto);
+      if (a === 'regenerar-tramo' && !confirm('¿Volver a generar este tramo con la voz actual? Reemplaza el audio guardado.')) return;
+      if (paso && paso.t === 'voz') escucharTramo(b, paso.texto, a === 'regenerar-tramo');
       return;
     }
+    if (a === 'generar-pendientes') { generarPendientes(); return; }
     var p = b.dataset.p !== undefined ? +b.dataset.p : null;
     var f = b.dataset.f !== undefined ? +b.dataset.f : null;
     var o = b.dataset.o !== undefined ? +b.dataset.o : null;

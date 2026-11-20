@@ -575,8 +575,12 @@ function leccion_instrumento_obtener_por_leccion(mysqli $conn, int $leccionId): 
     return ['id' => (int) $fila['id'], 'activo' => (int) $fila['activo'] === 1, 'documento' => $documento];
 }
 
-/** Guarda (crea o reemplaza) el instrumento de una lección. $json vacío lo desactiva sin borrar respuestas. */
-function leccion_instrumento_guardar_admin(mysqli $conn, int $leccionId, string $json): void
+/**
+ * Guarda (crea o reemplaza) el instrumento de una lección. $json vacío lo
+ * desactiva sin borrar respuestas. Con $activo = false guarda el documento
+ * pero lo deja desactivado (no se pierde lo construido).
+ */
+function leccion_instrumento_guardar_admin(mysqli $conn, int $leccionId, string $json, bool $activo = true): void
 {
     leccion_instrumento_asegurar_esquema($conn);
     $json = trim($json);
@@ -589,9 +593,10 @@ function leccion_instrumento_guardar_admin(mysqli $conn, int $leccionId, string 
     }
     $documento = leccion_instrumento_normalizar($json);
     $documentoJson = json_encode($documento, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    $stmt = $conn->prepare('INSERT INTO leccion_instrumentos (leccion_id, activo, documento_json) VALUES (?, 1, ?)
-        ON DUPLICATE KEY UPDATE activo = 1, documento_json = VALUES(documento_json)');
-    $stmt->bind_param('is', $leccionId, $documentoJson);
+    $activoInt = $activo ? 1 : 0;
+    $stmt = $conn->prepare('INSERT INTO leccion_instrumentos (leccion_id, activo, documento_json) VALUES (?, ?, ?)
+        ON DUPLICATE KEY UPDATE activo = VALUES(activo), documento_json = VALUES(documento_json)');
+    $stmt->bind_param('iis', $leccionId, $activoInt, $documentoJson);
     $stmt->execute();
     $stmt->close();
 }

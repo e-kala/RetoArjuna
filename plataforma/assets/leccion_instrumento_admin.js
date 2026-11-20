@@ -344,7 +344,9 @@
   function sincronizar() {
     limpiar();
     var salida = '';
-    if (activo) {
+    // El documento se envía aunque esté desactivado (así no se pierde);
+    // el interruptor va aparte en instrumento_activo.
+    if (doc.paginas.length) {
       salida = JSON.stringify({
         version: 1,
         titulo: doc.titulo,
@@ -357,7 +359,9 @@
       });
     }
     salidaJson.value = salida;
-    if (estadoEl) estadoEl.textContent = activo ? 'Se guardará con la lección.' : 'El instrumento está desactivado en esta lección.';
+    var campoActivo = document.getElementById('instrumentoActivo');
+    if (campoActivo) campoActivo.value = activo ? '1' : '0';
+    if (estadoEl) estadoEl.textContent = activo ? 'Se guardará con la lección.' : (doc.paginas.length ? 'Desactivado: los estudiantes no lo ven, pero lo que construiste se conserva.' : 'El instrumento está desactivado en esta lección.');
   }
 
   function el(tag, attrs, hijos) {
@@ -865,7 +869,8 @@
     inicial.paginas.forEach(function (pg) { pg.bloques = pg.bloques || []; pg.variante = pg.variante || 'normal'; });
     inicial.paginas.forEach(function (pg) { if (pg.inicio_seg === undefined) pg.inicio_seg = null; });
     doc = { titulo: inicial.titulo || '', estilo: inicial.estilo || 'simple', encabezado: inicial.encabezado || '', pie: inicial.pie || '', sincronia: inicial.sincronia || null, paginas: inicial.paginas, mi_proceso: mp };
-    activo = true;
+    // El interruptor refleja lo guardado (un instrumento puede estar construido y desactivado).
+    activo = raiz.dataset.activo !== undefined ? raiz.dataset.activo === '1' : true;
   }
   render();
   // El editor de contenido se crea después de este script: al terminar la

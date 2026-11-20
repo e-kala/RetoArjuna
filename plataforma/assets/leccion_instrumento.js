@@ -71,8 +71,11 @@
 
   // Misma regla que el servidor (backend/leccion_instrumento.php: leccion_instrumento_cumple).
   function cumple(condicion) {
+    return cumpleCon(condicion, valores);
+  }
+  function cumpleCon(condicion, vals) {
     if (!condicion) return true;
-    var v = valores[condicion.campo];
+    var v = vals[condicion.campo];
     var vacio = v === undefined || v === null || (Array.isArray(v) ? v.filter(function (x) { return String(x).trim() !== ''; }).length === 0 : String(v).trim() === '');
     if (condicion.operador === 'no_vacio') return !vacio;
     var igual = Array.isArray(v) ? v.indexOf(condicion.valor) !== -1 : String(v === undefined || v === null ? '' : v) === condicion.valor;
@@ -166,7 +169,35 @@
     return null;
   }
 
+  // Qué preguntas se ven en la página (según las condiciones). Si no cambia,
+  // el autoguardado no necesita volver a dibujar la página.
+  var paginaPintada = null, estructuraPintada = null;
+  function estructuraDe(st) {
+    if (!st || st.completado || !st.pagina) return 'completado';
+    var vals = st.valores || {};
+    return st.pagina.key + '|' + st.pagina.campos.filter(function (c) { return cumpleCon(c.condicion, vals); }).map(function (c) { return c.key; }).join(',');
+  }
+
+  // Volver a dibujar sin sacar al estudiante del cuadro donde escribe:
+  // se recuerda el campo con foco y la posición del cursor, y se restauran.
   function pintarPagina() {
+    var activo = document.activeElement;
+    var foco = null;
+    if (activo && cont.contains(activo) && activo.dataset && activo.dataset.campo && estado.pagina && paginaPintada === estado.pagina.key) {
+      foco = { campo: activo.dataset.campo, lista: activo.dataset.lista, inicio: activo.selectionStart, fin: activo.selectionEnd };
+    }
+    pintarPaginaContenido();
+    paginaPintada = estado.pagina.key;
+    estructuraPintada = estructuraDe(estado);
+    if (!foco) return;
+    var selector = '[data-campo="' + foco.campo + '"]' + (foco.lista !== undefined ? '[data-lista="' + foco.lista + '"]' : ':not([data-lista])');
+    var nuevo = cont.querySelector(selector);
+    if (!nuevo || nuevo.type === 'radio') return;
+    nuevo.focus({ preventScroll: true });
+    try { if (foco.inicio !== null && foco.inicio !== undefined) nuevo.setSelectionRange(foco.inicio, foco.fin); } catch (e) { /* algunos tipos no admiten selección */ }
+  }
+
+  function pintarPaginaContenido() {
     var p = estado.pagina;
     var cuaderno = estado.estilo === 'cuaderno';
     var portada = p.variante === 'portada';
@@ -286,6 +317,27 @@
     return false;
   }
 
+  // Respuesta del autoguardado: si sigue la misma página con las mismas
+  // preguntas visibles, solo se actualiza el estado (no se redibuja, así el
+  // estudiante sigue escribiendo). Si cambió algo, se redibuja conservando
+  // lo que escribió mientras se guardaba.
+  function aplicarEstadoAutoguardado(respuesta, enviado) {
+    var nuevo = respuesta.cuerpo;
+    if (!nuevo || !nuevo.success) return false;
+    var mismaPagina = estado && estado.pagina && nuevo.pagina && !nuevo.completado && estado.pagina.key === nuevo.pagina.key;
+    var actuales = mismaPagina ? recogerValores() : {};
+    if (mismaPagina) nuevo.valores = Object.assign({}, nuevo.valores, enviado, actuales);
+    var habiaErrores = Object.keys(errores).length > 0;
+    if (mismaPagina && !habiaErrores && estructuraDe(nuevo) === estructuraPintada) {
+      estado = nuevo;
+      return true;
+    }
+    estado = nuevo;
+    errores = {};
+    pintar();
+    return true;
+  }
+
   function cargar() {
     avisarEstado('Cargando tu avance…', false);
     enviar({ accion: 'estado' }).then(function (r) {
@@ -345,7 +397,8 @@
       var siguiente = pendiente;
       pendiente = null;
       if (siguiente && (!r.cuerpo || !r.cuerpo.errores) && !(r.cuerpo && r.cuerpo.recargar)) {
-        aplicarEstado(r);
+        // Conserva lo que se escribió mientras se guardaba (no se redibuja con valores viejos).
+        if (direccion === 'guardar') aplicarEstadoAutoguardado(r, valoresEnviar); else aplicarEstado(r);
         return guardar(siguiente);
       }
       if (r.cuerpo && r.cuerpo.recargar) { cargar(); return; }
@@ -357,7 +410,7 @@
         avisarEstado('Revisa los campos marcados.', true);
         return;
       }
-      if (aplicarEstado(r)) {
+      if (direccion === 'guardar' ? aplicarEstadoAutoguardado(r, valoresEnviar) : aplicarEstado(r)) {
         avisarEstado(direccion === 'guardar' ? 'Guardado ✓' : '', false);
         // Modo presentación: Siguiente/Anterior/Continuar también mueven el audio.
         if (medio && direccion !== 'guardar') {
@@ -707,6 +760,21 @@
     var urls = {}, pedidas = {}, avisoPendiente = false;
     var audio = new Audio();
     audio.preload = 'auto';
+    // iPhone/iPad (Safari) solo deja sonar un <audio> si su primer play()
+    // ocurre dentro del toque del usuario. Como cada tramo se pide antes de
+    // sonar, se «desbloquea» el reproductor con un silencio de 0,15 s en el
+    // mismo toque de «Escuchar narrador»; después ya puede cambiar de tramo.
+    var SILENCIO = 'data:audio/mpeg;base64,SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYzLjEuMTAyAAAAAAAAAAAAAAD/83DAAAAAAAAAAAAASW5mbwAAAA8AAAAIAAAD+gBHR0dHR0dHR0dHR0diYmJiYmJiYmJiYmJ8fHx8fHx8fHx8fHx8lpaWlpaWlpaWlpaWsbGxsbGxsbGxsbGxscvLy8vLy8vLy8vLy+Xl5eXl5eXl5eXl5eX///////////////8AAAAATGF2YzYzLjEuAAAAAAAAAAAAAAAAJALUAAAAAAAAA/pQa94hAAAAAAAAAAAAAAAAAP/zQMQAAAADSAAAAABMQU1FNC4wVVVVVVVVVVVVVVVVTEFNRTQuMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NCxFsAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTQuMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NAxKQAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FNC4wVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/80LEowAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FNC4wVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/80DEpAAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUU0LjBVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQsSjAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUU0LjBVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQMSkAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NCxKMAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV';
+    var desbloqueado = false;
+    function desbloquear() {
+      if (desbloqueado) return;
+      desbloqueado = true;
+      try {
+        audio.src = SILENCIO;
+        var intento = audio.play();
+        if (intento && intento.catch) intento.catch(function () {});
+      } catch (e) { /* sin audio: el siguiente play lo reintenta */ }
+    }
 
     function url(n) {
       if (urls[n]) return Promise.resolve(urls[n]);
@@ -767,7 +835,10 @@
         actualizarBarra();
       });
     }
-    audio.addEventListener('ended', function () { if (sonando && actual >= 0) correr(actual + 1); });
+    audio.addEventListener('ended', function () {
+      if (audio.src === SILENCIO) return; // fin del desbloqueo, no de un tramo
+      if (sonando && actual >= 0) correr(actual + 1);
+    });
     setInterval(function () {
       if (!sonando) return;
       alAvanzarElTiempo();
@@ -797,6 +868,7 @@
       },
       play: function () {
         if (sonando) return;
+        desbloquear();
         sonando = true;
         var paso = items[actual];
         if (paso && paso.t === 'voz' && audio.getAttribute('src') && audio.currentTime > 0 && !audio.ended) { audio.play().catch(function () {}); actualizarBarra(); return; }

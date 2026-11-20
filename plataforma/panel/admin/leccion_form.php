@@ -99,9 +99,13 @@ if ($id) {
 // tocar la lección, para que un JSON inválido no deje la lección a medias.
 leccion_instrumento_asegurar_esquema($conn);
 $instrumentoActual = $id ? leccion_instrumento_obtener_por_leccion($conn, $id) : null;
-$instrumentoJsonInicial = ($instrumentoActual && $instrumentoActual['activo'])
+// Se carga SIEMPRE el documento guardado, también si está desactivado: antes
+// un instrumento desactivado aparecía vacío en el constructor y, al volver a
+// activarlo y guardar, se reemplazaba por uno vacío.
+$instrumentoJsonInicial = $instrumentoActual
     ? json_encode($instrumentoActual['documento'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
     : '';
+$instrumentoActivoInicial = $instrumentoActual && $instrumentoActual['activo'];
 
 $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') !== 'eliminar_leccion') {
@@ -200,9 +204,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') !== 'elimi
                 $stmtQuiz->close();
             }
 
-            // El instrumento se guarda con la lección (vacío = desactivado, sin borrar respuestas).
+            // El instrumento se guarda con la lección. Desactivado (instrumento_activo=0)
+            // conserva el documento; vacío = desactivado, sin borrar respuestas.
             try {
-                leccion_instrumento_guardar_admin($conn, $leccionId, $instrumentoJsonPost);
+                leccion_instrumento_guardar_admin($conn, $leccionId, $instrumentoJsonPost, ($_POST['instrumento_activo'] ?? '1') !== '0');
             } catch (Throwable $e) {
                 ra_registrar_error('leccion_form.php: no se pudo guardar el instrumento — ' . $e->getMessage(), __FILE__, __LINE__);
             }
@@ -374,10 +379,11 @@ include __DIR__ . '/_header.php';
       <summary><strong>🧩 Instrumento interactivo</strong><span>Recorrido por páginas con preguntas, listas, condiciones e imagen de fondo</span></summary>
       <div class="p-3">
         <p class="small text-muted mb-3">El estudiante responde paso a paso dentro de la lección y su avance se guarda solo. Las condiciones solo pueden apuntar a preguntas anteriores, y las variables {{nombre}} solo pueden usarse en páginas posteriores a la que las define.</p>
-        <div id="instrumentoBuilder" data-endpoint-imagen="../../backend/leccion_instrumento_imagen.php" data-endpoint-narracion="../../backend/leccion_instrumento_narracion.php" data-csrf="<?= htmlspecialchars(csrf_token(), ENT_QUOTES) ?>" data-imagen-base="../../"></div>
+        <div id="instrumentoBuilder" data-endpoint-imagen="../../backend/leccion_instrumento_imagen.php" data-endpoint-narracion="../../backend/leccion_instrumento_narracion.php" data-csrf="<?= htmlspecialchars(csrf_token(), ENT_QUOTES) ?>" data-imagen-base="../../" data-activo="<?= $instrumentoActivoInicial ? '1' : '0' ?>"></div>
         <div id="instrumentoEstado" class="small text-muted mt-2"></div>
         <input type="hidden" name="instrumento_json" id="instrumentoJson" value="<?= htmlspecialchars($instrumentoJsonInicial, ENT_QUOTES) ?>">
-        <script type="application/json" id="instrumentoInicial"><?= json_encode($instrumentoActual && $instrumentoActual['activo'] ? $instrumentoActual['documento'] : null, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?></script>
+        <input type="hidden" name="instrumento_activo" id="instrumentoActivo" value="<?= $instrumentoActivoInicial ? '1' : '0' ?>">
+        <script type="application/json" id="instrumentoInicial"><?= json_encode($instrumentoActual ? $instrumentoActual['documento'] : null, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?></script>
       </div>
     </details>
   </div>
@@ -404,7 +410,7 @@ include __DIR__ . '/_header.php';
      editable con data-audio-id, que content/leccion.php convierte en el
      reproductor real al mostrarse). -->
 <script src="../../assets/pf_editor.js?v=27"></script>
-<script src="../../assets/leccion_instrumento_admin.js?v=6"></script>
+<script src="../../assets/leccion_instrumento_admin.js?v=7"></script>
 <script>
 // Aviso VISIBLE de cualquier error de JS sin capturar en esta página — la
 // vez pasada un bug real en el editor quedó invisible hasta que se abrió la

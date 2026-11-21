@@ -34,6 +34,8 @@
   var activo = false;
   var temporizadorGuion = null;
   var guionGuardado = '';
+  // Páginas abiertas en el acordeón (por objeto: sobrevive a mover/quitar y a cada render).
+  var paginasAbiertas = [];
 
   function clave(prefijo) {
     var usadas = {};
@@ -582,22 +584,57 @@
       botonMini('+ Lista de respuestas', Object.assign({ accion: 'nuevo-campo', tipo: 'lista_textos' }, d), 'btn-outline-primary')
     ]));
 
-    var cabecera = el('div', { className: 'd-flex gap-2 align-items-center mb-2' }, [
-      el('span', { className: 'badge bg-secondary', text: 'Página ' + (pIdx + 1) }),
-      input(p.titulo, Object.assign({ prop: 'titulo' }, d)),
-      botonMini('↑', Object.assign({ accion: 'subir-pagina' }, d)),
-      botonMini('↓', Object.assign({ accion: 'bajar-pagina' }, d)),
-      botonMini('Quitar', Object.assign({ accion: 'quitar-pagina' }, d), 'btn-outline-danger')
+    // Título (y minuto, en modo audio/video) dentro del cuerpo del acordeón.
+    var filaTitulo = el('div', { className: 'd-flex gap-2 align-items-center mb-3 flex-wrap' }, [
+      el('label', { className: 'small text-muted text-nowrap', text: 'Título de la página' }),
+      input(p.titulo, Object.assign({ prop: 'titulo' }, d))
     ]);
-    cabecera.querySelector('input').classList.add('flex-grow-1');
+    filaTitulo.querySelector('input').classList.add('flex-grow-1');
+    filaTitulo.querySelector('input').style.minWidth = '12rem';
     if (doc.sincronia && doc.sincronia.fuente !== 'narrador') {
-      var momento = el('input', { type: 'text', className: 'form-control form-control-sm', style: 'max-width:6.5rem', placeholder: 'mm:ss', value: escribirMomento(p.inicio_seg), 'aria-label': 'Minuto en que aparece la página ' + (pIdx + 1), title: 'Minuto del audio/video en que aparece esta página', dataset: Object.assign({ prop: 'inicio_seg' }, d) });
-      cabecera.insertBefore(el('span', { className: 'small text-muted text-nowrap', text: '⏱ aparece en' }), cabecera.children[2]);
-      cabecera.insertBefore(momento, cabecera.children[3]);
+      filaTitulo.appendChild(el('span', { className: 'small text-muted text-nowrap', text: '⏱ aparece en' }));
+      filaTitulo.appendChild(el('input', { type: 'text', className: 'form-control form-control-sm', style: 'max-width:6.5rem', placeholder: 'mm:ss', value: escribirMomento(p.inicio_seg), 'aria-label': 'Minuto en que aparece la página ' + (pIdx + 1), title: 'Minuto del audio/video en que aparece esta página', dataset: Object.assign({ prop: 'inicio_seg' }, d) }));
     }
-    return el('div', { className: 'card mb-3' }, [
-      el('div', { className: 'card-body' }, [cabecera, el('div', null, cuerpo)])
+    cuerpo.unshift(filaTitulo);
+
+    var abierta = paginasAbiertas.indexOf(p) !== -1;
+    var idCuerpo = 'instrPagina' + pIdx;
+    var boton = el('button', {
+      type: 'button', className: 'accordion-button py-2 flex-wrap row-gap-1' + (abierta ? '' : ' collapsed'), style: 'flex:1 1 18rem; min-width:0',
+      'aria-expanded': abierta ? 'true' : 'false', 'aria-controls': idCuerpo,
+      dataset: Object.assign({ accion: 'toggle-pagina' }, d)
+    }, [
+      el('span', { className: 'badge bg-secondary me-2', text: 'Página ' + (pIdx + 1) }),
+      el('span', { className: 'fw-semibold text-truncate me-3', style: 'max-width:100%', dataset: { resumenTitulo: String(pIdx) }, text: p.titulo || '(sin título)' }),
+      el('span', { className: 'small text-muted me-2', text: resumenPagina(p) })
     ]);
+    var cabecera = el('h3', { className: 'accordion-header d-flex flex-wrap align-items-stretch m-0' }, [
+      boton,
+      el('div', { className: 'd-flex gap-1 align-items-center justify-content-end px-2 py-1 ms-auto' }, [
+        botonMini('↑', Object.assign({ accion: 'subir-pagina' }, d)),
+        botonMini('↓', Object.assign({ accion: 'bajar-pagina' }, d)),
+        botonMini('Quitar', Object.assign({ accion: 'quitar-pagina' }, d), 'btn-outline-danger')
+      ])
+    ]);
+    return el('div', { className: 'accordion-item' }, [
+      cabecera,
+      el('div', { id: idCuerpo, className: 'accordion-collapse collapse' + (abierta ? ' show' : '') }, [
+        el('div', { className: 'accordion-body' }, cuerpo)
+      ])
+    ]);
+  }
+
+  // Resumen visible con la página cerrada: preguntas, bloques, condición, minuto.
+  function resumenPagina(p) {
+    var partes = [];
+    var n = p.campos.length;
+    partes.push(n + (n === 1 ? ' pregunta' : ' preguntas'));
+    var b = (p.bloques || []).filter(function (x) { return x.tipo !== 'preguntas'; }).length;
+    if (b) partes.push(b + (b === 1 ? ' bloque' : ' bloques'));
+    if (p.variante === 'portada') partes.push('portada');
+    if (p.condicion) partes.push('condicional');
+    if (doc.sincronia && doc.sincronia.fuente !== 'narrador' && p.inicio_seg !== null && p.inicio_seg !== '' && !isNaN(p.inicio_seg)) partes.push('⏱ ' + escribirMomento(p.inicio_seg));
+    return partes.join(' · ');
   }
 
   function selectorVariable(rol, etiqueta, soloListas) {
@@ -670,7 +707,20 @@
             : 'Narrador: escribes un guion y la voz de Asistente Arjuna lo lee. Audio/video grabado: primero insértalo (🔊/🎬) en el contenido de la lección y aquí aparecerá.'),
       esNarrador ? construirNarrador() : null
     ]));
-    doc.paginas.forEach(function (p, pIdx) { raiz.appendChild(construirPagina(p, pIdx)); });
+    paginasAbiertas = paginasAbiertas.filter(function (p) { return doc.paginas.indexOf(p) !== -1; });
+    if (doc.paginas.length) {
+      raiz.appendChild(el('div', { className: 'd-flex align-items-center gap-2 mb-2 flex-wrap' }, [
+        el('span', { className: 'fw-semibold', text: 'Páginas (' + doc.paginas.length + ')' }),
+        el('span', { className: 'small text-muted', text: 'Haz clic en una página para abrirla o cerrarla.' }),
+        el('span', { className: 'ms-auto d-flex gap-1' }, [
+          botonMini('Abrir todas', { accion: 'abrir-todas' }),
+          botonMini('Cerrar todas', { accion: 'cerrar-todas' })
+        ])
+      ]));
+      var acordeon = el('div', { className: 'accordion mb-3' });
+      doc.paginas.forEach(function (p, pIdx) { acordeon.appendChild(construirPagina(p, pIdx)); });
+      raiz.appendChild(acordeon);
+    }
     raiz.appendChild(el('div', { className: 'mb-3' }, [botonMini('+ Añadir página', { accion: 'nueva-pagina' }, 'btn-primary')]));
     raiz.appendChild(construirMiProceso());
     sincronizar();
@@ -713,7 +763,11 @@
       doc.paginas[+d.p].inicio_seg = (seg !== null && isNaN(seg)) ? t.value : seg;
     }
     else if (d.prop === 'inicio') doc.paginas[+d.p].campos[+d.f].inicio = Math.min(20, Math.max(1, parseInt(t.value, 10) || 1));
-    else if (d.prop === 'titulo') doc.paginas[+d.p].titulo = t.value;
+    else if (d.prop === 'titulo') {
+      doc.paginas[+d.p].titulo = t.value;
+      var resumen = raiz.querySelector('[data-resumen-titulo="' + (+d.p) + '"]');
+      if (resumen) resumen.textContent = t.value || '(sin título)';
+    }
     else if (d.prop === 'texto') doc.paginas[+d.p].texto = t.value;
     else if (d.prop === 'etiqueta') doc.paginas[+d.p].campos[+d.f].etiqueta = t.value;
     else if (d.prop === 'ayuda') doc.paginas[+d.p].campos[+d.f].ayuda = t.value;
@@ -814,10 +868,24 @@
       return;
     }
     if (a === 'generar-pendientes') { generarPendientes(); return; }
+    if (a === 'toggle-pagina') {
+      // Sin re-render: solo se muestra/oculta el cuerpo de esa página.
+      var pag = doc.paginas[+b.dataset.p];
+      var cuerpoPag = b.closest('.accordion-item').querySelector('.accordion-collapse');
+      var abrir = !cuerpoPag.classList.contains('show');
+      cuerpoPag.classList.toggle('show', abrir);
+      b.classList.toggle('collapsed', !abrir);
+      b.setAttribute('aria-expanded', abrir ? 'true' : 'false');
+      paginasAbiertas = paginasAbiertas.filter(function (x) { return x !== pag; });
+      if (abrir) paginasAbiertas.push(pag);
+      return;
+    }
+    if (a === 'abrir-todas') { paginasAbiertas = doc.paginas.slice(); render(); return; }
+    if (a === 'cerrar-todas') { paginasAbiertas = []; render(); return; }
     var p = b.dataset.p !== undefined ? +b.dataset.p : null;
     var f = b.dataset.f !== undefined ? +b.dataset.f : null;
     var o = b.dataset.o !== undefined ? +b.dataset.o : null;
-    if (a === 'nueva-pagina') { doc.paginas.push(nuevaPagina()); }
+    if (a === 'nueva-pagina') { var nueva = nuevaPagina(); doc.paginas.push(nueva); paginasAbiertas.push(nueva); }
     else if (a === 'subir-pagina') mover(doc.paginas, p, p - 1);
     else if (a === 'bajar-pagina') mover(doc.paginas, p, p + 1);
     else if (a === 'quitar-pagina') { if (confirm('¿Quitar esta página y sus preguntas?')) doc.paginas.splice(p, 1); else return; }

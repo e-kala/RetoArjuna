@@ -1,0 +1,41 @@
+/*
+ * Contenido enriquecido de las páginas del instrumento interactivo.
+ * Se usa igual en la vista del estudiante (content/_leccion_instrumento.php)
+ * y dentro del editor del admin (leccion_instrumento_admin.js), para que lo
+ * que se edita se vea como se va a mostrar. Reproduce el estilo «cuaderno».
+ */
+.pf-instr-html {
+  --instr-amarillo: #ffc400; --instr-texto: #222; --instr-gris: #66615b; --instr-verde: #4a7c59; --instr-verde-fondo: #eeebe4;
+}
+.pf-instr-html p:not([class]), .pf-instr-html div:not([class]) { color: var(--instr-gris); font-size: 1.05rem; line-height: 1.5; margin: 0 0 1rem; }
+.pf-instr-html h1, .pf-instr-html h2, .pf-instr-html h3, .pf-instr-html h4 { color: var(--instr-texto); font-weight: 700; }
+.pf-instr-html .pf-instr-titulo { font-weight: 800; font-size: 1.6rem; color: var(--instr-texto); margin: .2rem 0 1.1rem; padding-bottom: .35rem; position: relative; }
+.pf-instr-html .pf-instr-titulo::after { content: ""; position: absolute; left: 0; bottom: 0; width: 3.6rem; height: 4px; background: var(--instr-amarillo); border-radius: 2px; }
+.pf-instr-html .pf-instr-subtitulo { font-weight: 700; font-size: 1.2rem; color: var(--instr-texto); margin: 0 0 .9rem; }
+.pf-instr-html .pf-instr-enfasis { color: var(--instr-texto); font-weight: 700; font-size: 1.05rem; margin: 0 0 1rem; }
+.pf-instr-html .pf-instr-llamado { color: var(--instr-amarillo); font-weight: 800; font-size: 1.25rem; margin: 1rem 0; }
+.pf-instr-html .pf-instr-cita-etiqueta { display: inline-block; background: var(--instr-amarillo); color: #111; font-weight: 700; font-size: .78rem; letter-spacing: .02em; padding: .35rem 2.2rem; border-radius: 999px; }
+.pf-instr-html blockquote { font-weight: 700; font-size: 1.3rem; line-height: 1.3; color: var(--instr-texto); margin: 0 0 1rem; padding: 0; border: 0; }
+.pf-instr-html .pf-instr-nota { border-left: 6px solid var(--instr-amarillo); background: #fff; border-radius: 0 14px 14px 0; padding: 14px 18px; margin: 1.2rem 0; color: var(--instr-gris); font-size: 1.05rem; line-height: 1.5; }
+.pf-instr-html .pf-instr-nota strong, .pf-instr-html .pf-instr-nota b { color: var(--instr-texto); }
+.pf-instr-html .pf-instr-nota > strong:first-child { display: inline-block; margin-bottom: .25rem; }
+.pf-instr-html .pf-instr-nota-verde { border-left-color: var(--instr-verde); background: var(--instr-verde-fondo); }
+.pf-instr-html ul, .pf-instr-html ol { margin: 0 0 1rem; color: var(--instr-texto); font-size: 1.05rem; }
+.pf-instr-html ul { list-style: none; padding-left: 0; }
+.pf-instr-html ul > li { position: relative; padding-left: 1.5rem; margin-bottom: .55rem; }
+.pf-instr-html ul > li::before { content: ""; position: absolute; left: 0; top: .45rem; width: .7rem; height: .7rem; border-radius: 50%; background: var(--instr-amarillo); }
+.pf-instr-html ol { list-style: none; padding-left: 0; counter-reset: pf-instr-num; }
+.pf-instr-html ol > li { counter-increment: pf-instr-num; position: relative; padding-left: 2.8rem; min-height: 2rem; margin-bottom: 1.1rem; display: flex; flex-direction: column; justify-content: center; }
+.pf-instr-html ol > li::before { content: counter(pf-instr-num); position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 2rem; height: 2rem; border-radius: 50%; background: var(--instr-amarillo); color: #111; font-weight: 700; font-size: .85rem; display: flex; align-items: center; justify-content: center; }
+.pf-instr-html img { max-width: 100%; height: auto; border-radius: 8px; margin: .4rem 0 1rem; }
+.pf-instr-html a { color: #b8860b; text-decoration: underline; }
+.pf-instr-html .ql-align-center, .pf-instr-html [style*="text-align: center"] { text-align: center; }
+.pf-instr-html .ql-align-right { text-align: right; }
+/* Portada (fondo oscuro) */
+.pf-cuaderno-portada .pf-instr-html p:not([class]), .pf-cuaderno-portada .pf-instr-html .pf-instr-enfasis,
+.pf-cuaderno-portada .pf-instr-html li, .pf-cuaderno-portada .pf-instr-html blockquote,
+.pf-cuaderno-portada .pf-instr-html h1, .pf-cuaderno-portada .pf-instr-html h2, .pf-cuaderno-portada .pf-instr-html h3 { color: #fff; }
+.pf-cuaderno-portada .pf-instr-html .pf-instr-subtitulo { color: var(--instr-amarillo); }
+.pf-cuaderno-portada .pf-instr-html .pf-instr-llamado { font-size: .95rem; letter-spacing: .03em; }
+/* Marca «[preguntas]» solo visible en el editor */
+.pf-editor-superficie.pf-instr-html .pf-instr-marca-preguntas { background: #e7f1ff; border: 1px dashed #6ea8fe; color: #0a58ca; border-radius: 6px; padding: 6px 10px; font-size: .9rem; font-weight: 600; }

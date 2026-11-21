@@ -51,7 +51,7 @@
   }
 
   function nuevaPagina() {
-    return { key: clave('p'), inicio_seg: null, titulo: 'Nueva página', texto: '', imagen: '', overlay: 'centro', variante: 'normal', bloques: [], condicion: null, campos: [] };
+    return { key: clave('p'), inicio_seg: null, titulo: 'Nueva página', texto: '', html: '', imagen: '', overlay: 'centro', variante: 'normal', bloques: [], condicion: null, campos: [] };
   }
   function nuevoCampo(tipo) {
     var c = { key: clave('c'), tipo: tipo, etiqueta: 'Nueva pregunta', ayuda: '', requerido: false, ocultar_etiqueta: false, variable: '', opciones: [], min: 0, max: 5, inicio: 1, condicion: null };
@@ -146,6 +146,21 @@
     return doc.paginas.map(function (p, i) {
       var lineas = ['[página ' + (i + 1) + ']', p.titulo];
       if (p.texto) lineas.push(p.texto);
+      if (p.html) {
+        var tpl = document.createElement('template');
+        tpl.innerHTML = p.html;
+        tpl.content.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,blockquote,div').forEach(function (n) {
+          if (n.querySelector('p,li,blockquote,div')) return;
+          // Cada salto de línea es una frase aparte (p. ej. título y texto de una nota).
+          var copia = n.cloneNode(true);
+          copia.querySelectorAll('br').forEach(function (br) { br.replaceWith('\n'); });
+          var partes = copia.textContent.split('\n').map(function (x) { return x.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+          partes.forEach(function (t, k) {
+            if (t === '[preguntas]') return;
+            lineas.push(k < partes.length - 1 && !/[.!?…:;»”"]$/.test(t) ? t + '.' : t);
+          });
+        });
+      }
       (p.bloques || []).forEach(function (b) {
         if (b.tipo === 'lista') lineas.push((b.items || []).join('. ') + '.');
         else if (b.tipo === 'nota') { if (b.titulo) lineas.push(b.titulo + '.'); if (b.texto) lineas.push(b.texto); }
@@ -477,67 +492,147 @@
     ]);
   }
 
-  var TIPOS_BLOQUE = {
-    parrafo: 'Párrafo', titulo: 'Título', subtitulo: 'Subtítulo', cita: 'Cita', nota: 'Nota (recuadro)',
-    lista: 'Lista', llamado: 'Llamado amarillo', preguntas: '↳ Aquí van las preguntas'
+  // === Contenido de cada página: el mismo editor de las lecciones ===
+  // (formato, tamaño, alineación, color, listas, enlaces e imágenes). El HTML
+  // se guarda en p.html y el servidor lo limpia con una lista blanca. Los
+  // botones de estilo reproducen el formato de los instrumentos en PDF.
+  var ESTILOS_PARRAFO = [
+    ['normal', 'Normal'], ['titulo', 'Título'], ['subtitulo', 'Subtítulo'], ['enfasis', 'Destacado'],
+    ['llamado', 'Llamado amarillo'], ['etiqueta', 'Etiqueta (píldora)'], ['cita', 'Cita'],
+    ['nota', 'Nota amarilla'], ['nota-verde', 'Nota verde']
+  ];
+  var CLASE_ESTILO = {
+    titulo: 'pf-instr-titulo', subtitulo: 'pf-instr-subtitulo', enfasis: 'pf-instr-enfasis', llamado: 'pf-instr-llamado',
+    nota: 'pf-instr-nota', 'nota-verde': 'pf-instr-nota pf-instr-nota-verde'
   };
-  function nuevoBloque(tipo) {
-    if (tipo === 'lista') return { tipo: 'lista', items: ['Elemento'], numerada: false };
-    if (tipo === 'nota') return { tipo: 'nota', titulo: 'Título de la nota', texto: '', color: 'amarillo' };
-    if (tipo === 'cita') return { tipo: 'cita', etiqueta: 'REFERENCIA', texto: '“Texto de la cita.”' };
-    if (tipo === 'preguntas') return { tipo: 'preguntas' };
-    return { tipo: tipo, texto: 'Texto', enfasis: false };
+  var TAG_ESTILO = { titulo: 'h3', subtitulo: 'h4', cita: 'blockquote' };
+  var MARCA_PREGUNTAS = '<p class="pf-instr-marca-preguntas">[preguntas]</p>';
+  var editores = new WeakMap();   // página → { nodo, inst, sup }
+  var listaEditores = [];
+
+  function escHtml(t) {
+    return String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/\n/g, '<br>');
   }
-  // Bloques de contenido: se editan como datos (sin HTML) y se muestran en ese orden.
-  function construirBloques(p, pIdx) {
-    p.bloques = p.bloques || [];
-    var caja = el('div', { className: 'border rounded p-2 mb-2', style: 'background:#fbfaf7' }, [
-      el('div', { className: 'small fw-semibold mb-2', text: 'Contenido de la página (en orden)' })
+
+  // Convierte una página del formato anterior (bloques + texto) a HTML con el mismo aspecto.
+  function bloquesAHtml(p) {
+    var h = [];
+    if (p.texto) h.push('<p>' + escHtml(p.texto) + '</p>');
+    (p.bloques || []).forEach(function (b) {
+      if (b.tipo === 'titulo') h.push('<h3 class="pf-instr-titulo">' + escHtml(b.texto) + '</h3>');
+      else if (b.tipo === 'subtitulo') h.push('<h4 class="pf-instr-subtitulo">' + escHtml(b.texto) + '</h4>');
+      else if (b.tipo === 'llamado') h.push('<p class="pf-instr-llamado">' + escHtml(b.texto) + '</p>');
+      else if (b.tipo === 'parrafo') h.push('<p' + (b.enfasis ? ' class="pf-instr-enfasis"' : '') + '>' + escHtml(b.texto) + '</p>');
+      else if (b.tipo === 'cita') {
+        if (b.etiqueta) h.push('<p><span class="pf-instr-cita-etiqueta">' + escHtml(b.etiqueta) + '</span></p>');
+        h.push('<blockquote>' + escHtml(b.texto) + '</blockquote>');
+      } else if (b.tipo === 'nota') {
+        h.push('<p class="pf-instr-nota' + (b.color === 'verde' ? ' pf-instr-nota-verde' : '') + '">' +
+          (b.titulo ? '<strong>' + escHtml(b.titulo) + '</strong>' + (b.texto ? '<br>' : '') : '') + escHtml(b.texto) + '</p>');
+      } else if (b.tipo === 'lista') {
+        var tag = b.numerada ? 'ol' : 'ul';
+        h.push('<' + tag + '>' + (b.items || []).map(function (i) { return '<li>' + escHtml(i) + '</li>'; }).join('') + '</' + tag + '>');
+      } else if (b.tipo === 'preguntas') h.push(MARCA_PREGUNTAS);
+    });
+    return h.join('');
+  }
+
+  function construirEditorPagina(p, pIdx) {
+    var barra = el('div', { className: 'd-flex gap-1 flex-wrap align-items-center mb-1' }, [
+      el('span', { className: 'small text-muted me-1', text: 'Estilo del párrafo:' })
     ]);
-    p.bloques.forEach(function (b, bIdx) {
-      var d = { p: pIdx, b: bIdx };
-      var fila = [el('div', { className: 'd-flex justify-content-between align-items-center mb-1' }, [
-        el('span', { className: 'badge text-bg-light border', text: TIPOS_BLOQUE[b.tipo] || b.tipo }),
-        el('span', { className: 'd-flex gap-1' }, [
-          botonMini('↑', Object.assign({ accion: 'subir-bloque' }, d)),
-          botonMini('↓', Object.assign({ accion: 'bajar-bloque' }, d)),
-          botonMini('✕', Object.assign({ accion: 'quitar-bloque' }, d), 'btn-outline-danger')
-        ])
-      ])];
-      if (b.tipo === 'cita') fila.push(input(b.etiqueta, Object.assign({ bprop: 'etiqueta' }, d)));
-      if (b.tipo === 'nota') {
-        fila.push(input(b.titulo, Object.assign({ bprop: 'titulo' }, d)));
-        var color = el('select', { className: 'form-select form-select-sm mt-1', dataset: Object.assign({ bprop: 'color' }, d) });
-        [['amarillo', 'Borde amarillo'], ['verde', 'Borde verde']].forEach(function (c) { color.appendChild(el('option', { value: c[0], text: c[1], selected: b.color === c[0] })); });
-        fila.push(color);
-      }
-      if (b.tipo === 'lista') {
-        var ta = el('textarea', { className: 'form-control form-control-sm', rows: 3, dataset: Object.assign({ bprop: 'items' }, d) });
-        ta.value = (b.items || []).join('\n');
-        fila.push(ta);
-        fila.push(el('div', { className: 'form-text', text: 'Un elemento por línea.' }));
-        fila.push(el('div', { className: 'form-check' }, [
-          el('input', { type: 'checkbox', className: 'form-check-input', id: 'num_' + pIdx + '_' + bIdx, checked: b.numerada, dataset: Object.assign({ bprop: 'numerada' }, d) }),
-          el('label', { className: 'form-check-label small', 'for': 'num_' + pIdx + '_' + bIdx, text: 'Numerada (círculos 1, 2, 3)' })
-        ]));
-      } else if (b.tipo !== 'preguntas') {
-        var t = el('textarea', { className: 'form-control form-control-sm mt-1', rows: 2, dataset: Object.assign({ bprop: 'texto' }, d) });
-        t.value = b.texto || '';
-        fila.push(t);
-        if (b.tipo === 'parrafo') fila.push(el('div', { className: 'form-check' }, [
-          el('input', { type: 'checkbox', className: 'form-check-input', id: 'enf_' + pIdx + '_' + bIdx, checked: b.enfasis, dataset: Object.assign({ bprop: 'enfasis' }, d) }),
-          el('label', { className: 'form-check-label small', 'for': 'enf_' + pIdx + '_' + bIdx, text: 'En negritas' })
-        ]));
-      }
-      caja.appendChild(el('div', { className: 'border-bottom pb-2 mb-2' }, fila));
+    ESTILOS_PARRAFO.forEach(function (e) { barra.appendChild(botonMini(e[1], { accion: 'estilo-parrafo', estilo: e[0], p: pIdx })); });
+    barra.appendChild(botonMini('↳ Aquí van las preguntas', { accion: 'marca-preguntas', p: pIdx }, 'btn-outline-primary'));
+    return el('div', { className: 'mb-3' }, [
+      el('div', { className: 'form-label small mb-1 fw-semibold', text: 'Contenido de la página' }),
+      barra,
+      el('div', { className: 'form-text mt-0 mb-1', text: 'Coloca el cursor en un párrafo y elige su estilo. Escribe {{variable}} para mostrar lo que el estudiante respondió antes. Si no marcas dónde van las preguntas, aparecen al final.' }),
+      el('div', { dataset: { editorPagina: String(pIdx) } })
+    ]);
+  }
+
+  // El editor se crea la primera vez que se abre la página y luego se reutiliza
+  // (render() solo lo vuelve a colocar), así no se pierde el cursor ni el deshacer.
+  function montarEditor(p, hueco) {
+    if (!hueco || !window.PfEditor) return;
+    var reg = editores.get(p);
+    if (reg) { if (reg.nodo.parentNode !== hueco) hueco.appendChild(reg.nodo); return; }
+    var nodo = document.createElement('div');
+    hueco.appendChild(nodo);
+    var inst = window.PfEditor.crear({
+      contenedor: nodo, contexto: 'admin', csrfToken: csrf,
+      placeholder: 'Escribe el contenido de esta página…',
+      contenidoInicialHtml: p.html || '',
+      capacidades: { tamanoAlineacion: true, colorTexto: true, undoRedo: true }
     });
-    var agregar = el('div', { className: 'd-flex gap-1 flex-wrap' });
-    Object.keys(TIPOS_BLOQUE).forEach(function (t) {
-      if (t === 'preguntas' && p.bloques.some(function (b) { return b.tipo === 'preguntas'; })) return;
-      agregar.appendChild(botonMini('+ ' + TIPOS_BLOQUE[t], { accion: 'nuevo-bloque', tipo: t, p: pIdx }));
+    var sup = nodo.querySelector('.pf-editor-superficie');
+    if (sup) sup.classList.add('pf-instr-html');
+    inst.quill.on('text-change', function () { p.html = inst.sincronizar(); sincronizar(); });
+    reg = { nodo: nodo, inst: inst, sup: sup };
+    editores.set(p, reg);
+    listaEditores.push(reg);
+  }
+
+  function montarEditoresAbiertos() {
+    doc.paginas.forEach(function (p, i) {
+      if (paginasAbiertas.indexOf(p) !== -1) montarEditor(p, raiz.querySelector('[data-editor-pagina="' + i + '"]'));
     });
-    caja.appendChild(agregar);
-    return caja;
+  }
+
+  // Bloque de primer nivel del editor donde está el cursor.
+  function bloqueDelCursor(sup) {
+    var sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return null;
+    var n = sel.getRangeAt(0).startContainer;
+    if (n.nodeType === 3) n = n.parentNode;
+    if (!n || n === sup || !sup.contains(n)) return null;
+    while (n.parentNode && n.parentNode !== sup) n = n.parentNode;
+    return n.parentNode === sup ? n : null;
+  }
+
+  function avisarCambioEditor(sup) { sup.dispatchEvent(new Event('input', { bubbles: true })); }
+
+  function aplicarEstiloParrafo(sup, estilo) {
+    var bloque = bloqueDelCursor(sup);
+    if (!bloque) { marcarEstado('Coloca el cursor en el párrafo al que quieres dar estilo.', true); return; }
+    if (/^(UL|OL)$/.test(bloque.tagName)) { marcarEstado('Las listas se arman con los botones de lista del editor.', true); return; }
+    if (bloque.classList.contains('pf-instr-marca-preguntas')) return;
+    var nuevo = document.createElement(TAG_ESTILO[estilo] || 'p');
+    if (CLASE_ESTILO[estilo]) nuevo.className = CLASE_ESTILO[estilo];
+    while (bloque.firstChild) nuevo.appendChild(bloque.firstChild);
+    // Quitar una píldora anterior antes de aplicar otro estilo (o una nueva).
+    nuevo.querySelectorAll('.pf-instr-cita-etiqueta').forEach(function (s) {
+      while (s.firstChild) s.parentNode.insertBefore(s.firstChild, s);
+      s.remove();
+    });
+    if (estilo === 'etiqueta') {
+      var pildora = document.createElement('span');
+      pildora.className = 'pf-instr-cita-etiqueta';
+      Array.prototype.slice.call(nuevo.childNodes).forEach(function (h) {
+        if (!(h.classList && h.classList.contains('pf-editor-drag-handle'))) pildora.appendChild(h);
+      });
+      nuevo.appendChild(pildora);
+    }
+    bloque.replaceWith(nuevo);
+    var rango = document.createRange();
+    rango.selectNodeContents(estilo === 'etiqueta' ? nuevo.lastChild : nuevo);
+    rango.collapse(false);
+    var sel = window.getSelection();
+    sel.removeAllRanges(); sel.addRange(rango);
+    avisarCambioEditor(sup);
+  }
+
+  function insertarMarcaPreguntas(sup) {
+    var bloque = bloqueDelCursor(sup);
+    sup.querySelectorAll('p').forEach(function (n) {
+      if (n.classList.contains('pf-instr-marca-preguntas') || n.textContent.trim() === '[preguntas]') { if (n === bloque) bloque = n.previousElementSibling; n.remove(); }
+    });
+    var tmp = document.createElement('template');
+    tmp.innerHTML = MARCA_PREGUNTAS;
+    var marca = tmp.content.firstChild;
+    if (bloque && bloque.parentNode === sup) bloque.after(marca); else sup.appendChild(marca);
+    avisarCambioEditor(sup);
+    marcarEstado('Las preguntas aparecerán donde está la marca azul.', false);
   }
 
   function construirPagina(p, pIdx) {
@@ -548,13 +643,11 @@
       selVariante.appendChild(el('option', { value: v[0], text: v[1], selected: (p.variante || 'normal') === v[0] }));
     });
     cuerpo.push(campoForm('Tipo de página', selVariante));
-    cuerpo.push(construirBloques(p, pIdx));
-    cuerpo.push(campoForm('Texto de la página (opcional)', el('textarea', { className: 'form-control form-control-sm', rows: 3, dataset: Object.assign({ prop: 'texto' }, d) }, [])));
-    cuerpo[cuerpo.length - 1].querySelector('textarea').value = p.texto || '';
+    cuerpo.push(construirEditorPagina(p, pIdx));
 
     // Imagen de fondo con panel superpuesto (9 anclas).
     var bloqueImagen = el('div', { className: 'mb-2' });
-    bloqueImagen.appendChild(el('label', { className: 'form-label small mb-1', text: 'Imagen de la página (opcional)' }));
+    bloqueImagen.appendChild(el('label', { className: 'form-label small mb-1', text: 'Imagen de fondo de la página (opcional; las imágenes dentro del texto se insertan con 🖼 en el editor)' }));
     bloqueImagen.appendChild(el('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp,image/gif', className: 'form-control form-control-sm', dataset: Object.assign({ accion: 'subir-imagen' }, d) }));
     if (p.imagen) {
       bloqueImagen.appendChild(el('img', { src: imagenBase + p.imagen, alt: '', className: 'img-fluid rounded border mt-2', style: 'max-height:180px', loading: 'lazy' }));
@@ -629,8 +722,8 @@
     var partes = [];
     var n = p.campos.length;
     partes.push(n + (n === 1 ? ' pregunta' : ' preguntas'));
-    var b = (p.bloques || []).filter(function (x) { return x.tipo !== 'preguntas'; }).length;
-    if (b) partes.push(b + (b === 1 ? ' bloque' : ' bloques'));
+    if (!p.html) partes.push('sin contenido');
+    else if (/<img\b/i.test(p.html)) partes.push('con imágenes');
     if (p.variante === 'portada') partes.push('portada');
     if (p.condicion) partes.push('condicional');
     if (doc.sincronia && doc.sincronia.fuente !== 'narrador' && p.inicio_seg !== null && p.inicio_seg !== '' && !isNaN(p.inicio_seg)) partes.push('⏱ ' + escribirMomento(p.inicio_seg));
@@ -720,6 +813,7 @@
       var acordeon = el('div', { className: 'accordion mb-3' });
       doc.paginas.forEach(function (p, pIdx) { acordeon.appendChild(construirPagina(p, pIdx)); });
       raiz.appendChild(acordeon);
+      montarEditoresAbiertos();
     }
     raiz.appendChild(el('div', { className: 'mb-3' }, [botonMini('+ Añadir página', { accion: 'nueva-pagina' }, 'btn-primary')]));
     raiz.appendChild(construirMiProceso());
@@ -868,6 +962,12 @@
       return;
     }
     if (a === 'generar-pendientes') { generarPendientes(); return; }
+    if (a === 'estilo-parrafo' || a === 'marca-preguntas') {
+      var regEd = editores.get(doc.paginas[+b.dataset.p]);
+      if (!regEd || !regEd.sup) return;
+      if (a === 'estilo-parrafo') aplicarEstiloParrafo(regEd.sup, b.dataset.estilo); else insertarMarcaPreguntas(regEd.sup);
+      return;
+    }
     if (a === 'toggle-pagina') {
       // Sin re-render: solo se muestra/oculta el cuerpo de esa página.
       var pag = doc.paginas[+b.dataset.p];
@@ -877,7 +977,7 @@
       b.classList.toggle('collapsed', !abrir);
       b.setAttribute('aria-expanded', abrir ? 'true' : 'false');
       paginasAbiertas = paginasAbiertas.filter(function (x) { return x !== pag; });
-      if (abrir) paginasAbiertas.push(pag);
+      if (abrir) { paginasAbiertas.push(pag); montarEditor(pag, cuerpoPag.querySelector('[data-editor-pagina]')); }
       return;
     }
     if (a === 'abrir-todas') { paginasAbiertas = doc.paginas.slice(); render(); return; }
@@ -897,13 +997,26 @@
     else if (a === 'quitar-opcion') doc.paginas[p].campos[f].opciones.splice(o, 1);
     else if (a === 'quitar-imagen') doc.paginas[p].imagen = '';
     else if (a === 'ancla') doc.paginas[p].overlay = b.dataset.ancla;
-    else if (a === 'nuevo-bloque') { doc.paginas[p].bloques = doc.paginas[p].bloques || []; doc.paginas[p].bloques.push(nuevoBloque(b.dataset.tipo)); }
-    else if (a === 'subir-bloque') mover(doc.paginas[p].bloques, +b.dataset.b, +b.dataset.b - 1);
-    else if (a === 'bajar-bloque') mover(doc.paginas[p].bloques, +b.dataset.b, +b.dataset.b + 1);
-    else if (a === 'quitar-bloque') doc.paginas[p].bloques.splice(+b.dataset.b, 1);
     else return;
     render();
   });
+
+  // Los botones de estilo no deben quitarle la selección al editor.
+  raiz.addEventListener('mousedown', function (e) {
+    if (e.target.closest('[data-accion="estilo-parrafo"], [data-accion="marca-preguntas"]')) e.preventDefault();
+  });
+  // No guardar mientras una imagen del contenido de alguna página se está subiendo.
+  var formularioLeccion = raiz.closest('form');
+  if (formularioLeccion) {
+    formularioLeccion.addEventListener('submit', function (e) {
+      var pendiente = listaEditores.some(function (r) { return r.inst.hayCargasPendientes(); });
+      if (pendiente) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        marcarEstado('Espera un momento: todavía se está subiendo una imagen del instrumento.', true);
+      }
+    }, true);
+  }
 
   function subirImagen(input, pIdx) {
     var archivo = input.files && input.files[0];
@@ -935,6 +1048,11 @@
       mp.area_detalle = mp.area_detalle || '';
     }
     inicial.paginas.forEach(function (pg) { pg.bloques = pg.bloques || []; pg.variante = pg.variante || 'normal'; });
+    // Formato anterior (bloques + texto plano) → contenido del editor, con el mismo aspecto.
+    inicial.paginas.forEach(function (pg) {
+      if (!pg.html && (pg.bloques.length || pg.texto)) { pg.html = bloquesAHtml(pg); pg.bloques = []; pg.texto = ''; }
+      pg.html = pg.html || '';
+    });
     inicial.paginas.forEach(function (pg) { if (pg.inicio_seg === undefined) pg.inicio_seg = null; });
     doc = { titulo: inicial.titulo || '', estilo: inicial.estilo || 'simple', encabezado: inicial.encabezado || '', pie: inicial.pie || '', sincronia: inicial.sincronia || null, paginas: inicial.paginas, mi_proceso: mp };
     // El interruptor refleja lo guardado (un instrumento puede estar construido y desactivado).

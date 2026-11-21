@@ -242,6 +242,19 @@
     if (p.texto) cuerpo.appendChild(el('p', { className: 'pf-instr-parrafo', style: 'white-space:pre-line', text: p.texto }));
 
     var colocadas = false;
+    if (typeof p.html_antes === 'string') {
+      // Contenido enriquecido: el servidor lo limpió al guardarse y escapó las respuestas.
+      var antes = el('div', { className: 'pf-instr-html' });
+      antes.innerHTML = p.html_antes;
+      cuerpo.appendChild(antes);
+      cuerpo.appendChild(bloquePreguntas);
+      if (p.html_despues) {
+        var despues = el('div', { className: 'pf-instr-html' });
+        despues.innerHTML = p.html_despues;
+        cuerpo.appendChild(despues);
+      }
+      colocadas = true;
+    }
     (p.bloques || []).forEach(function (b) {
       if (b.tipo === 'preguntas') { cuerpo.appendChild(bloquePreguntas); colocadas = true; return; }
       var n = pintarBloque(b);

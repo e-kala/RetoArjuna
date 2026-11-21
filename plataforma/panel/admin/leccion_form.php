@@ -410,7 +410,8 @@ include __DIR__ . '/_header.php';
      editable con data-audio-id, que content/leccion.php convierte en el
      reproductor real al mostrarse). -->
 <script src="../../assets/pf_editor.js?v=27"></script>
-<script src="../../assets/leccion_instrumento_admin.js?v=8"></script>
+<link rel="stylesheet" href="../../assets/leccion_instrumento_html.css?v=2">
+<script src="../../assets/leccion_instrumento_admin.js?v=9"></script>
 <script>
 // Aviso VISIBLE de cualquier error de JS sin capturar en esta página — la
 // vez pasada un bug real en el editor quedó invisible hasta que se abrió la

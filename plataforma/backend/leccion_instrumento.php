@@ -88,6 +88,104 @@ function leccion_instrumento_texto($valor, int $max, bool $multilinea = false): 
     return mb_substr($texto, 0, $max);
 }
 
+/*
+ * Contenido enriquecido de una página (editor tipo lecciones: formato e
+ * imágenes). Se guarda como HTML pasado por una lista blanca: etiquetas de
+ * texto, listas, citas, enlaces e imágenes; estilos solo tipográficos y
+ * clases solo del instrumento. Todo lo demás se quita (y lo peligroso, con
+ * su contenido). Las respuestas del estudiante se insertan escapadas.
+ */
+const LECCION_INSTRUMENTO_HTML_MAX = 40000;
+const LECCION_INSTRUMENTO_MARCA_PREGUNTAS = '[preguntas]';
+
+function leccion_instrumento_html_limpio($valor): string
+{
+    $html = is_string($valor) ? trim($valor) : '';
+    if ($html === '' || trim(strip_tags($html, '<img>')) === '') return '';
+
+    $permitidas = [
+        'p' => [], 'br' => [], 'strong' => [], 'b' => [], 'em' => [], 'i' => [], 'u' => [], 's' => [], 'strike' => [],
+        'sub' => [], 'sup' => [], 'span' => [], 'div' => [], 'font' => ['color'],
+        'h1' => [], 'h2' => [], 'h3' => [], 'h4' => [], 'h5' => [], 'h6' => [],
+        'ul' => [], 'ol' => [], 'li' => [], 'blockquote' => [],
+        'a' => ['href', 'target'], 'img' => ['src', 'alt'],
+    ];
+    $eliminarConContenido = ['script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'button', 'textarea', 'select',
+        'svg', 'math', 'template', 'link', 'meta', 'noscript', 'video', 'audio', 'canvas', 'frame', 'frameset', 'base', 'title', 'head'];
+    $estilosPermitidos = ['color', 'background-color', 'font-size', 'font-family', 'font-weight', 'font-style', 'text-align', 'text-decoration', 'text-decoration-line'];
+
+    $dom = new DOMDocument('1.0', 'UTF-8');
+    $previo = libxml_use_internal_errors(true);
+    $dom->loadHTML('<?xml encoding="utf-8"?><div id="pf-instr-raiz">' . $html . '</div>', LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD | LIBXML_NONET);
+    libxml_clear_errors();
+    libxml_use_internal_errors($previo);
+    $raiz = $dom->getElementById('pf-instr-raiz');
+    if (!$raiz) return '';
+
+    $limpiar = static function (DOMNode $nodo) use (&$limpiar, $permitidas, $eliminarConContenido, $estilosPermitidos): void {
+        foreach (iterator_to_array($nodo->childNodes) as $hijo) {
+            if ($hijo instanceof DOMText) continue;
+            if (!$hijo instanceof DOMElement) { $nodo->removeChild($hijo); continue; }
+            $tag = strtolower($hijo->tagName);
+            if (in_array($tag, $eliminarConContenido, true)) { $nodo->removeChild($hijo); continue; }
+            $limpiar($hijo);
+            if (!isset($permitidas[$tag])) {
+                // Etiqueta desconocida: se conserva su contenido, sin la etiqueta.
+                while ($hijo->firstChild) $nodo->insertBefore($hijo->firstChild, $hijo);
+                $nodo->removeChild($hijo);
+                continue;
+            }
+            foreach (iterator_to_array($hijo->attributes) as $atributo) {
+                $nombre = strtolower($atributo->name);
+                $valor = trim($atributo->value);
+                $conservar = false;
+                if ($nombre === 'class') {
+                    $clases = array_filter(preg_split('/\s+/', $valor) ?: [], static fn($c) => (bool) preg_match('/^(pf-instr-[a-z0-9-]{1,40}|ql-align-(center|right|justify))$/', $c));
+                    if ($clases) { $hijo->setAttribute('class', implode(' ', $clases)); $conservar = true; }
+                } elseif ($nombre === 'style') {
+                    $limpias = [];
+                    foreach (explode(';', $valor) as $declaracion) {
+                        [$prop, $val] = array_pad(array_map('trim', explode(':', $declaracion, 2)), 2, '');
+                        $prop = strtolower($prop);
+                        if (in_array($prop, $estilosPermitidos, true) && $val !== '' && preg_match('/^[#\w\s,.\'"%()-]{1,120}$/u', $val) && !preg_match('/url\s*\(|expression|javascript/i', $val)) {
+                            $limpias[] = $prop . ': ' . $val;
+                        }
+                    }
+                    if ($limpias) { $hijo->setAttribute('style', implode('; ', $limpias)); $conservar = true; }
+                } elseif (in_array($nombre, $permitidas[$tag], true)) {
+                    if ($nombre === 'href') $conservar = (bool) preg_match('#^(https?://|mailto:)#i', $valor);
+                    elseif ($nombre === 'src') $conservar = (bool) preg_match('#^(https?://|/)[^\s"\'<>]+$#i', $valor);
+                    elseif ($nombre === 'target') $conservar = $valor === '_blank';
+                    elseif ($nombre === 'color') $conservar = (bool) preg_match('/^#?[0-9a-f]{3,8}$|^[a-z]{3,20}$/i', $valor);
+                    else $conservar = true;
+                }
+                if (!$conservar) $hijo->removeAttribute($atributo->name);
+            }
+            if ($tag === 'a' && $hijo->getAttribute('target') === '_blank') $hijo->setAttribute('rel', 'noopener noreferrer');
+            if ($tag === 'img' && !$hijo->hasAttribute('src')) $nodo->removeChild($hijo);
+        }
+    };
+    $limpiar($raiz);
+
+    $salida = '';
+    foreach ($raiz->childNodes as $hijo) $salida .= $dom->saveHTML($hijo);
+    return trim($salida);
+}
+
+/** Texto visible de un HTML (para validar variables y armar el guion). */
+function leccion_instrumento_html_a_texto(string $html): string
+{
+    $html = preg_replace('#<(br|/p|/h[1-6]|/li|/blockquote|/div)\b[^>]*>#i', "$0\n", $html) ?? $html;
+    return trim(html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+}
+
+/** Divide el HTML en lo que va antes y después de las preguntas (marca «[preguntas]» en su propio párrafo). */
+function leccion_instrumento_html_partes(string $html): array
+{
+    $partes = preg_split('#<p\b[^>]*>\s*\[preguntas\]\s*(?:<br\s*/?>)?\s*</p>#i', $html, 2);
+    return [trim($partes[0]), isset($partes[1]) ? trim($partes[1]) : null];
+}
+
 /** Variables {{nombre}} presentes en un texto. */
 function leccion_instrumento_variables_en_texto(string $texto): array
 {
@@ -225,7 +323,21 @@ function leccion_instrumento_normalizar($entrada): array
 
         $condicionPagina = leccion_instrumento_condicion_valida($paginaEntrada['condicion'] ?? null, $camposPrevios, $contextoPagina);
         $variante = ($paginaEntrada['variante'] ?? '') === 'portada' ? 'portada' : 'normal';
-        $bloquesPagina = leccion_instrumento_bloques_validos($paginaEntrada['bloques'] ?? [], $variablesDisponibles, $contextoPagina);
+        $htmlPagina = leccion_instrumento_html_limpio($paginaEntrada['html'] ?? '');
+        if ($htmlPagina !== '') {
+            // Con contenido enriquecido, los bloques y el texto plano anteriores ya no aplican.
+            if (strlen($htmlPagina) > LECCION_INSTRUMENTO_HTML_MAX) {
+                throw new RuntimeException(ucfirst("el contenido de $contextoPagina es demasiado largo."));
+            }
+            if (substr_count($htmlPagina, LECCION_INSTRUMENTO_MARCA_PREGUNTAS) > 1) {
+                throw new RuntimeException(ucfirst("$contextoPagina solo puede indicar una vez dónde van las preguntas."));
+            }
+            leccion_instrumento_validar_textos_variables(leccion_instrumento_html_a_texto($htmlPagina), $variablesDisponibles, $contextoPagina);
+            $bloquesPagina = [];
+            $texto = '';
+        } else {
+            $bloquesPagina = leccion_instrumento_bloques_validos($paginaEntrada['bloques'] ?? [], $variablesDisponibles, $contextoPagina);
+        }
 
         $camposEntrada = $paginaEntrada['campos'] ?? [];
         if (!is_array($camposEntrada) || count($camposEntrada) > 20) {
@@ -335,6 +447,7 @@ function leccion_instrumento_normalizar($entrada): array
             'imagen' => $imagen,
             'overlay' => $ancla,
             'variante' => $variante,
+            'html' => $htmlPagina,
             'bloques' => $bloquesPagina,
             'condicion' => $condicionPagina,
             'campos' => $campos,
@@ -470,7 +583,7 @@ function leccion_instrumento_texto_respuesta(array $campo, $valor): string
 }
 
 /** Sustituye {{variable}} por la respuesta guardada (siempre texto plano). */
-function leccion_instrumento_resolver_texto(string $texto, array $documento, array $valores): string
+function leccion_instrumento_resolver_texto(string $texto, array $documento, array $valores, bool $comoHtml = false): string
 {
     if ($texto === '' || strpos($texto, '{{') === false) return $texto;
     $mapa = [];
@@ -481,8 +594,10 @@ function leccion_instrumento_resolver_texto(string $texto, array $documento, arr
             }
         }
     }
-    return preg_replace_callback('/\{\{([a-z][a-z0-9_]{1,30})\}\}/', static function ($m) use ($mapa) {
-        return $mapa[$m[1]] ?? '—';
+    return preg_replace_callback('/\{\{([a-z][a-z0-9_]{1,30})\}\}/', static function ($m) use ($mapa, $comoHtml) {
+        $valor = $mapa[$m[1]] ?? '—';
+        // Dentro de HTML, lo que escribió el estudiante nunca se interpreta como marcado.
+        return $comoHtml ? nl2br(htmlspecialchars($valor, ENT_QUOTES, 'UTF-8'), false) : $valor;
     }, $texto) ?? $texto;
 }
 
@@ -734,6 +849,14 @@ function leccion_instrumento_estado_para_cliente(mysqli $conn, array $instrument
         if (isset($bloque['items'])) $bloque['items'] = array_map($resolver, $bloque['items']);
         $bloques[] = $bloque;
     }
+    // Contenido enriquecido: ya limpio al guardarse; las variables se insertan escapadas.
+    $htmlAntes = null;
+    $htmlDespues = null;
+    if (($pagina['html'] ?? '') !== '') {
+        [$htmlAntes, $htmlDespues] = leccion_instrumento_html_partes(
+            leccion_instrumento_resolver_texto($pagina['html'], $documento, $valores, true)
+        );
+    }
     $respuesta['pagina'] = [
         'key' => $pagina['key'],
         'numero' => $indiceActual + 1,
@@ -741,6 +864,8 @@ function leccion_instrumento_estado_para_cliente(mysqli $conn, array $instrument
         'titulo' => $resolver($pagina['titulo']),
         'texto' => $resolver($pagina['texto']),
         'bloques' => $bloques,
+        'html_antes' => $htmlAntes,
+        'html_despues' => $htmlDespues,
         'imagen' => $pagina['imagen'],
         'overlay' => $pagina['overlay'],
         'campos' => $campos,

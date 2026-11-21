@@ -1,6 +1,6 @@
 <?php
 // Endpoint del estudiante para el instrumento interactivo de una lección.
-// Acciones: estado | guardar (direccion: guardar|avanzar|anterior|ir) | editar | mi_proceso.
+// Acciones: estado | guardar (direccion: guardar|avanzar|anterior|ir) | editar | nuevo | mi_proceso.
 // «ir» (modo presentación) mueve a la página que marca el audio/video.
 // Cada acción revalida sesión, CSRF, acceso a la lección y las reglas de cada
 // campo; el cliente nunca decide qué página sigue ni si una respuesta es válida.
@@ -68,6 +68,18 @@ try {
         $visibles = leccion_instrumento_paginas_visibles($documento, $valores);
         $paginaInicial = $documento['paginas'][$visibles[0]]['key'] ?? $primera;
         leccion_instrumento_guardar_estado($conn, $instrumento['id'], $usuarioId, $paginaInicial, false);
+        leccion_instrumento_responder(leccion_instrumento_estado_para_cliente($conn, $instrumento, $usuarioId));
+    }
+
+    if ($accion === 'nuevo') {
+        $estado = leccion_instrumento_estado_usuario($conn, $instrumento['id'], $usuarioId);
+        if (!$estado || $estado['completado_at'] === null) {
+            leccion_instrumento_responder(['success' => false, 'message' => 'Termina este instrumento antes de empezar uno nuevo.'], 409);
+        }
+        if (($_POST['confirmar'] ?? '') !== '1') {
+            leccion_instrumento_responder(['success' => false, 'message' => 'Confirma antes de empezar uno nuevo.'], 400);
+        }
+        leccion_instrumento_reiniciar($conn, $instrumento, $usuarioId);
         leccion_instrumento_responder(leccion_instrumento_estado_para_cliente($conn, $instrumento, $usuarioId));
     }
 

@@ -40,7 +40,7 @@ $procesosWizard = wizard_procesos_usuario($conn, $usuarioPerfilId);
     <?php foreach ($procesosWizard as $proceso):
       $estadoProceso = ['activo'=>'Activo','pausado'=>'En pausa','completado'=>'Completado','archivado'=>'Archivado'][$proceso['estado']] ?? $proceso['estado'];
     ?>
-      <article class="border rounded-4 p-3 p-md-4">
+      <article class="border rounded-4 p-3 p-md-4" id="proceso-<?= (int) $proceso['id'] ?>" style="scroll-margin-top:7rem">
         <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
           <div>
             <span class="badge text-bg-light border mb-2"><?=htmlspecialchars($proceso['area'])?></span>

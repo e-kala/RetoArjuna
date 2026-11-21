@@ -582,23 +582,111 @@ function leccion_instrumento_texto_respuesta(array $campo, $valor): string
     return trim((string) $valor) !== '' ? (string) $valor : '—';
 }
 
-/** Sustituye {{variable}} por la respuesta guardada (siempre texto plano). */
-function leccion_instrumento_resolver_texto(string $texto, array $documento, array $valores, bool $comoHtml = false): string
+/**
+ * Respuesta de cada variable: texto legible y, si el campo es una lista con
+ * contenido, sus elementos por separado (para mostrarla como lista).
+ */
+function leccion_instrumento_mapa_variables(array $documento, array $valores): array
 {
-    if ($texto === '' || strpos($texto, '{{') === false) return $texto;
     $mapa = [];
     foreach ($documento['paginas'] as $pagina) {
         foreach ($pagina['campos'] as $campo) {
-            if ($campo['variable'] !== '') {
-                $mapa[$campo['variable']] = leccion_instrumento_texto_respuesta($campo, $valores[$campo['key']] ?? null);
+            if ($campo['variable'] === '') continue;
+            $valor = $valores[$campo['key']] ?? null;
+            $items = null;
+            if ($campo['tipo'] === 'lista_textos') {
+                $items = array_values(array_filter(array_map('strval', (array) $valor), static fn($v) => trim($v) !== '')) ?: null;
             }
+            $mapa[$campo['variable']] = ['texto' => leccion_instrumento_texto_respuesta($campo, $valor), 'items' => $items];
         }
     }
-    return preg_replace_callback('/\{\{([a-z][a-z0-9_]{1,30})\}\}/', static function ($m) use ($mapa, $comoHtml) {
-        $valor = $mapa[$m[1]] ?? '—';
-        // Dentro de HTML, lo que escribió el estudiante nunca se interpreta como marcado.
-        return $comoHtml ? nl2br(htmlspecialchars($valor, ENT_QUOTES, 'UTF-8'), false) : $valor;
-    }, $texto) ?? $texto;
+    return $mapa;
+}
+
+/** Lista HTML con los elementos escapados (nunca se interpreta lo que escribió el estudiante). */
+function leccion_instrumento_items_html(array $items): string
+{
+    $html = '<ul>';
+    foreach ($items as $item) $html .= '<li>' . nl2br(htmlspecialchars($item, ENT_QUOTES, 'UTF-8'), false) . '</li>';
+    return $html . '</ul>';
+}
+
+/**
+ * Sustituye {{variable}} por la respuesta guardada.
+ * $modo: 'texto' (listas separadas por coma; etiquetas y títulos),
+ *        'lineas' (listas como renglones «• …»; bloques con salto de línea),
+ *        'html' (valores escapados; listas como <ul>).
+ * Por compatibilidad, true equivale a 'html'.
+ */
+function leccion_instrumento_resolver_texto(string $texto, array $documento, array $valores, $modo = 'texto'): string
+{
+    if ($modo === true) $modo = 'html';
+    if ($modo === false) $modo = 'texto';
+    if ($texto === '' || strpos($texto, '{{') === false) return $texto;
+    $mapa = leccion_instrumento_mapa_variables($documento, $valores);
+
+    if ($modo === 'html') {
+        // Una lista sola en su párrafo reemplaza al párrafo (un <ul> no cabe dentro de <p>).
+        $texto = preg_replace_callback('#<p(\s[^>]*)?>\s*\{\{([a-z][a-z0-9_]{1,30})\}\}\s*(?:<br\s*/?>)?\s*</p>#i', static function ($m) use ($mapa) {
+            $items = $mapa[$m[2]]['items'] ?? null;
+            if (!$items) return $m[0];
+            $lista = leccion_instrumento_items_html($items);
+            return trim($m[1] ?? '') === '' ? $lista : '<div' . $m[1] . '>' . $lista . '</div>';
+        }, $texto) ?? $texto;
+    }
+
+    return preg_replace_callback('/\{\{([a-z][a-z0-9_]{1,30})\}\}/', static function ($m) use ($mapa, $modo, $texto) {
+        $dato = $mapa[$m[1][0]] ?? ['texto' => '—', 'items' => null];
+        if ($modo === 'html') {
+            // Dentro de HTML, lo que escribió el estudiante nunca se interpreta como marcado.
+            return $dato['items'] ? leccion_instrumento_items_html($dato['items']) : nl2br(htmlspecialchars($dato['texto'], ENT_QUOTES, 'UTF-8'), false);
+        }
+        if ($modo === 'lineas' && $dato['items']) {
+            $previo = $m[0][1] > 0 ? substr($texto, $m[0][1] - 1, 1) : "\n";
+            return ($previo === "\n" ? '' : "\n") . '• ' . implode("\n• ", $dato['items']);
+        }
+        return $dato['texto'];
+    }, $texto, -1, $conteo, PREG_OFFSET_CAPTURE) ?? $texto;
+}
+
+/**
+ * Bloques (formato anterior) con variables resueltas en texto plano. Un
+ * párrafo que solo contiene una variable de lista se convierte en lista; en
+ * los demás textos la lista sale en renglones «• …».
+ */
+function leccion_instrumento_bloques_resueltos(array $bloques, array $documento, array $valores): array
+{
+    $mapa = leccion_instrumento_mapa_variables($documento, $valores);
+    $salida = [];
+    foreach ($bloques as $bloque) {
+        if (($bloque['tipo'] ?? '') === 'parrafo' && isset($bloque['texto'])
+            && ($items = leccion_instrumento_variable_lista_sola($bloque['texto'], $mapa))) {
+            $salida[] = ['tipo' => 'lista', 'numerada' => false, 'items' => $items];
+            continue;
+        }
+        if (isset($bloque['texto'])) $bloque['texto'] = leccion_instrumento_resolver_texto($bloque['texto'], $documento, $valores, 'lineas');
+        foreach (['titulo', 'etiqueta'] as $prop) {
+            if (isset($bloque[$prop])) $bloque[$prop] = leccion_instrumento_resolver_texto($bloque[$prop], $documento, $valores);
+        }
+        if (isset($bloque['items'])) {
+            $items = [];
+            foreach ($bloque['items'] as $item) {
+                $lista = leccion_instrumento_variable_lista_sola($item, $mapa);
+                if ($lista) { array_push($items, ...$lista); continue; }
+                $items[] = leccion_instrumento_resolver_texto($item, $documento, $valores);
+            }
+            $bloque['items'] = $items;
+        }
+        $salida[] = $bloque;
+    }
+    return $salida;
+}
+
+/** Variable de lista que ocupa sola un texto («{{acciones}}»), o null. */
+function leccion_instrumento_variable_lista_sola(string $texto, array $mapa): ?array
+{
+    if (!preg_match('/^\s*\{\{([a-z][a-z0-9_]{1,30})\}\}\s*$/', $texto, $m)) return null;
+    return $mapa[$m[1]]['items'] ?? null;
 }
 
 /**
@@ -841,14 +929,7 @@ function leccion_instrumento_estado_para_cliente(mysqli $conn, array $instrument
     }
     // Bloques con variables ya resueltas (texto plano; el cliente los pinta con textContent).
     $resolver = static fn(string $t) => leccion_instrumento_resolver_texto($t, $documento, $valores);
-    $bloques = [];
-    foreach ($pagina['bloques'] ?? [] as $bloque) {
-        foreach (['texto', 'titulo', 'etiqueta'] as $prop) {
-            if (isset($bloque[$prop])) $bloque[$prop] = $resolver($bloque[$prop]);
-        }
-        if (isset($bloque['items'])) $bloque['items'] = array_map($resolver, $bloque['items']);
-        $bloques[] = $bloque;
-    }
+    $bloques = leccion_instrumento_bloques_resueltos($pagina['bloques'] ?? [], $documento, $valores);
     // Contenido enriquecido: ya limpio al guardarse; las variables se insertan escapadas.
     $htmlAntes = null;
     $htmlDespues = null;
@@ -1016,7 +1097,38 @@ function leccion_instrumento_resumen(array $documento, array $valores): array
 function leccion_instrumento_info_mi_proceso(array $documento, ?array $estado): ?array
 {
     if (empty($documento['mi_proceso'])) return null;
-    return ['configurado' => true, 'ya_agregado' => !empty($estado['mi_proceso_at'])];
+    return [
+        'configurado' => true,
+        'ya_agregado' => !empty($estado['mi_proceso_at']),
+        'proceso_id' => !empty($estado['mi_proceso_proceso_id']) ? (int) $estado['mi_proceso_proceso_id'] : null,
+    ];
+}
+
+/**
+ * «Llenar uno nuevo»: borra las respuestas del instrumento y vuelve a la
+ * primera página. Lo que ya se agregó a Mi proceso se queda allá.
+ */
+function leccion_instrumento_reiniciar(mysqli $conn, array $instrumento, int $usuarioId): void
+{
+    $conn->begin_transaction();
+    try {
+        $stmt = $conn->prepare('DELETE FROM leccion_instrumento_respuestas WHERE instrumento_id = ? AND usuario_id = ?');
+        $stmt->bind_param('ii', $instrumento['id'], $usuarioId);
+        $stmt->execute();
+        $stmt->close();
+        $visibles = leccion_instrumento_paginas_visibles($instrumento['documento'], []);
+        $primera = $instrumento['documento']['paginas'][$visibles[0] ?? 0]['key'];
+        $stmt = $conn->prepare('INSERT INTO leccion_instrumento_estado (instrumento_id, usuario_id, pagina_key, completado_at)
+            VALUES (?, ?, ?, NULL)
+            ON DUPLICATE KEY UPDATE pagina_key = VALUES(pagina_key), completado_at = NULL, mi_proceso_at = NULL, mi_proceso_proceso_id = NULL');
+        $stmt->bind_param('iis', $instrumento['id'], $usuarioId, $primera);
+        $stmt->execute();
+        $stmt->close();
+        $conn->commit();
+    } catch (Throwable $e) {
+        $conn->rollback();
+        throw $e;
+    }
 }
 
 /* ---------------------------------------------------------------------------

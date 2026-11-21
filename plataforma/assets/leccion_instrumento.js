@@ -312,7 +312,36 @@
         ]));
       }
     }
-    cont.appendChild(el('button', { type: 'button', className: 'btn btn-outline-primary', text: 'Editar mis respuestas', dataset: { mp: 'editar' } }));
+    var urlPdf = base + '/backend/leccion_instrumento_pdf.php?leccion_id=' + encodeURIComponent(leccionId);
+    var botones = el('div', { className: 'd-flex flex-wrap gap-2' }, [
+      el('button', { type: 'button', className: 'btn btn-outline-primary', text: 'Editar mis respuestas', dataset: { mp: 'editar' } })
+    ]);
+    if (mp && mp.configurado && mp.ya_agregado) {
+      botones.appendChild(el('a', {
+        className: 'btn btn-primary', text: 'Ir a Mi proceso', target: '_blank', rel: 'noopener',
+        href: base + '/panel/dashboard.php?action=mis_quizzes' + (mp.proceso_id ? '#proceso-' + mp.proceso_id : '')
+      }));
+    }
+    botones.appendChild(el('a', { className: 'btn btn-outline-dark', text: 'Descargar PDF', href: urlPdf, target: '_blank', rel: 'noopener' }));
+    botones.appendChild(el('button', { type: 'button', className: 'btn btn-warning fw-semibold', text: 'Llenar uno nuevo', dataset: { mp: 'nuevo' } }));
+    cont.appendChild(botones);
+  }
+
+  // Confirmación dentro de la página antes de borrar las respuestas.
+  function pedirConfirmacionNuevo() {
+    var previa = cont.querySelector('[data-confirmar-nuevo]');
+    if (previa) { previa.scrollIntoView({ block: 'nearest' }); return; }
+    var mp = estado.mi_proceso;
+    var aviso = mp && mp.configurado && mp.ya_agregado
+      ? 'Se borrarán las respuestas de este instrumento para empezar de cero. Lo que ya agregaste a Mi proceso se queda ahí.'
+      : 'Se borrarán las respuestas de este instrumento para empezar de cero. Si quieres conservarlas, descarga antes el PDF' + (mp && mp.configurado ? ' o agrégalas a Mi proceso.' : '.');
+    cont.appendChild(el('div', { className: 'alert alert-warning mt-3 mb-0', role: 'alert', dataset: { confirmarNuevo: '1' } }, [
+      el('p', { className: 'mb-2', text: aviso }),
+      el('div', { className: 'd-flex gap-2 flex-wrap' }, [
+        el('button', { type: 'button', className: 'btn btn-warning btn-sm fw-semibold', text: 'Sí, empezar uno nuevo', dataset: { mp: 'nuevo-confirmar' } }),
+        el('button', { type: 'button', className: 'btn btn-outline-secondary btn-sm', text: 'Cancelar', dataset: { mp: 'nuevo-cancelar' } })
+      ])
+    ]));
   }
 
   function pintar() {
@@ -510,6 +539,16 @@
       } else if (b.dataset.mp === 'ahora-no') {
         avisarEstado('De acuerdo. Si cambias de opinión, vuelve a abrir esta página.', false);
         b.closest('.border').remove();
+      } else if (b.dataset.mp === 'nuevo') {
+        pedirConfirmacionNuevo();
+      } else if (b.dataset.mp === 'nuevo-cancelar') {
+        b.closest('[data-confirmar-nuevo]').remove();
+      } else if (b.dataset.mp === 'nuevo-confirmar') {
+        b.disabled = true;
+        enviar({ accion: 'nuevo', confirmar: '1' }).then(function (r) {
+          if (aplicarEstado(r)) { avisarEstado('Listo: empieza de nuevo desde la primera página.', false); raiz.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+          else { b.disabled = false; avisarEstado((r.cuerpo && r.cuerpo.message) || 'No se pudo empezar uno nuevo.', true); }
+        }).catch(function () { b.disabled = false; avisarEstado('No se pudo empezar uno nuevo. Intenta de nuevo.', true); });
       } else if (b.dataset.mp === 'editar') {
         enviar({ accion: 'editar' }).then(function (r) {
           aplicarEstado(r) || avisarEstado((r.cuerpo && r.cuerpo.message) || 'No se pudo abrir.', true);

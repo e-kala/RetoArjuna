@@ -24,8 +24,10 @@ if (!$instrumento || !$instrumento['activo']) {
     exit('Este instrumento no está disponible.');
 }
 
-$documento = $instrumento['documento'];
 $valores = leccion_instrumento_valores_usuario($conn, $instrumento['id'], $usuarioId);
+// Cambio activo de Mi Proceso (variables mp_ y «para qué»), igual que en pantalla.
+$mpContexto = leccion_instrumento_mp_contexto($conn, $instrumento, $usuarioId, leccion_instrumento_estado_usuario($conn, $instrumento['id'], $usuarioId));
+[$documento, $valores] = leccion_instrumento_aplicar_mp($instrumento['documento'], $valores, $mpContexto);
 $visibles = leccion_instrumento_paginas_visibles($documento, $valores);
 $esCuaderno = ($documento['estilo'] ?? 'simple') === 'cuaderno';
 $h = static fn($t) => htmlspecialchars((string) $t, ENT_QUOTES, 'UTF-8');
@@ -108,6 +110,8 @@ $titulo = (string) $documento['titulo'];
   .pf-pdf-campo { margin: 0 0 1rem; break-inside: avoid; }
   .pf-pdf-etiqueta { font-weight: 700; color: var(--instr-texto); font-size: 1.05rem; margin-bottom: .35rem; }
   .pf-pdf-respuesta { background: #fff; border: 1px solid #cfd6dc; border-radius: 2px; padding: .55rem .75rem; min-height: 2.6rem; color: #111; }
+  .pf-pdf-cambio { display: flex; gap: .8rem; align-items: center; background: #fff7dc; border: 1.5px solid #ebbd29; border-radius: 10px; padding: .8rem 1rem; font-weight: 700; color: #222; }
+  .pf-pdf-cambio small { font-weight: 400; color: #66615b; }
   .pf-pdf-vacia { color: #999; font-style: italic; }
   .pf-pdf-lista { background: #fff; border: 1px solid #cfd6dc; border-radius: 2px; padding: .55rem .75rem .55rem 2.2rem; margin: 0; }
   .pf-pdf-lista li { margin-bottom: .25rem; }
@@ -138,6 +142,10 @@ $titulo = (string) $documento['titulo'];
     $pagina = $documento['paginas'][$indice];
     $portada = ($pagina['variante'] ?? 'normal') === 'portada';
     $preguntas = implode('', array_map($pintarCampo, $pagina['campos']));
+    if (!empty($pagina['cambio_activo']) && $mpContexto['activo']) {
+        $preguntas = '<div class="pf-pdf-campo"><div class="pf-pdf-etiqueta">Este es el cambio con el que estás trabajando:</div>'
+            . '<div class="pf-pdf-cambio"><strong>✓</strong> <span>' . $h($mpContexto['activo']['cambio']) . '<br><small>' . $h($mpContexto['activo']['area']) . '</small></span></div></div>' . $preguntas;
+    }
     $imagen = $pagina['imagen'] ? '<img class="' . ($portada ? 'pf-cuaderno-portada-img' : 'pf-pdf-imagen') . '" src="' . $h(BASE_URL . '/' . $pagina['imagen']) . '" alt="">' : '';
     if (($pagina['html'] ?? '') !== '') {
         [$antes, $despues] = leccion_instrumento_html_partes(leccion_instrumento_resolver_texto($pagina['html'], $documento, $valores, 'html'));

@@ -17,6 +17,12 @@ const LECCION_INSTRUMENTO_ANCLAS = ['arriba-izquierda', 'arriba-centro', 'arriba
 const LECCION_INSTRUMENTO_OPERADORES = ['igual', 'distinto', 'no_vacio'];
 const LECCION_INSTRUMENTO_BLOQUES = ['parrafo', 'titulo', 'subtitulo', 'cita', 'nota', 'lista', 'llamado', 'preguntas'];
 const LECCION_INSTRUMENTO_CARPETA_IMAGENES = 'uploads/leccion_instrumento/';
+// Variables de Mi Proceso: siempre disponibles, leen el «cambio activo» del
+// estudiante (el último que editó, o el que eligió en el instrumento).
+const LECCION_INSTRUMENTO_VARIABLES_MP = [
+    'mp_area' => 'texto_corto', 'mp_cambio' => 'texto_largo', 'mp_para_que' => 'texto_largo',
+    'mp_acciones' => 'lista_textos', 'mp_avance' => 'texto_corto', 'mp_conveniencia' => 'texto_corto',
+];
 
 function leccion_instrumento_asegurar_esquema(mysqli $conn): void
 {
@@ -62,6 +68,12 @@ function leccion_instrumento_asegurar_esquema(mysqli $conn): void
         if (!$conn->query($sql)) {
             throw new RuntimeException('No se pudo preparar el instrumento: ' . $conn->error);
         }
+    }
+    // Cambio de Mi Proceso con el que trabaja el estudiante en este instrumento (NULL = el último editado).
+    $existe = $conn->query("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'leccion_instrumento_estado' AND COLUMN_NAME = 'proceso_activo_id'")->fetch_row();
+    if (!$existe && !$conn->query('ALTER TABLE leccion_instrumento_estado ADD COLUMN proceso_activo_id INT UNSIGNED DEFAULT NULL')) {
+        throw new RuntimeException('No se pudo preparar el instrumento: ' . $conn->error);
     }
     $preparado = true;
 }
@@ -294,7 +306,7 @@ function leccion_instrumento_normalizar($entrada): array
 
     $clavesUsadas = [];
     $camposPrevios = [];
-    $variablesDisponibles = [];
+    $variablesDisponibles = LECCION_INSTRUMENTO_VARIABLES_MP;
     $paginas = [];
     $ultimoInicio = null;
 
@@ -366,6 +378,9 @@ function leccion_instrumento_normalizar($entrada): array
                 if (!preg_match('/^[a-z][a-z0-9_]{1,30}$/', $variable)) {
                     throw new RuntimeException("El nombre de variable de $contextoCampo no es válido (minúsculas, números y guion bajo).");
                 }
+                if (strpos($variable, 'mp_') === 0) {
+                    throw new RuntimeException("Las variables que empiezan con «mp_» están reservadas para Mi Proceso ($contextoCampo).");
+                }
                 if (isset($variablesDisponibles[$variable]) || in_array($variable, array_column($campos, 'variable'), true)) {
                     throw new RuntimeException("La variable «$variable» ya está usada.");
                 }
@@ -400,6 +415,13 @@ function leccion_instrumento_normalizar($entrada): array
             }
 
             $condicionCampo = leccion_instrumento_condicion_valida($campoEntrada['condicion'] ?? null, $camposPrevios, $contextoCampo);
+            // La respuesta se guarda también en Mi Proceso (hoy: el «para qué» del cambio activo).
+            $destino = (string) ($campoEntrada['mi_proceso_destino'] ?? '');
+            if ($destino !== '') {
+                if ($destino !== 'para_que' || !in_array($tipo, ['texto_corto', 'texto_largo'], true)) {
+                    throw new RuntimeException(ucfirst("$contextoCampo solo puede guardarse en Mi Proceso como «para qué» si es de texto."));
+                }
+            }
 
             $campo = [
                 'key' => $cKey,
@@ -414,6 +436,7 @@ function leccion_instrumento_normalizar($entrada): array
                 'max' => $max,
                 'inicio' => $inicio,
                 'condicion' => $condicionCampo,
+                'mi_proceso_destino' => $destino,
             ];
             $campos[] = $campo;
             $camposPrevios[$cKey] = [
@@ -439,8 +462,14 @@ function leccion_instrumento_normalizar($entrada): array
             $ultimoInicio = $inicioSeg;
         }
 
+        $cambioActivo = null;
+        if (!empty($paginaEntrada['cambio_activo'])) {
+            $c = is_array($paginaEntrada['cambio_activo']) ? $paginaEntrada['cambio_activo'] : [];
+            $cambioActivo = ['selector' => !empty($c['selector']), 'fija' => !empty($c['fija'])];
+        }
         $paginas[] = [
             'key' => $pKey,
+            'cambio_activo' => $cambioActivo,
             'inicio_seg' => $inicioSeg,
             'titulo' => $titulo,
             'texto' => $texto,
@@ -462,7 +491,7 @@ function leccion_instrumento_normalizar($entrada): array
         foreach (['area', 'area_detalle', 'cambio'] as $rol) {
             $variable = trim((string) ($miProcesoEntrada[$rol] ?? ''));
             if ($variable === '') continue;
-            if (!isset($variablesDisponibles[$variable])) {
+            if (!isset($variablesDisponibles[$variable]) || strpos($variable, 'mp_') === 0) {
                 throw new RuntimeException("Mi proceso usa la variable «$variable» que no existe.");
             }
             if ($variablesDisponibles[$variable] === 'lista_textos') {
@@ -473,7 +502,7 @@ function leccion_instrumento_normalizar($entrada): array
         // acciones: una o varias listas (p. ej. una lista que continúa en otra página).
         $acciones = $miProcesoEntrada['acciones'] ?? [];
         foreach (array_filter(array_map('trim', is_array($acciones) ? array_map('strval', $acciones) : [(string) $acciones])) as $variable) {
-            if (($variablesDisponibles[$variable] ?? '') !== 'lista_textos') {
+            if (($variablesDisponibles[$variable] ?? '') !== 'lista_textos' || strpos($variable, 'mp_') === 0) {
                 throw new RuntimeException("Las acciones de Mi proceso deben ser listas («$variable» no lo es).");
             }
             if (!in_array($variable, $miProceso['acciones'], true)) $miProceso['acciones'][] = $variable;
@@ -600,7 +629,80 @@ function leccion_instrumento_mapa_variables(array $documento, array $valores): a
             $mapa[$campo['variable']] = ['texto' => leccion_instrumento_texto_respuesta($campo, $valor), 'items' => $items];
         }
     }
+    // Mi Proceso: el cambio activo inyectado por leccion_instrumento_aplicar_mp().
+    if (array_key_exists('_mp', $documento)) {
+        $mp = $documento['_mp'] ?: [];
+        $txt = static fn($v) => trim((string) $v) !== '' ? (string) $v : '—';
+        $acciones = array_values(array_map(static fn($a) => (string) $a['descripcion'],
+            array_filter($mp['acciones'] ?? [], static fn($a) => $a['estado'] !== 'descartada')));
+        $mapa['mp_area'] = ['texto' => $txt($mp['area'] ?? ''), 'items' => null];
+        $mapa['mp_cambio'] = ['texto' => $txt($mp['cambio'] ?? ''), 'items' => null];
+        $mapa['mp_para_que'] = ['texto' => $txt($mp['motivacion'] ?? ''), 'items' => null];
+        $mapa['mp_acciones'] = ['texto' => $acciones ? implode(', ', $acciones) : '—', 'items' => $acciones ?: null];
+        $mapa['mp_avance'] = ['texto' => $mp ? wizard_procesos_etiqueta('avance', $mp['avance'] ?? null) : '—', 'items' => null];
+        $mapa['mp_conveniencia'] = ['texto' => $mp ? wizard_procesos_etiqueta('conveniencia', $mp['conveniencia'] ?? null) : '—', 'items' => null];
+    }
     return $mapa;
+}
+
+/** ¿El instrumento lee Mi Proceso al vuelo (tarjeta del cambio, variables mp_ o «para qué»)? */
+function leccion_instrumento_usa_cambio_activo(array $documento): bool
+{
+    foreach ($documento['paginas'] as $pagina) {
+        if (!empty($pagina['cambio_activo'])) return true;
+        foreach ($pagina['campos'] as $campo) {
+            if (($campo['mi_proceso_destino'] ?? '') !== '') return true;
+        }
+    }
+    return strpos(json_encode($documento['paginas'], JSON_UNESCAPED_UNICODE), '{{mp_') !== false;
+}
+
+/**
+ * Cambios del estudiante y cuál es el activo en este instrumento: el que eligió
+ * aquí, o si no eligió (o ya no existe), el último que editó en Mi Proceso.
+ */
+function leccion_instrumento_mp_contexto(mysqli $conn, array $instrumento, int $usuarioId, ?array $estado): array
+{
+    if (!leccion_instrumento_usa_cambio_activo($instrumento['documento'])) return ['usa' => false, 'activo' => null, 'procesos' => []];
+    $procesos = wizard_procesos_usuario($conn, $usuarioId);
+    $activo = null;
+    $elegido = (int) ($estado['proceso_activo_id'] ?? 0);
+    foreach ($procesos as $p) {
+        if ((int) $p['id'] === $elegido) { $activo = $p; break; }
+    }
+    return ['usa' => true, 'activo' => $activo ?? wizard_procesos_ultimo_editado($procesos), 'procesos' => $procesos];
+}
+
+/**
+ * Documento y valores tal como los ve el estudiante: el cambio activo queda
+ * disponible para las variables mp_ y cada pregunta «para qué» muestra el
+ * para qué guardado en ese cambio (así cada cambio conserva su respuesta).
+ */
+function leccion_instrumento_aplicar_mp(array $documento, array $valores, array $contexto): array
+{
+    if (!$contexto['usa']) return [$documento, $valores];
+    $documento['_mp'] = $contexto['activo'] ?: null;
+    if ($contexto['activo']) {
+        foreach ($documento['paginas'] as $pagina) {
+            foreach ($pagina['campos'] as $campo) {
+                if (($campo['mi_proceso_destino'] ?? '') === 'para_que') {
+                    $valores[$campo['key']] = (string) ($contexto['activo']['motivacion'] ?? '');
+                }
+            }
+        }
+    }
+    return [$documento, $valores];
+}
+
+/** Resumen de un cambio para el cliente (sin datos internos). */
+function leccion_instrumento_mp_cliente(array $p): array
+{
+    return [
+        'id' => (int) $p['id'],
+        'area' => (string) $p['area'],
+        'cambio' => (string) $p['cambio'],
+        'origen' => (string) ($p['origen'] ?? '') ?: (!empty($p['fuentes']) ? (string) $p['fuentes'][0]['wizard_titulo'] : 'Mi Proceso'),
+    ];
 }
 
 /** Lista HTML con los elementos escapados (nunca se interpreta lo que escribió el estudiante). */
@@ -820,7 +922,7 @@ function leccion_instrumento_valores_usuario(mysqli $conn, int $instrumentoId, i
 
 function leccion_instrumento_estado_usuario(mysqli $conn, int $instrumentoId, int $usuarioId): ?array
 {
-    $stmt = $conn->prepare('SELECT pagina_key, completado_at, mi_proceso_at, mi_proceso_proceso_id FROM leccion_instrumento_estado WHERE instrumento_id = ? AND usuario_id = ?');
+    $stmt = $conn->prepare('SELECT pagina_key, completado_at, mi_proceso_at, mi_proceso_proceso_id, proceso_activo_id FROM leccion_instrumento_estado WHERE instrumento_id = ? AND usuario_id = ?');
     $stmt->bind_param('ii', $instrumentoId, $usuarioId);
     $stmt->execute();
     $fila = $stmt->get_result()->fetch_assoc();
@@ -866,9 +968,10 @@ function leccion_instrumento_usuario_puede(mysqli $conn, int $leccionId, ?array 
  */
 function leccion_instrumento_estado_para_cliente(mysqli $conn, array $instrumento, int $usuarioId): array
 {
-    $documento = $instrumento['documento'];
     $valores = leccion_instrumento_valores_usuario($conn, $instrumento['id'], $usuarioId);
     $estado = leccion_instrumento_estado_usuario($conn, $instrumento['id'], $usuarioId);
+    $mp = leccion_instrumento_mp_contexto($conn, $instrumento, $usuarioId, $estado);
+    [$documento, $valores] = leccion_instrumento_aplicar_mp($instrumento['documento'], $valores, $mp);
     $visibles = leccion_instrumento_paginas_visibles($documento, $valores);
     if (!$visibles) {
         return ['success' => false, 'message' => 'Este instrumento no tiene páginas disponibles.'];
@@ -901,6 +1004,11 @@ function leccion_instrumento_estado_para_cliente(mysqli $conn, array $instrument
         'pagina' => null,
         'valores' => [],
         'mi_proceso' => null,
+        'cambio_activo' => $mp['usa'] ? [
+            'activo' => $mp['activo'] ? leccion_instrumento_mp_cliente($mp['activo']) : null,
+            'opciones' => array_map('leccion_instrumento_mp_cliente', $mp['procesos']),
+            'areas' => wizard_procesos_opciones('areas'),
+        ] : null,
     ];
 
     if ($completado) {
@@ -924,6 +1032,7 @@ function leccion_instrumento_estado_para_cliente(mysqli $conn, array $instrument
             'max' => $campo['max'],
             'inicio' => (int) ($campo['inicio'] ?? 1),
             'condicion' => $campo['condicion'],
+            'mi_proceso_destino' => $campo['mi_proceso_destino'] ?? '',
         ];
         $respuesta['valores'][$campo['key']] = $valores[$campo['key']] ?? ($campo['tipo'] === 'lista_textos' ? [] : '');
     }
@@ -940,6 +1049,7 @@ function leccion_instrumento_estado_para_cliente(mysqli $conn, array $instrument
     }
     $respuesta['pagina'] = [
         'key' => $pagina['key'],
+        'cambio_activo' => $pagina['cambio_activo'] ?? null,
         'numero' => $indiceActual + 1,
         'variante' => $pagina['variante'] ?? 'normal',
         'titulo' => $resolver($pagina['titulo']),
@@ -1120,7 +1230,7 @@ function leccion_instrumento_reiniciar(mysqli $conn, array $instrumento, int $us
         $primera = $instrumento['documento']['paginas'][$visibles[0] ?? 0]['key'];
         $stmt = $conn->prepare('INSERT INTO leccion_instrumento_estado (instrumento_id, usuario_id, pagina_key, completado_at)
             VALUES (?, ?, ?, NULL)
-            ON DUPLICATE KEY UPDATE pagina_key = VALUES(pagina_key), completado_at = NULL, mi_proceso_at = NULL, mi_proceso_proceso_id = NULL');
+            ON DUPLICATE KEY UPDATE pagina_key = VALUES(pagina_key), completado_at = NULL, mi_proceso_at = NULL, mi_proceso_proceso_id = NULL, proceso_activo_id = NULL');
         $stmt->bind_param('iis', $instrumento['id'], $usuarioId, $primera);
         $stmt->execute();
         $stmt->close();
@@ -1129,6 +1239,39 @@ function leccion_instrumento_reiniciar(mysqli $conn, array $instrumento, int $us
         $conn->rollback();
         throw $e;
     }
+}
+
+/** Guarda qué cambio de Mi Proceso usa el estudiante en este instrumento. */
+function leccion_instrumento_elegir_cambio(mysqli $conn, array $instrumento, int $usuarioId, int $procesoId, string $paginaKey): void
+{
+    $propio = false;
+    foreach (wizard_procesos_usuario($conn, $usuarioId) as $p) {
+        if ((int) $p['id'] === $procesoId) { $propio = true; break; }
+    }
+    if (!$propio) throw new RuntimeException('Ese cambio no está en tu Mi Proceso.');
+    $stmt = $conn->prepare('INSERT INTO leccion_instrumento_estado (instrumento_id, usuario_id, pagina_key, proceso_activo_id)
+        VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE proceso_activo_id = VALUES(proceso_activo_id)');
+    $stmt->bind_param('iisi', $instrumento['id'], $usuarioId, $paginaKey, $procesoId);
+    $stmt->execute();
+    $stmt->close();
+}
+
+/** Registra un cambio nuevo desde el instrumento y lo deja como activo. */
+function leccion_instrumento_crear_cambio(mysqli $conn, array $instrumento, int $usuarioId, string $area, string $cambio, string $paginaKey): int
+{
+    wizard_procesos_asegurar_esquema($conn);
+    $area = mb_substr(trim($area), 0, 180);
+    $cambio = mb_substr(trim($cambio), 0, 500);
+    if ($area === '' || $cambio === '') throw new RuntimeException('Escribe el área y el cambio.');
+    $origen = mb_substr('Instrumento · ' . $instrumento['documento']['titulo'], 0, 180);
+    $ins = $conn->prepare("INSERT INTO usuario_wizard_procesos (usuario_id, area, cambio, estado, confirmado_at, origen) VALUES (?, ?, ?, 'activo', NOW(), ?)");
+    $ins->bind_param('isss', $usuarioId, $area, $cambio, $origen);
+    $ins->execute();
+    $procesoId = (int) $ins->insert_id;
+    $ins->close();
+    wizard_procesos_registrar($conn, $procesoId, $usuarioId, 'Se registró el cambio desde el instrumento «' . $instrumento['documento']['titulo'] . '».');
+    leccion_instrumento_elegir_cambio($conn, $instrumento, $usuarioId, $procesoId, $paginaKey);
+    return $procesoId;
 }
 
 /* ---------------------------------------------------------------------------
@@ -1162,11 +1305,13 @@ function leccion_instrumento_agregar_a_mi_proceso(mysqli $conn, array $instrumen
         }
         if (!$procesoId) {
             $motivacion = '';
-            $ins = $conn->prepare("INSERT INTO usuario_wizard_procesos (usuario_id, area, cambio, motivacion, estado) VALUES (?, ?, ?, ?, 'activo')");
-            $ins->bind_param('isss', $usuarioId, $area, $cambio, $motivacion);
+            $origen = mb_substr('Instrumento · ' . $documento['titulo'], 0, 180);
+            $ins = $conn->prepare("INSERT INTO usuario_wizard_procesos (usuario_id, area, cambio, motivacion, estado, origen) VALUES (?, ?, ?, ?, 'activo', ?)");
+            $ins->bind_param('issss', $usuarioId, $area, $cambio, $motivacion, $origen);
             $ins->execute();
             $procesoId = (int) $ins->insert_id;
             $ins->close();
+            wizard_procesos_registrar($conn, $procesoId, $usuarioId, 'Se registró el cambio desde el instrumento «' . $documento['titulo'] . '».');
             $acciones = [];
         }
         $existentesNormalizadas = array_map(static fn($a) => wizard_procesos_normalizar((string) $a['descripcion']), $acciones);

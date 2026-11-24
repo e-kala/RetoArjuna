@@ -51,10 +51,10 @@
   }
 
   function nuevaPagina() {
-    return { key: clave('p'), inicio_seg: null, titulo: 'Nueva página', texto: '', html: '', imagen: '', overlay: 'centro', variante: 'normal', bloques: [], condicion: null, campos: [] };
+    return { key: clave('p'), inicio_seg: null, titulo: 'Nueva página', texto: '', html: '', imagen: '', overlay: 'centro', variante: 'normal', bloques: [], condicion: null, campos: [], cambio_activo: null };
   }
   function nuevoCampo(tipo) {
-    var c = { key: clave('c'), tipo: tipo, etiqueta: 'Nueva pregunta', ayuda: '', requerido: false, ocultar_etiqueta: false, variable: '', opciones: [], min: 0, max: 5, inicio: 1, condicion: null };
+    var c = { key: clave('c'), tipo: tipo, etiqueta: 'Nueva pregunta', ayuda: '', requerido: false, ocultar_etiqueta: false, variable: '', opciones: [], min: 0, max: 5, inicio: 1, condicion: null, mi_proceso_destino: '' };
     if (tipo === 'opcion_unica') {
       c.opciones = [{ value: clave('o'), label: 'Opción 1' }, { value: clave('o'), label: 'Opción 2' }];
     }
@@ -461,6 +461,12 @@
         ])])
       ])
     ];
+    if (c.tipo === 'texto_corto' || c.tipo === 'texto_largo') {
+      cuerpo.push(el('div', { className: 'form-check mb-2' }, [
+        el('input', { type: 'checkbox', className: 'form-check-input', id: 'mpd_' + c.key, checked: c.mi_proceso_destino === 'para_que', dataset: Object.assign({ prop: 'mi_proceso_destino' }, d) }),
+        el('label', { className: 'form-check-label small', 'for': 'mpd_' + c.key, text: 'Guardar la respuesta como el «para qué» del cambio activo en Mi Proceso (cada cambio conserva el suyo)' })
+      ]));
+    }
     if (c.tipo === 'opcion_unica') {
       var lista = el('div', { className: 'mb-2' });
       c.opciones.forEach(function (o, oIdx) {
@@ -537,16 +543,72 @@
     return h.join('');
   }
 
+  // Variables que cualquier instrumento puede invocar: leen el cambio activo
+  // del estudiante en Mi Proceso (el último que editó o el que eligió).
+  var VARIABLES_MP = [
+    ['mp_cambio', 'Cambio'], ['mp_area', 'Área'], ['mp_para_que', 'Para qué'],
+    ['mp_acciones', 'Acciones (lista)'], ['mp_avance', 'Avance del cambio'], ['mp_conveniencia', 'Conveniencia percibida']
+  ];
+
+  function menuVariables(pIdx) {
+    var items = [el('li', null, [el('h6', { className: 'dropdown-header', text: 'Mi Proceso · cambio activo' })])];
+    VARIABLES_MP.forEach(function (v) {
+      items.push(el('li', null, [el('button', { type: 'button', className: 'dropdown-item small', dataset: { accion: 'insertar-variable', variable: v[0], p: pIdx } }, [
+        el('span', { text: v[1] + ' ' }), el('code', { className: 'small', text: '{{' + v[0] + '}}' })
+      ])]));
+    });
+    var propias = [];
+    doc.paginas.forEach(function (pg, i) {
+      if (i >= pIdx) return;
+      pg.campos.forEach(function (c) { if (c.variable) propias.push([c.variable, 'Pág. ' + (i + 1) + ' · ' + (c.etiqueta || 'Pregunta').slice(0, 40)]); });
+    });
+    items.push(el('li', null, [el('hr', { className: 'dropdown-divider' })]));
+    items.push(el('li', null, [el('h6', { className: 'dropdown-header', text: 'Respuestas de este instrumento' })]));
+    if (!propias.length) items.push(el('li', null, [el('span', { className: 'dropdown-item-text small text-muted', text: 'Las preguntas de páginas anteriores con variable aparecen aquí.' })]));
+    propias.forEach(function (v) {
+      items.push(el('li', null, [el('button', { type: 'button', className: 'dropdown-item small', dataset: { accion: 'insertar-variable', variable: v[0], p: pIdx } }, [
+        el('span', { text: v[1] + ' ' }), el('code', { className: 'small', text: '{{' + v[0] + '}}' })
+      ])]));
+    });
+    return el('div', { className: 'dropdown d-inline-block' }, [
+      el('button', { type: 'button', className: 'btn btn-sm btn-outline-success dropdown-toggle', 'data-bs-toggle': 'dropdown', 'aria-expanded': 'false', dataset: { menuVariables: '1' }, text: '{ } Insertar variable' }),
+      el('ul', { className: 'dropdown-menu', style: 'max-height:22rem;overflow:auto' }, items)
+    ]);
+  }
+
+  function insertarVariable(sup, variable) {
+    var texto = '{{' + variable + '}}';
+    var sel = window.getSelection();
+    var dentro = sel && sel.rangeCount && sup.contains(sel.getRangeAt(0).startContainer);
+    if (!dentro) {
+      // Sin cursor en el editor: se agrega en un párrafo nuevo al final.
+      var parrafo = document.createElement('p');
+      parrafo.textContent = texto;
+      sup.appendChild(parrafo);
+      avisarCambioEditor(sup);
+      return;
+    }
+    sup.focus();
+    if (!document.execCommand('insertText', false, texto)) {
+      var rango = sel.getRangeAt(0);
+      rango.deleteContents();
+      rango.insertNode(document.createTextNode(texto));
+      rango.collapse(false);
+      avisarCambioEditor(sup);
+    }
+  }
+
   function construirEditorPagina(p, pIdx) {
     var barra = el('div', { className: 'd-flex gap-1 flex-wrap align-items-center mb-1' }, [
       el('span', { className: 'small text-muted me-1', text: 'Estilo del párrafo:' })
     ]);
     ESTILOS_PARRAFO.forEach(function (e) { barra.appendChild(botonMini(e[1], { accion: 'estilo-parrafo', estilo: e[0], p: pIdx })); });
     barra.appendChild(botonMini('↳ Aquí van las preguntas', { accion: 'marca-preguntas', p: pIdx }, 'btn-outline-primary'));
+    barra.appendChild(menuVariables(pIdx));
     return el('div', { className: 'mb-3' }, [
       el('div', { className: 'form-label small mb-1 fw-semibold', text: 'Contenido de la página' }),
       barra,
-      el('div', { className: 'form-text mt-0 mb-1', text: 'Coloca el cursor en un párrafo y elige su estilo. Escribe {{variable}} para mostrar lo que el estudiante respondió antes. Si no marcas dónde van las preguntas, aparecen al final.' }),
+      el('div', { className: 'form-text mt-0 mb-1', text: 'Coloca el cursor en un párrafo y elige su estilo. Con «Insertar variable» muestras lo que el estudiante respondió antes o datos de su Mi Proceso. Si no marcas dónde van las preguntas, aparecen al final.' }),
       el('div', { dataset: { editorPagina: String(pIdx) } })
     ]);
   }
@@ -664,6 +726,24 @@
       bloqueImagen.appendChild(grid);
     }
     cuerpo.push(bloqueImagen);
+
+    var ca = p.cambio_activo;
+    var bloqueCambio = el('div', { className: 'border rounded p-2 mb-3 bg-light' }, [
+      el('div', { className: 'form-check' }, [
+        el('input', { type: 'checkbox', className: 'form-check-input', id: 'ca_' + p.key, checked: !!ca, dataset: Object.assign({ prop: 'cambio_activo' }, d) }),
+        el('label', { className: 'form-check-label small fw-semibold', 'for': 'ca_' + p.key, text: 'Mostrar el cambio activo de Mi Proceso (antes de las preguntas)' })
+      ]),
+      el('div', { className: 'form-text mt-0', text: 'El estudiante ve el último cambio que editó en Mi Proceso. Si no tiene ninguno, puede registrarlo ahí mismo.' })
+    ]);
+    if (ca) {
+      [['selector', 'Permitir consultar y elegir otros cambios (desplegable)'], ['fija', 'Mantener la tarjeta visible al bajar por la página']].forEach(function (o) {
+        bloqueCambio.appendChild(el('div', { className: 'form-check ms-3' }, [
+          el('input', { type: 'checkbox', className: 'form-check-input', id: 'ca' + o[0] + '_' + p.key, checked: !!ca[o[0]], dataset: Object.assign({ prop: 'cambio_activo_op', op: o[0] }, d) }),
+          el('label', { className: 'form-check-label small', 'for': 'ca' + o[0] + '_' + p.key, text: o[1] })
+        ]));
+      });
+    }
+    cuerpo.push(bloqueCambio);
 
     cuerpo.push(el('div', { className: 'small text-muted mb-1', text: 'Mostrar esta página solo si…' }));
     cuerpo.push(selectorCondicion(p.condicion, candidatosCondicion(pIdx), { p: pIdx, condicionDe: 'pagina' }));
@@ -893,6 +973,9 @@
       if (t.checked) acc.push(t.value);
       doc.mi_proceso.acciones = acc; sincronizar(); return;
     }
+    if (d.prop === 'cambio_activo') { doc.paginas[+d.p].cambio_activo = t.checked ? { selector: true, fija: true } : null; render(); return; }
+    if (d.prop === 'cambio_activo_op') { doc.paginas[+d.p].cambio_activo[d.op] = t.checked; sincronizar(); return; }
+    if (d.prop === 'mi_proceso_destino') { doc.paginas[+d.p].campos[+d.f].mi_proceso_destino = t.checked ? 'para_que' : ''; sincronizar(); return; }
     if (d.prop === 'ocultar_etiqueta') { doc.paginas[+d.p].campos[+d.f].ocultar_etiqueta = t.checked; sincronizar(); return; }
     if (d.prop === 'variante') { doc.paginas[+d.p].variante = t.value; sincronizar(); return; }
     if (d.prop === 'estilo') { doc.estilo = t.value; sincronizar(); return; }
@@ -912,6 +995,7 @@
       var c = doc.paginas[+d.p].campos[+d.f];
       var nuevo = nuevoCampo(t.value);
       nuevo.key = c.key; nuevo.etiqueta = c.etiqueta; nuevo.ayuda = c.ayuda; nuevo.variable = c.variable; nuevo.requerido = c.requerido; nuevo.condicion = c.condicion;
+      if (t.value === 'texto_corto' || t.value === 'texto_largo') nuevo.mi_proceso_destino = c.mi_proceso_destino || '';
       if (t.value === 'opcion_unica') nuevo.opciones = c.tipo === 'opcion_unica' ? c.opciones : nuevo.opciones;
       doc.paginas[+d.p].campos[+d.f] = nuevo;
       render();
@@ -962,6 +1046,13 @@
       return;
     }
     if (a === 'generar-pendientes') { generarPendientes(); return; }
+    if (a === 'insertar-variable') {
+      var pagVar = doc.paginas[+b.dataset.p];
+      var regVar = editores.get(pagVar);
+      if (!regVar || !regVar.sup) return;
+      insertarVariable(regVar.sup, b.dataset.variable);
+      return;
+    }
     if (a === 'estilo-parrafo' || a === 'marca-preguntas') {
       var regEd = editores.get(doc.paginas[+b.dataset.p]);
       if (!regEd || !regEd.sup) return;
@@ -1003,7 +1094,7 @@
 
   // Los botones de estilo no deben quitarle la selección al editor.
   raiz.addEventListener('mousedown', function (e) {
-    if (e.target.closest('[data-accion="estilo-parrafo"], [data-accion="marca-preguntas"]')) e.preventDefault();
+    if (e.target.closest('[data-accion="estilo-parrafo"], [data-accion="marca-preguntas"], [data-accion="insertar-variable"], [data-menu-variables]')) e.preventDefault();
   });
   // No guardar mientras una imagen del contenido de alguna página se está subiendo.
   var formularioLeccion = raiz.closest('form');
@@ -1053,7 +1144,11 @@
       if (!pg.html && (pg.bloques.length || pg.texto)) { pg.html = bloquesAHtml(pg); pg.bloques = []; pg.texto = ''; }
       pg.html = pg.html || '';
     });
-    inicial.paginas.forEach(function (pg) { if (pg.inicio_seg === undefined) pg.inicio_seg = null; });
+    inicial.paginas.forEach(function (pg) {
+      if (pg.inicio_seg === undefined) pg.inicio_seg = null;
+      pg.cambio_activo = pg.cambio_activo || null;
+      pg.campos.forEach(function (c) { c.mi_proceso_destino = c.mi_proceso_destino || ''; });
+    });
     doc = { titulo: inicial.titulo || '', estilo: inicial.estilo || 'simple', encabezado: inicial.encabezado || '', pie: inicial.pie || '', sincronia: inicial.sincronia || null, paginas: inicial.paginas, mi_proceso: mp };
     // El interruptor refleja lo guardado (un instrumento puede estar construido y desactivado).
     activo = raiz.dataset.activo !== undefined ? raiz.dataset.activo === '1' : true;

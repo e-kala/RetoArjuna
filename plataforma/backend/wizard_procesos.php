@@ -70,12 +70,168 @@ function wizard_procesos_asegurar_esquema(mysqli $conn): void
           CONSTRAINT fk_uwah_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios_perfil (id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
     ];
+    $sentencias[] = "CREATE TABLE IF NOT EXISTS usuario_wizard_areas (
+          usuario_id INT UNSIGNED NOT NULL,
+          area_clave CHAR(64) NOT NULL,
+          area VARCHAR(180) NOT NULL,
+          satisfaccion ENUM('satisfactoria','insatisfactoria','no_seguro') DEFAULT NULL,
+          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (usuario_id, area_clave),
+          CONSTRAINT fk_uwar_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios_perfil (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+    $sentencias[] = "CREATE TABLE IF NOT EXISTS usuario_wizard_procesos_historial (
+          id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          proceso_id INT UNSIGNED NOT NULL,
+          usuario_id INT UNSIGNED NOT NULL,
+          descripcion VARCHAR(300) NOT NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (id),
+          KEY idx_uwph_proceso_fecha (proceso_id, created_at),
+          CONSTRAINT fk_uwph_proceso FOREIGN KEY (proceso_id) REFERENCES usuario_wizard_procesos (id) ON DELETE CASCADE,
+          CONSTRAINT fk_uwph_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios_perfil (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
     foreach ($sentencias as $sql) {
         if (!$conn->query($sql)) {
             throw new RuntimeException('No se pudo preparar el registro de procesos: ' . $conn->error);
         }
     }
+
+    // Dimensiones de Mi Proceso (2026-11-24). Solo se alteran si faltan, para
+    // que bases ya creadas (pruebas/producción) se pongan al día solas.
+    $columnas = [];
+    $res = $conn->query("SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('usuario_wizard_procesos','usuario_wizard_acciones')");
+    foreach ($res->fetch_all(MYSQLI_ASSOC) as $c) $columnas[$c['TABLE_NAME'] . '.' . $c['COLUMN_NAME']] = $c['COLUMN_TYPE'];
+    $alter = [];
+    $nuevas = [
+        'avance' => "ENUM('no_comenzado','en_marcha','logrado','no_seguro') DEFAULT NULL",
+        'conveniencia' => "ENUM('conveniente','inconveniente','no_seguro') DEFAULT NULL",
+        'origen_foco' => "ENUM('elegido','presentado','mixto','no_seguro') DEFAULT NULL",
+        'origen_foco_nota' => 'TEXT DEFAULT NULL',
+        'contexto' => 'TEXT DEFAULT NULL',
+        'origen' => 'VARCHAR(180) DEFAULT NULL',
+    ];
+    foreach ($nuevas as $columna => $tipo) {
+        if (!isset($columnas['usuario_wizard_procesos.' . $columna])) $alter[] = "ALTER TABLE usuario_wizard_procesos ADD COLUMN $columna $tipo";
+    }
+    if (strpos($columnas['usuario_wizard_procesos.estado'] ?? '', 'soltado') === false) {
+        $alter[] = "ALTER TABLE usuario_wizard_procesos MODIFY estado ENUM('activo','pausado','soltado','completado','archivado') NOT NULL DEFAULT 'activo'";
+    }
+    if (strpos($columnas['usuario_wizard_acciones.estado'] ?? '', 'en_consideracion') === false) {
+        $alter[] = "ALTER TABLE usuario_wizard_acciones MODIFY estado ENUM('en_consideracion','pendiente','en_progreso','realizada','descartada') NOT NULL DEFAULT 'pendiente'";
+    }
+    if (strpos($columnas['usuario_wizard_acciones.efectividad'] ?? '', 'negativa') === false) {
+        $alter[] = "ALTER TABLE usuario_wizard_acciones MODIFY efectividad ENUM('sin_evaluar','efectiva','parcial','no_efectiva','negativa') NOT NULL DEFAULT 'sin_evaluar'";
+    }
+    foreach ($alter as $sql) {
+        if (!$conn->query($sql)) {
+            throw new RuntimeException('No se pudo actualizar el registro de procesos: ' . $conn->error);
+        }
+    }
     $preparado = true;
+}
+
+/** Textos visibles de cada dimensión de Mi Proceso (valor interno => etiqueta). */
+function wizard_procesos_opciones(string $dimension): array
+{
+    static $opciones = [
+        'areas' => ['Trabajo / profesión', 'Relación de pareja', 'Relación con mis padres', 'Relación con mis hijos',
+            'Salud / cuidado personal', 'Dinero / administración', 'Estudios / aprendizaje',
+            'Proyecto personal / creativo', 'Servicio / comunidad', 'Hogar / organización'],
+        'satisfaccion' => ['satisfactoria' => 'Satisfactoria', 'insatisfactoria' => 'Insatisfactoria', 'no_seguro' => 'No estoy seguro'],
+        'avance' => ['no_comenzado' => 'No ha comenzado', 'en_marcha' => 'Está en marcha', 'logrado' => 'Se ha logrado', 'no_seguro' => 'No estoy seguro'],
+        'conveniencia' => ['conveniente' => 'Conveniente', 'inconveniente' => 'Inconveniente', 'no_seguro' => 'No estoy seguro'],
+        'estado' => ['activo' => 'Activo', 'pausado' => 'En pausa', 'soltado' => 'Soltado'],
+        'estado_todos' => ['activo' => 'Activo', 'pausado' => 'En pausa', 'soltado' => 'Soltado', 'completado' => 'Completado', 'archivado' => 'Archivado'],
+        'origen_foco' => [
+            'elegido' => 'Lo elegí entre varias posibilidades.',
+            'presentado' => 'La situación se presentó claramente y decidí trabajar con ella.',
+            'mixto' => 'Una parte la elegí y otra se presentó ante mí.',
+            'no_seguro' => 'No estoy seguro.',
+        ],
+        'accion_estado' => ['en_consideracion' => 'En consideración', 'pendiente' => 'Pendiente', 'en_progreso' => 'En curso', 'realizada' => 'Realizada', 'descartada' => 'Descartada'],
+        'accion_efecto' => ['efectiva' => 'Ayudó', 'parcial' => 'Ayudó en parte', 'no_efectiva' => 'No ayudó', 'negativa' => 'Tuvo efectos negativos', 'sin_evaluar' => 'Todavía no sé'],
+    ];
+    return $opciones[$dimension] ?? [];
+}
+
+/** Etiqueta visible de un valor; «Sin valorar» si está vacío. */
+function wizard_procesos_etiqueta(string $dimension, ?string $valor): string
+{
+    if ($valor === null || $valor === '') return 'Sin valorar';
+    return wizard_procesos_opciones($dimension)[$valor] ?? $valor;
+}
+
+function wizard_procesos_area_clave(string $area): string
+{
+    return hash('sha256', wizard_procesos_normalizar($area));
+}
+
+/** Satisfacción por área del usuario: [clave => fila]. */
+function wizard_procesos_areas_usuario(mysqli $conn, int $usuarioId): array
+{
+    wizard_procesos_asegurar_esquema($conn);
+    $stmt = $conn->prepare('SELECT area_clave, area, satisfaccion FROM usuario_wizard_areas WHERE usuario_id = ?');
+    $stmt->bind_param('i', $usuarioId);
+    $stmt->execute();
+    $areas = [];
+    foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $fila) $areas[$fila['area_clave']] = $fila;
+    $stmt->close();
+    return $areas;
+}
+
+/** Deja una línea en el historial del cambio. */
+function wizard_procesos_registrar(mysqli $conn, int $procesoId, int $usuarioId, string $descripcion): void
+{
+    wizard_procesos_asegurar_esquema($conn);
+    $descripcion = mb_strimwidth($descripcion, 0, 300, '…');
+    $stmt = $conn->prepare('INSERT INTO usuario_wizard_procesos_historial (proceso_id, usuario_id, descripcion) VALUES (?, ?, ?)');
+    $stmt->bind_param('iis', $procesoId, $usuarioId, $descripcion);
+    $stmt->execute();
+    $stmt->close();
+}
+
+/** Historial de un cambio (más reciente primero), con los cambios de sus acciones. */
+function wizard_procesos_historial(mysqli $conn, int $procesoId, int $usuarioId): array
+{
+    wizard_procesos_asegurar_esquema($conn);
+    $stmt = $conn->prepare("SELECT h.created_at, h.descripcion FROM usuario_wizard_procesos_historial h
+        JOIN usuario_wizard_procesos p ON p.id = h.proceso_id
+        WHERE h.proceso_id = ? AND p.usuario_id = ?
+        UNION ALL
+        SELECT ah.created_at, CONCAT('Acción «', LEFT(a.descripcion, 80), '»: ', ah.estado_nuevo, ' · ', ah.efectividad_nueva)
+        FROM usuario_wizard_acciones_historial ah
+        JOIN usuario_wizard_acciones a ON a.id = ah.accion_id
+        JOIN usuario_wizard_procesos p ON p.id = a.proceso_id
+        WHERE a.proceso_id = ? AND p.usuario_id = ? AND ah.estado_anterior IS NOT NULL
+        ORDER BY created_at DESC LIMIT 60");
+    $stmt->bind_param('iiii', $procesoId, $usuarioId, $procesoId, $usuarioId);
+    $stmt->execute();
+    $filas = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+    $estados = wizard_procesos_opciones('accion_estado');
+    $efectos = wizard_procesos_opciones('accion_efecto');
+    foreach ($filas as &$fila) {
+        // Las líneas de acciones guardan claves internas: se traducen al leerlas.
+        $fila['descripcion'] = preg_replace_callback('/: ([a-z_]+) · ([a-z_]+)$/', static function ($m) use ($estados, $efectos) {
+            return ': ' . ($estados[$m[1]] ?? $m[1]) . ' · ' . ($efectos[$m[2]] ?? $m[2]);
+        }, $fila['descripcion']) ?? $fila['descripcion'];
+    }
+    unset($fila);
+    return $filas;
+}
+
+/**
+ * Cambio con el que trabaja el estudiante cuando no eligió otro: el último
+ * que editó (activo o en pausa; si no hay, cualquiera no archivado).
+ */
+function wizard_procesos_ultimo_editado(array $procesos): ?array
+{
+    $candidatos = array_values(array_filter($procesos, static fn($p) => in_array($p['estado'], ['activo', 'pausado'], true)))
+        ?: array_values(array_filter($procesos, static fn($p) => $p['estado'] !== 'archivado'));
+    if (!$candidatos) return null;
+    usort($candidatos, static fn($a, $b) => [$b['updated_at'], (int) $b['id']] <=> [$a['updated_at'], (int) $a['id']]);
+    return $candidatos[0];
 }
 
 function wizard_procesos_usuario(mysqli $conn, int $usuarioId, bool $incluirArchivados = false): array
@@ -83,7 +239,7 @@ function wizard_procesos_usuario(mysqli $conn, int $usuarioId, bool $incluirArch
     wizard_procesos_asegurar_esquema($conn);
     $sql = 'SELECT * FROM usuario_wizard_procesos WHERE usuario_id=?';
     if (!$incluirArchivados) $sql .= " AND estado<>'archivado'";
-    $sql .= " ORDER BY FIELD(estado,'activo','pausado','completado','archivado'), updated_at DESC, id DESC";
+    $sql .= " ORDER BY FIELD(estado,'activo','pausado','soltado','completado','archivado'), updated_at DESC, id DESC";
     $stmt = $conn->prepare($sql);
     $stmt->bind_param('i', $usuarioId);
     $stmt->execute();
@@ -93,7 +249,7 @@ function wizard_procesos_usuario(mysqli $conn, int $usuarioId, bool $incluirArch
 
     $ids = array_map('intval', array_column($procesos, 'id'));
     $lista = implode(',', $ids);
-    $acciones = $conn->query("SELECT * FROM usuario_wizard_acciones WHERE proceso_id IN ($lista) ORDER BY FIELD(estado,'en_progreso','pendiente','realizada','descartada'), updated_at DESC, id DESC")->fetch_all(MYSQLI_ASSOC);
+    $acciones = $conn->query("SELECT * FROM usuario_wizard_acciones WHERE proceso_id IN ($lista) ORDER BY FIELD(estado,'en_progreso','pendiente','en_consideracion','realizada','descartada'), updated_at DESC, id DESC")->fetch_all(MYSQLI_ASSOC);
     $porProceso = [];
     foreach ($acciones as $accion) $porProceso[(int)$accion['proceso_id']][] = $accion;
     $fuentes = $conn->query("SELECT DISTINCT f.proceso_id,f.sesion_id,q.titulo AS wizard_titulo,s.iniciada_at

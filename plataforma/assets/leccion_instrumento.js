@@ -53,6 +53,7 @@
       else if (k === 'dataset') Object.keys(attrs[k]).forEach(function (d) { n.dataset[d] = attrs[k][d]; });
       else if (k === 'checked') n.checked = !!attrs[k];
       else if (k === 'disabled') n.disabled = !!attrs[k];
+      else if (k === 'hidden') n.hidden = !!attrs[k];
       else n.setAttribute(k, attrs[k]);
     });
     (hijos || []).forEach(function (h) { if (h) n.appendChild(h); });
@@ -129,6 +130,13 @@
       bloque.push(el('input', { type: 'text', className: 'form-control pf-instr-caja mb-3', id: 'f_' + clave, maxlength: '300', value: valor || '', dataset: { campo: clave, tipo: 'texto' } }));
     }
 
+    if (campo.mi_proceso_destino === 'para_que') {
+      var sinCambio = !(estado.cambio_activo && estado.cambio_activo.activo);
+      bloque.forEach(function (n) {
+        if (n.matches && n.matches('textarea, input')) { n.disabled = sinCambio; if (sinCambio) n.placeholder = 'Primero elige o registra tu cambio.'; }
+      });
+      bloque.push(el('div', { className: 'form-text mb-3', text: sinCambio ? 'Esta respuesta se guarda en el cambio que elijas en Mi Proceso.' : 'Se guarda como el «para qué» de este cambio en tu Mi Proceso.' }));
+    }
     var contenido = [];
     if (campo.ayuda) contenido.push(el('div', { className: 'form-text mb-1', text: campo.ayuda }));
     contenido = contenido.concat(bloque);
@@ -197,6 +205,83 @@
     try { if (foco.inicio !== null && foco.inicio !== undefined) nuevo.setSelectionRange(foco.inicio, foco.fin); } catch (e) { /* algunos tipos no admiten selección */ }
   }
 
+  /* -----------------------------------------------------------------------
+   * Cambio activo de Mi Proceso: tarjeta con el cambio con el que trabaja el
+   * estudiante (el último que editó, o el que eligió aquí) y, opcionalmente,
+   * un desplegable para consultar sus otros cambios o registrar uno nuevo.
+   * --------------------------------------------------------------------- */
+  var otrosCambiosAbierto = false;
+  function pintarCambioActivo(config) {
+    var ca = estado.cambio_activo;
+    var activo = ca.activo;
+    var caja = el('div', { className: 'pf-instr-cambio mb-3' + (config.fija && activo ? ' pf-instr-cambio-fija' : '') });
+    if (config.fija && activo) caja.style.top = offsetSuperior() + 'px';
+    caja.appendChild(el('p', { className: 'fw-bold mb-2', text: activo ? 'Este es el cambio con el que estás trabajando:' : 'Todavía no hay un cambio en tu Mi Proceso.' }));
+    if (activo) {
+      caja.appendChild(el('div', { className: 'pf-instr-cambio-tarjeta' }, [
+        el('span', { className: 'pf-instr-cambio-check', 'aria-hidden': 'true', text: '✓' }),
+        el('div', null, [
+          el('div', { className: 'pf-instr-cambio-texto', text: activo.cambio }),
+          el('div', { className: 'small text-muted', text: activo.area + ' · ' + activo.origen })
+        ])
+      ]));
+    }
+    if (!config.selector && activo) return caja;
+
+    var abierto = otrosCambiosAbierto || !activo;
+    var cuerpo = el('div', { className: 'pf-instr-otros-cuerpo', hidden: !abierto });
+    var otros = ca.opciones.filter(function (o) { return !activo || o.id !== activo.id; });
+    if (activo && config.selector) {
+      ca.opciones.forEach(function (o) {
+        var id = 'mpc_' + o.id;
+        cuerpo.appendChild(el('label', { className: 'pf-instr-otro' + (activo && o.id === activo.id ? ' activo' : ''), 'for': id }, [
+          el('input', { type: 'radio', className: 'form-check-input mt-1', name: 'pf_mp_cambio', id: id, value: String(o.id), checked: activo && o.id === activo.id, dataset: { mpElegir: '1' } }),
+          el('span', null, [el('strong', { className: 'd-block', text: o.cambio }), el('span', { className: 'small text-muted', text: o.area + ' · ' + o.origen })])
+        ]));
+      });
+    } else if (!activo && otros.length) {
+      otros.forEach(function (o) {
+        cuerpo.appendChild(el('label', { className: 'pf-instr-otro', 'for': 'mpc_' + o.id }, [
+          el('input', { type: 'radio', className: 'form-check-input mt-1', name: 'pf_mp_cambio', id: 'mpc_' + o.id, value: String(o.id), dataset: { mpElegir: '1' } }),
+          el('span', null, [el('strong', { className: 'd-block', text: o.cambio }), el('span', { className: 'small text-muted', text: o.area + ' · ' + o.origen })])
+        ]));
+      });
+    }
+    // Registrar otro cambio sin salir del instrumento.
+    var area = el('select', { className: 'form-select form-select-sm', 'aria-label': 'Área del cambio', dataset: { mpArea: '1' } }, [el('option', { value: '', text: 'Área de mi vida…' })]);
+    ca.areas.forEach(function (a) { area.appendChild(el('option', { value: a, text: a })); });
+    area.appendChild(el('option', { value: '__otra', text: 'Otra…' }));
+    cuerpo.appendChild(el('div', { className: 'pf-instr-nuevo-cambio mt-2' }, [
+      el('div', { className: 'small fw-semibold mb-1', text: activo || otros.length ? '¿Es otro cambio? Regístralo aquí:' : 'Registra el cambio con el que vas a trabajar:' }),
+      el('div', { className: 'row g-2' }, [
+        el('div', { className: 'col-sm-5' }, [area, el('input', { type: 'text', className: 'form-control form-control-sm mt-2', maxlength: '180', placeholder: 'Nombre del área', hidden: true, 'aria-label': 'Nombre del área', dataset: { mpAreaOtra: '1' } })]),
+        el('div', { className: 'col-sm-7' }, [el('input', { type: 'text', className: 'form-control form-control-sm', maxlength: '500', placeholder: 'El cambio que quieres poner en marcha', 'aria-label': 'Cambio', dataset: { mpCambioNuevo: '1' } })])
+      ]),
+      el('button', { type: 'button', className: 'btn btn-sm btn-outline-primary mt-2', text: '+ Registrar cambio', dataset: { cambioAccion: 'crear' } })
+    ]));
+    if (!activo) { caja.appendChild(cuerpo); return caja; }
+    caja.appendChild(el('div', { className: 'pf-instr-otros' }, [
+      el('button', { type: 'button', className: 'pf-instr-otros-boton', 'aria-expanded': abierto ? 'true' : 'false', dataset: { cambioAccion: 'desplegar' } }, [
+        el('span', { text: 'Consultar mis otros cambios' }), el('span', { 'aria-hidden': 'true', text: abierto ? '▴' : '▾' })
+      ]),
+      cuerpo
+    ]));
+    return caja;
+  }
+
+  function enviarCambio(datos, mensaje) {
+    avisarEstado('Actualizando…', false);
+    // Primero se guarda lo escrito: el «para qué» queda en el cambio anterior.
+    clearTimeout(temporizador);
+    return guardar('guardar').then(function () {
+      datos.pagina_key = estado.pagina ? estado.pagina.key : '';
+      return enviar(datos);
+    }).then(function (r) {
+      if (aplicarEstado(r)) avisarEstado(mensaje, false);
+      else { avisarEstado((r.cuerpo && r.cuerpo.message) || 'No se pudo actualizar.', true); pintar(); }
+    }).catch(function () { avisarEstado('No se pudo actualizar. Revisa tu conexión.', true); pintar(); });
+  }
+
   function pintarPaginaContenido() {
     var p = estado.pagina;
     var cuaderno = estado.estilo === 'cuaderno';
@@ -218,6 +303,7 @@
 
     // Preguntas (con panel sobre imagen si la página la tiene y no es portada).
     var campos = el('div', { className: 'pf-instr-campos' });
+    if (p.cambio_activo && estado.cambio_activo) campos.appendChild(pintarCambioActivo(p.cambio_activo));
     p.campos.forEach(function (campo) {
       if (cumple(campo.condicion)) campos.appendChild(pintarCampo(campo));
     });
@@ -319,7 +405,7 @@
     if (mp && mp.configurado && mp.ya_agregado) {
       botones.appendChild(el('a', {
         className: 'btn btn-primary', text: 'Ir a Mi proceso', target: '_blank', rel: 'noopener',
-        href: base + '/panel/dashboard.php?action=mis_quizzes' + (mp.proceso_id ? '#proceso-' + mp.proceso_id : '')
+        href: base + '/panel/dashboard.php?action=mis_quizzes' + (mp.proceso_id ? '&cambio=' + mp.proceso_id : '')
       }));
     }
     botones.appendChild(el('a', { className: 'btn btn-outline-dark', text: 'Descargar PDF', href: urlPdf, target: '_blank', rel: 'noopener' }));
@@ -494,6 +580,18 @@
 
   raiz.addEventListener('change', function (e) {
     var t = e.target;
+    if (t.dataset && t.dataset.mpElegir) {
+      var elegido = (estado.cambio_activo.opciones || []).filter(function (o) { return String(o.id) === t.value; })[0];
+      otrosCambiosAbierto = false;
+      enviarCambio({ accion: 'elegir_cambio', proceso_id: t.value }, 'Ahora trabajas con «' + (elegido ? elegido.cambio : 'otro cambio') + '». Cada cambio conserva su propia respuesta.');
+      return;
+    }
+    if (t.dataset && t.dataset.mpArea) {
+      var otra = t.parentNode.querySelector('[data-mp-area-otra]');
+      otra.hidden = t.value !== '__otra';
+      if (!otra.hidden) otra.focus();
+      return;
+    }
     if (t.dataset && t.dataset.tipo === 'opcion_unica') {
       // Al cambiar una opción puede aparecer o desaparecer una pregunta: se guarda y se re-pinta.
       var clave = t.dataset.campo;
@@ -505,6 +603,24 @@
   raiz.addEventListener('click', function (e) {
     var b = e.target.closest('button');
     if (!b || !estado) return;
+    if (b.dataset.cambioAccion === 'desplegar') {
+      otrosCambiosAbierto = !otrosCambiosAbierto;
+      b.setAttribute('aria-expanded', otrosCambiosAbierto ? 'true' : 'false');
+      b.lastChild.textContent = otrosCambiosAbierto ? '▴' : '▾';
+      b.nextSibling.hidden = !otrosCambiosAbierto;
+      return;
+    }
+    if (b.dataset.cambioAccion === 'crear') {
+      var form = b.closest('.pf-instr-nuevo-cambio');
+      var area = form.querySelector('[data-mp-area]').value;
+      var otraArea = form.querySelector('[data-mp-area-otra]').value.trim();
+      var nuevo = form.querySelector('[data-mp-cambio-nuevo]').value.trim();
+      if (!area || (area === '__otra' && !otraArea) || !nuevo) { avisarEstado('Escribe el área y el cambio.', true); return; }
+      b.disabled = true;
+      otrosCambiosAbierto = false;
+      enviarCambio({ accion: 'crear_cambio', area_opcion: area, area_otra: otraArea, cambio: nuevo }, 'Cambio registrado en tu Mi Proceso.');
+      return;
+    }
     if (b.dataset.sinc === 'play') {
       if (!medio) return;
       if (medio.sonando()) { medio.pause(); return; }

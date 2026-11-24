@@ -71,6 +71,31 @@ try {
         leccion_instrumento_responder(leccion_instrumento_estado_para_cliente($conn, $instrumento, $usuarioId));
     }
 
+    // Cambio activo de Mi Proceso: elegir otro o registrar uno nuevo sin salir del instrumento.
+    if ($accion === 'elegir_cambio' || $accion === 'crear_cambio') {
+        if (!leccion_instrumento_usa_cambio_activo($documento)) {
+            leccion_instrumento_responder(['success' => false, 'message' => 'Este instrumento no usa Mi Proceso.'], 400);
+        }
+        $paginaKey = (string) ($_POST['pagina_key'] ?? '');
+        if (!in_array($paginaKey, array_column($documento['paginas'], 'key'), true)) $paginaKey = $documento['paginas'][0]['key'];
+        try {
+            if ($accion === 'elegir_cambio') {
+                leccion_instrumento_elegir_cambio($conn, $instrumento, $usuarioId, (int) ($_POST['proceso_id'] ?? 0), $paginaKey);
+            } else {
+                $opcion = trim((string) ($_POST['area_opcion'] ?? ''));
+                if ($opcion !== '__otra' && !in_array($opcion, wizard_procesos_opciones('areas'), true)) {
+                    throw new RuntimeException('Elige un área de la lista o escribe una propia en «Otra».');
+                }
+                $area = $opcion === '__otra' ? (string) ($_POST['area_otra'] ?? '') : $opcion;
+                leccion_instrumento_crear_cambio($conn, $instrumento, $usuarioId, $area, (string) ($_POST['cambio'] ?? ''), $paginaKey);
+            }
+        } catch (RuntimeException $e) {
+            if ($e instanceof mysqli_sql_exception) throw $e;
+            leccion_instrumento_responder(['success' => false, 'message' => $e->getMessage()], 422);
+        }
+        leccion_instrumento_responder(leccion_instrumento_estado_para_cliente($conn, $instrumento, $usuarioId));
+    }
+
     if ($accion === 'nuevo') {
         $estado = leccion_instrumento_estado_usuario($conn, $instrumento['id'], $usuarioId);
         if (!$estado || $estado['completado_at'] === null) {
@@ -146,8 +171,39 @@ try {
         if (!$errores && $direccion === 'ir' && $exigir) {
             [, $erroresRequeridos] = leccion_instrumento_validar_pagina($pagina, $entrada, $valoresActuales, true);
         }
+        // Preguntas que se guardan como «para qué» del cambio activo de Mi Proceso.
+        $destinosParaQue = [];
+        foreach ($pagina['campos'] as $campoPagina) {
+            if (($campoPagina['mi_proceso_destino'] ?? '') === 'para_que' && array_key_exists($campoPagina['key'], $limpios)) {
+                $destinosParaQue[$campoPagina['key']] = $limpios[$campoPagina['key']];
+            }
+        }
+        $cambioActivo = null;
+        if ($destinosParaQue) {
+            $mpContexto = leccion_instrumento_mp_contexto($conn, $instrumento, $usuarioId, leccion_instrumento_estado_usuario($conn, $instrumento['id'], $usuarioId));
+            $cambioActivo = $mpContexto['activo'];
+            if (!$cambioActivo) {
+                foreach ($destinosParaQue as $campoKey => $valor) {
+                    if (!leccion_instrumento_valor_vacio($valor)) $errores[$campoKey] = 'Primero elige o registra el cambio con el que trabajas.';
+                }
+            }
+        }
         if ($errores) {
             leccion_instrumento_responder(['success' => false, 'message' => 'Revisa los campos marcados.', 'errores' => $errores], 422);
+        }
+        if ($cambioActivo) {
+            $paraQue = '';
+            foreach ($destinosParaQue as $valor) if (!leccion_instrumento_valor_vacio($valor)) $paraQue = mb_substr(trim((string) $valor), 0, 2000);
+            if ($paraQue !== (string) $cambioActivo['motivacion']) {
+                $stmt = $conn->prepare('UPDATE usuario_wizard_procesos SET motivacion = ?, updated_at = NOW() WHERE id = ? AND usuario_id = ?');
+                $stmt->bind_param('sii', $paraQue, $cambioActivo['id'], $usuarioId);
+                $stmt->execute();
+                $stmt->close();
+            }
+            // El autoguardado escribe a cada pausa; el historial se anota una vez, al avanzar.
+            if ($direccion === 'avanzar' && $paraQue !== '') {
+                wizard_procesos_registrar($conn, (int) $cambioActivo['id'], $usuarioId, 'Se nombró el para qué en el instrumento «' . $documento['titulo'] . '».');
+            }
         }
 
         foreach ($limpios as $campoKey => $valor) {

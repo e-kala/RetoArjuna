@@ -2423,10 +2423,16 @@ CREATE TABLE IF NOT EXISTS `usuario_wizard_procesos` (
   `area` varchar(180) NOT NULL,
   `cambio` varchar(500) NOT NULL,
   `motivacion` text DEFAULT NULL,
-  `estado` enum('activo','pausado','completado','archivado') NOT NULL DEFAULT 'activo',
+  `estado` enum('activo','pausado','soltado','completado','archivado') NOT NULL DEFAULT 'activo',
   `confirmado_at` datetime DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `avance` enum('no_comenzado','en_marcha','logrado','no_seguro') DEFAULT NULL,
+  `conveniencia` enum('conveniente','inconveniente','no_seguro') DEFAULT NULL,
+  `origen_foco` enum('elegido','presentado','mixto','no_seguro') DEFAULT NULL,
+  `origen_foco_nota` text DEFAULT NULL,
+  `contexto` text DEFAULT NULL,
+  `origen` varchar(180) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_uwp_usuario_estado` (`usuario_id`,`estado`),
   CONSTRAINT `fk_uwpr_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
@@ -2436,8 +2442,8 @@ CREATE TABLE IF NOT EXISTS `usuario_wizard_acciones` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
   `proceso_id` int unsigned NOT NULL,
   `descripcion` varchar(700) NOT NULL,
-  `estado` enum('pendiente','en_progreso','realizada','descartada') NOT NULL DEFAULT 'pendiente',
-  `efectividad` enum('sin_evaluar','efectiva','parcial','no_efectiva') NOT NULL DEFAULT 'sin_evaluar',
+  `estado` enum('en_consideracion','pendiente','en_progreso','realizada','descartada') NOT NULL DEFAULT 'pendiente',
+  `efectividad` enum('sin_evaluar','efectiva','parcial','no_efectiva','negativa') NOT NULL DEFAULT 'sin_evaluar',
   `notas` text DEFAULT NULL,
   `completada_at` datetime DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
@@ -2479,6 +2485,29 @@ CREATE TABLE IF NOT EXISTS `usuario_wizard_acciones_historial` (
   KEY `idx_uwah_accion_fecha` (`accion_id`,`created_at`),
   CONSTRAINT `fk_uwah_accion` FOREIGN KEY (`accion_id`) REFERENCES `usuario_wizard_acciones` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_uwah_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Mi Proceso (2026-11-24): satisfacción por área de vida e historial de cada cambio.
+CREATE TABLE IF NOT EXISTS `usuario_wizard_areas` (
+  `usuario_id` int unsigned NOT NULL,
+  `area_clave` char(64) NOT NULL,
+  `area` varchar(180) NOT NULL,
+  `satisfaccion` enum('satisfactoria','insatisfactoria','no_seguro') DEFAULT NULL,
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`usuario_id`,`area_clave`),
+  CONSTRAINT `fk_uwar_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `usuario_wizard_procesos_historial` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `proceso_id` int unsigned NOT NULL,
+  `usuario_id` int unsigned NOT NULL,
+  `descripcion` varchar(300) NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_uwph_proceso_fecha` (`proceso_id`,`created_at`),
+  CONSTRAINT `fk_uwph_proceso` FOREIGN KEY (`proceso_id`) REFERENCES `usuario_wizard_procesos` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_uwph_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Organización virtual de imágenes del administrador. La ruta física nunca se
@@ -2591,6 +2620,7 @@ CREATE TABLE IF NOT EXISTS `leccion_instrumento_estado` (
   `mi_proceso_at` datetime DEFAULT NULL,
   `mi_proceso_proceso_id` int unsigned DEFAULT NULL,
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `proceso_activo_id` int unsigned DEFAULT NULL,
   PRIMARY KEY (`instrumento_id`,`usuario_id`),
   CONSTRAINT `fk_lie_instrumento` FOREIGN KEY (`instrumento_id`) REFERENCES `leccion_instrumentos` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_lie_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE

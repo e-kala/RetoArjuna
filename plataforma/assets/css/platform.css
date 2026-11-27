@@ -413,6 +413,9 @@ a { text-decoration: none; }
 .pf-path-card-featured:hover { color: #fff; }
 .pf-path-number { position: absolute; top: 22px; right: 26px; color: rgba(100,78,59,.12); font-size: 64px; line-height: 1; font-weight: 900; }
 .pf-path-card-featured .pf-path-number { color: rgba(255,255,255,.09); }
+/* Número decorativo como contenido generado: no lo leen los lectores de pantalla ni cuenta como texto. */
+.pf-path-number::before { content: attr(data-n); }
+.pf-body .pf-path-card-featured h3 { color: #fff; }
 .pf-path-icon { width: 54px; height: 54px; display: grid; place-items: center; margin-bottom: 36px; border-radius: 16px; color: #c96a00; background: #fff3e0; font-size: 24px; }
 .pf-path-card-featured .pf-path-icon { color: #2a2018; background: #f7a13e; }
 .pf-path-label { margin: 0 0 10px; color: #a9570c; font-size: 12px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }

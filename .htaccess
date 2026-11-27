@@ -12,6 +12,24 @@ RewriteRule ^plataforma/uploads/productos_digital/ - [F,L]
 RewriteRule ^plataforma/uploads/pdf_temporales/ - [F,L]
 </IfModule>
 
+# Caché del navegador para archivos estáticos (PageSpeed: «efficient cache
+# lifetimes»). CSS/JS van con ?v= en las plantillas, así que un cambio llega
+# al subir la versión; aun así se dejan en 7 días por si alguno no la lleva.
+<IfModule mod_expires.c>
+ExpiresActive On
+ExpiresByType image/jpeg "access plus 30 days"
+ExpiresByType image/png "access plus 30 days"
+ExpiresByType image/webp "access plus 30 days"
+ExpiresByType image/gif "access plus 30 days"
+ExpiresByType image/svg+xml "access plus 30 days"
+ExpiresByType image/x-icon "access plus 30 days"
+ExpiresByType image/vnd.microsoft.icon "access plus 30 days"
+ExpiresByType font/woff2 "access plus 1 year"
+ExpiresByType text/css "access plus 7 days"
+ExpiresByType application/javascript "access plus 7 days"
+ExpiresByType text/javascript "access plus 7 days"
+</IfModule>
+
 # BEGIN WordPress
 <IfModule mod_rewrite.c>
 RewriteEngine On

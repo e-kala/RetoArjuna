@@ -36,14 +36,22 @@ $productosDestacados = $conn->query(
     'tipo' => 'website',
   ]); ?>
   <link rel="icon" href="plataforma/digital-creative/img/favicon.ico">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preload" as="image" href="plataforma/digital-creative/img/banner-1200.webp" imagesrcset="plataforma/digital-creative/img/banner-720.webp 720w, plataforma/digital-creative/img/banner-1200.webp 1200w" imagesizes="(min-width: 992px) 50vw, 100vw" fetchpriority="high">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.5/dist/css/bootstrap.min.css" rel="stylesheet"
     integrity="sha384-SgOJa3DmI69IUzQ2PVdRZhwQ+dy64/BUtbMJw1MZ8t5HZApcHrRKUc4W0kG879m7" crossorigin="anonymous">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.12.1/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="plataforma/assets/css/platform.css?v=3.29">
+  <?php /* Íconos y fuente: no bloquean el primer pintado (la fuente ya usa display=swap). */ ?>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.12.1/font/bootstrap-icons.min.css" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.12.1/font/bootstrap-icons.min.css"></noscript>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="plataforma/assets/css/platform.css?v=3.30">
 </head>
 <body class="pf-body pf-home-body<?= es_app_android() ? ' pf-app-shell' : '' ?>">
 
   <?php $navPrefijo = ''; include 'plataforma/content/navbar.php'; ?>
+  <main>
 
   <section class="pf-home-hero">
     <div class="container">
@@ -69,7 +77,7 @@ $productosDestacados = $conn->query(
           </div>
         </div>
         <div class="pf-home-hero-visual">
-          <img src="plataforma/digital-creative/img/banner.jpg" alt="Una brújula sobre un mapa, símbolo de orientación en el camino">
+          <img src="plataforma/digital-creative/img/banner-1200.webp" srcset="plataforma/digital-creative/img/banner-720.webp 720w, plataforma/digital-creative/img/banner-1200.webp 1200w" sizes="(min-width: 992px) 50vw, 100vw" width="1200" height="800" fetchpriority="high" alt="Una brújula sobre un mapa, símbolo de orientación en el camino">
           <div class="pf-home-guide-card">
             <span>Tu recorrido en Arjuna</span>
             <ol>
@@ -126,7 +134,7 @@ $productosDestacados = $conn->query(
         </div>
       </div>
       <div class="text-center">
-        <a class="btn btn-lg" style="background:#f7931e;color:#fff;" href="<?= htmlspecialchars($plataformaUrl) ?>/index.php?action=registro">Crea tu Cuenta Arjuna gratis</a>
+        <a class="btn btn-lg" style="background:#f7931e;color:#1d1d1d;" href="<?= htmlspecialchars($plataformaUrl) ?>/index.php?action=registro">Crea tu Cuenta Arjuna gratis</a>
       </div>
     </div>
   </section>
@@ -141,21 +149,21 @@ $productosDestacados = $conn->query(
       </div>
       <div class="pf-path-grid">
         <a class="pf-path-card pf-path-card-featured" href="<?= htmlspecialchars($plataformaUrl) ?>/index.php?action=proximo_evento">
-          <span class="pf-path-number">01</span><i class="bi bi-compass pf-path-icon"></i>
+          <span class="pf-path-number" aria-hidden="true" data-n="01"></span><i class="bi bi-compass pf-path-icon"></i>
           <p class="pf-path-label">Necesito claridad y un punto de partida</p>
           <h3>Vivir el próximo Reto Arjuna</h3>
           <p>Una experiencia guiada para reconocer tus bloqueos, ordenar lo importante y dar pasos concretos acompañado.</p>
           <span class="pf-path-link">Conocer el próximo reto <i class="bi bi-arrow-right"></i></span>
         </a>
         <a class="pf-path-card" href="<?= htmlspecialchars($plataformaUrl) ?>/index.php?action=cursos">
-          <span class="pf-path-number">02</span><i class="bi bi-journal-bookmark pf-path-icon"></i>
+          <span class="pf-path-number" aria-hidden="true" data-n="02"></span><i class="bi bi-journal-bookmark pf-path-icon"></i>
           <p class="pf-path-label">Quiero profundizar a mi propio ritmo</p>
           <h3>Aprender con un curso</h3>
           <p>Elige un tema, avanza por lecciones y vuelve a la práctica cuando lo necesites. Tu progreso queda guardado.</p>
           <span class="pf-path-link">Ver cursos disponibles <i class="bi bi-arrow-right"></i></span>
         </a>
         <a class="pf-path-card" href="<?= htmlspecialchars($plataformaUrl) ?>/index.php?action=membresia">
-          <span class="pf-path-number">03</span><i class="bi bi-people pf-path-icon"></i>
+          <span class="pf-path-number" aria-hidden="true" data-n="03"></span><i class="bi bi-people pf-path-icon"></i>
           <p class="pf-path-label">Busco constancia y acompañamiento</p>
           <h3>Caminar en comunidad</h3>
           <p>Encuentros, materiales y una comunidad que te ayudan a sostener lo aprendido más allá de un impulso inicial.</p>
@@ -176,7 +184,7 @@ $productosDestacados = $conn->query(
         <div class="col">
           <div class="card h-100 border-0 shadow-sm text-center p-3">
             <div class="card-body">
-              <img src="plataforma/digital-creative/img/team-1.jpg" alt="Srivas" class="rounded-circle object-fit-cover mb-3" style="width:96px;height:96px;border:3px solid var(--pf-bg);">
+              <img src="plataforma/digital-creative/img/team-1-192.webp" width="96" height="96" loading="lazy" alt="Srivas" class="rounded-circle object-fit-cover mb-3" style="width:96px;height:96px;border:3px solid var(--pf-bg);">
               <h3 class="h5 fw-bold mb-0">Srivas</h3>
               <p class="small fw-bold mb-2" style="color:#c96a00;">Facilitador principal</p>
               <p class="small text-muted mb-0">Traduce enseñanzas clásicas en herramientas prácticas para sostener decisiones reales cuando hay presión en la vida diaria.</p>
@@ -186,7 +194,7 @@ $productosDestacados = $conn->query(
         <div class="col">
           <div class="card h-100 border-0 shadow-sm text-center p-3">
             <div class="card-body">
-              <img src="plataforma/digital-creative/img/team-2.jpg" alt="Nimai" class="rounded-circle object-fit-cover mb-3" style="width:96px;height:96px;border:3px solid var(--pf-bg);">
+              <img src="plataforma/digital-creative/img/team-2-192.webp" width="96" height="96" loading="lazy" alt="Nimai" class="rounded-circle object-fit-cover mb-3" style="width:96px;height:96px;border:3px solid var(--pf-bg);">
               <h3 class="h5 fw-bold mb-0">Nimai</h3>
               <p class="small fw-bold mb-2" style="color:#c96a00;">Encuentros en vivo y soporte</p>
               <p class="small text-muted mb-0">Sostiene el proceso con claridad y ejecución: resuelve dudas, modera el foro y acompaña la práctica aplicada al día.</p>
@@ -196,7 +204,7 @@ $productosDestacados = $conn->query(
         <div class="col">
           <div class="card h-100 border-0 shadow-sm text-center p-3">
             <div class="card-body">
-              <img src="plataforma/digital-creative/img/team-3.jpg" alt="Krishna" class="rounded-circle object-fit-cover mb-3" style="width:96px;height:96px;border:3px solid var(--pf-bg);">
+              <img src="plataforma/digital-creative/img/team-3-192.webp" width="96" height="96" loading="lazy" alt="Krishna" class="rounded-circle object-fit-cover mb-3" style="width:96px;height:96px;border:3px solid var(--pf-bg);">
               <h3 class="h5 fw-bold mb-0">Krishna</h3>
               <p class="small fw-bold mb-2" style="color:#c96a00;">Facilitador de encuentros en vivo</p>
               <p class="small text-muted mb-0">Co-guía los encuentros y ayuda a aterrizar la práctica diaria para convertir claridad en acciones posibles y sostenibles.</p>
@@ -233,7 +241,7 @@ $productosDestacados = $conn->query(
                   · <?= htmlspecialchars(date('d/m/Y', strtotime($ev['fecha_inicio']))) ?>
                 </p>
                 <p class="mb-3 text-muted"><?= $tieneAccesoEv ? 'Ya tienes acceso' : ((int) $ev['gratuito'] === 1 ? 'Participación gratuita' : 'Conoce todos los detalles') ?></p>
-                <a class="btn mt-auto" style="background:#f7931e;color:#fff;" href="<?= htmlspecialchars($hrefEv) ?>"><?= $tieneAccesoEv ? 'Ver evento →' : 'Saber más del evento →' ?></a>
+                <a class="btn mt-auto" style="background:#f7931e;color:#1d1d1d;" href="<?= htmlspecialchars($hrefEv) ?>"><?= $tieneAccesoEv ? 'Ver evento →' : 'Saber más del evento →' ?></a>
               </div>
             </div>
           </div>
@@ -272,13 +280,14 @@ $productosDestacados = $conn->query(
   <section class="py-5">
     <div class="container py-4">
       <div class="p-5 rounded-4 text-center text-white" style="background:#1a1a1a;">
-        <h2 class="fw-bold">¿Buscas el próximo Reto Arjuna?</h2>
+        <h2 class="fw-bold text-white">¿Buscas el próximo Reto Arjuna?</h2>
         <p class="mb-4" style="opacity:.75;">Entrenamiento en vivo de 10 días para sostener lo más importante enmedio del caos.</p>
-        <a class="btn btn-lg" style="background:#f7931e;color:#fff;" href="<?= htmlspecialchars($plataformaUrl) ?>/index.php?action=proximo_evento">Ver el programa</a>
+        <a class="btn btn-lg" style="background:#f7931e;color:#1d1d1d;" href="<?= htmlspecialchars($plataformaUrl) ?>/index.php?action=proximo_evento">Ver el programa</a>
       </div>
     </div>
   </section>
 
+  </main>
   <?php $navPrefijo = ''; include 'plataforma/content/footer.php'; ?>
 
   <script>

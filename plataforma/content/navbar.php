@@ -58,7 +58,7 @@ if ($usuarioNav) {
 <nav class="pf-nav" id="navbar">
   <div class="pf-container">
     <a href="<?= htmlspecialchars($navPrefijo) ?>index.php" class="pf-logo pf-logo-img">
-      <img src="<?= htmlspecialchars($navPrefijo) ?>plataforma/digital-creative/img/logo.png" alt="">
+      <img src="<?= htmlspecialchars($navPrefijo) ?>plataforma/digital-creative/img/logo.png" alt="Reto Arjuna" width="100" height="45">
       <!--<span>Reto Arjuna</span>-->
     </a>
 

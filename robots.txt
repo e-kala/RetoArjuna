@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+Disallow: /plataforma/panel/
+Disallow: /plataforma/backend/pagos/

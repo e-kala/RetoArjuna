@@ -37,7 +37,9 @@
    de selectores, no un "* { transition: all }" que vuelve lento cualquier
    cambio de layout en la página.
 =================================================================== */
-@keyframes pfFadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+/* (2026-11-27) Se quitó la entrada con fundido del <body>: empezaba en
+   opacity:0 y, si el navegador no avanza la animación (pestaña en segundo
+   plano, PageSpeed/Lighthouse), la página "no pinta nada" (error NO_FCP). */
 
 body.pf-body {
   margin: 0;
@@ -51,7 +53,6 @@ body.pf-body {
   min-height: 100vh;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  animation: pfFadeIn 0.35s ease;
 }
 
 body.pf-body,

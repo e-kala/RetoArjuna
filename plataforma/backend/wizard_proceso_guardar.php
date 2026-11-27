@@ -35,6 +35,21 @@ $leerOpcion = static function (string $campo, string $dimension, bool $permiteVa
     return $valor;
 };
 
+/** Fecha AAAA-MM-DD (o NULL) y hora HH:MM (o NULL). */
+$leerFecha = static function (string $campo): ?string {
+    $v = trim((string)($_POST[$campo] ?? ''));
+    if ($v === '') return null;
+    $d = DateTime::createFromFormat('!Y-m-d', $v);
+    if (!$d || $d->format('Y-m-d') !== $v) throw new RuntimeException('La fecha no es válida.');
+    return $v;
+};
+$leerHora = static function (string $campo): ?string {
+    $v = trim((string)($_POST[$campo] ?? ''));
+    if ($v === '') return null;
+    if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $v)) throw new RuntimeException('La hora no es válida.');
+    return $v . ':00';
+};
+
 $procesoPropio = static function (int $procesoId) use ($conn, $usuarioId): array {
     $stmt = $conn->prepare('SELECT * FROM usuario_wizard_procesos WHERE id=? AND usuario_id=?');
     $stmt->bind_param('ii', $procesoId, $usuarioId); $stmt->execute();
@@ -86,17 +101,24 @@ try {
         if ($anterior['avance'] !== $avance) $cambios[] = 'el avance (' . wizard_procesos_etiqueta('avance', $avance) . ')';
         if ($anterior['conveniencia'] !== $conveniencia) $cambios[] = 'la conveniencia (' . wizard_procesos_etiqueta('conveniencia', $conveniencia) . ')';
         if ($cambios) wizard_procesos_registrar($conn, (int)$anterior['id'], $usuarioId, 'Se actualizó ' . implode(', ', $cambios) . '.');
+    } elseif ($operacion === 'actualizar_para_que') {
+        $anterior = $procesoPropio((int)($_POST['proceso_id'] ?? 0));
+        $motivacion = $texto('motivacion', 2000);
+        $stmt = $conn->prepare('UPDATE usuario_wizard_procesos SET motivacion=?,updated_at=NOW() WHERE id=? AND usuario_id=?');
+        $stmt->bind_param('sii', $motivacion, $anterior['id'], $usuarioId); $stmt->execute(); $stmt->close();
+        if ((string)$anterior['motivacion'] !== $motivacion) wizard_procesos_registrar($conn, (int)$anterior['id'], $usuarioId, 'Se actualizó el para qué.');
     } elseif ($operacion === 'valor_rapido') {
         $anterior = $procesoPropio((int)($_POST['proceso_id'] ?? 0));
         $campo = (string)($_POST['campo'] ?? '');
-        if (!in_array($campo, ['avance', 'conveniencia'], true)) throw new RuntimeException('Operación no válida.');
-        $valor = $leerOpcion('valor', $campo);
+        if (!in_array($campo, ['avance', 'conveniencia', 'estado'], true)) throw new RuntimeException('Operación no válida.');
+        $valor = $campo === 'estado' ? $leerOpcion('valor', 'estado', false) : $leerOpcion('valor', $campo);
         $stmt = $conn->prepare("UPDATE usuario_wizard_procesos SET $campo=?,updated_at=NOW() WHERE id=? AND usuario_id=?");
         $stmt->bind_param('sii', $valor, $anterior['id'], $usuarioId); $stmt->execute(); $stmt->close();
         if ($anterior[$campo] !== $valor) {
-            wizard_procesos_registrar($conn, (int)$anterior['id'], $usuarioId, ($campo === 'avance' ? 'Avance del cambio: ' : 'Conveniencia percibida: ') . wizard_procesos_etiqueta($campo, $valor) . '.');
+            $nombres = ['avance' => 'Avance del cambio: ', 'conveniencia' => 'Conveniencia percibida: ', 'estado' => 'Estado del proceso: '];
+            wizard_procesos_registrar($conn, (int)$anterior['id'], $usuarioId, $nombres[$campo] . wizard_procesos_etiqueta($campo === 'estado' ? 'estado_todos' : $campo, $valor) . '.');
         }
-        $respuesta['etiqueta'] = wizard_procesos_etiqueta($campo, $valor);
+        $respuesta['etiqueta'] = wizard_procesos_etiqueta($campo === 'estado' ? 'estado_todos' : $campo, $valor);
     } elseif ($operacion === 'actualizar_origen') {
         $anterior = $procesoPropio((int)($_POST['proceso_id'] ?? 0));
         $origenFoco = $leerOpcion('origen_foco', 'origen_foco');
@@ -144,9 +166,12 @@ try {
         $proceso = $procesoPropio((int)($_POST['proceso_id'] ?? 0));
         $descripcion = $texto('descripcion', 700);
         if ($descripcion === '') throw new RuntimeException('Escribe una acción concreta.');
-        $estado = $leerOpcion('estado', 'accion_estado') ?? 'en_consideracion';
-        $stmt = $conn->prepare("INSERT INTO usuario_wizard_acciones(proceso_id,descripcion,estado,efectividad) VALUES(?,?,?,'sin_evaluar')");
-        $stmt->bind_param('iss', $proceso['id'], $descripcion, $estado); $stmt->execute(); $accionId=(int)$stmt->insert_id; $stmt->close();
+        $estado = $leerOpcion('estado', 'accion_estado') ?? 'pendiente';
+        $tipo = $leerOpcion('tipo', 'accion_tipo') ?? 'tarea';
+        $fecha = $leerFecha('fecha');
+        $hora = $fecha ? $leerHora('hora') : null;
+        $stmt = $conn->prepare("INSERT INTO usuario_wizard_acciones(proceso_id,descripcion,estado,efectividad,tipo,fecha,hora) VALUES(?,?,?,'sin_evaluar',?,?,?)");
+        $stmt->bind_param('isssss', $proceso['id'], $descripcion, $estado, $tipo, $fecha, $hora); $stmt->execute(); $accionId=(int)$stmt->insert_id; $stmt->close();
         $stmt = $conn->prepare("INSERT INTO usuario_wizard_acciones_historial(accion_id,usuario_id,estado_nuevo,efectividad_nueva) VALUES(?,?,?,'sin_evaluar')");
         $stmt->bind_param('iis', $accionId, $usuarioId, $estado); $stmt->execute(); $stmt->close();
         wizard_procesos_registrar($conn, (int)$proceso['id'], $usuarioId, 'Se añadió la acción «' . mb_strimwidth($descripcion, 0, 80, '…') . '».');
@@ -161,9 +186,23 @@ try {
         $estado = isset($_POST['estado']) ? $leerOpcion('estado', 'accion_estado', false) : (string)$anterior['estado'];
         $efectividad = isset($_POST['efectividad']) ? $leerOpcion('efectividad', 'accion_efecto', false) : (string)$anterior['efectividad'];
         $notas = isset($_POST['notas']) ? $texto('notas', 3000) : trim((string)$anterior['notas']);
+        $tipo = isset($_POST['tipo']) ? $leerOpcion('tipo', 'accion_tipo', false) : (string)$anterior['tipo'];
+        $fecha = array_key_exists('fecha', $_POST) ? $leerFecha('fecha') : $anterior['fecha'];
+        $hora = array_key_exists('hora', $_POST) ? $leerHora('hora') : $anterior['hora'];
+        if ($fecha === null) $hora = null;
         if ($descripcion === '') throw new RuntimeException('Escribe una acción concreta.');
-        $stmt = $conn->prepare("UPDATE usuario_wizard_acciones SET descripcion=?,estado=?,efectividad=?,notas=?,completada_at=CASE WHEN ?='realizada' THEN COALESCE(completada_at,NOW()) ELSE NULL END WHERE id=?");
-        $stmt->bind_param('sssssi', $descripcion, $estado, $efectividad, $notas, $estado, $accionId); $stmt->execute(); $stmt->close();
+        $stmt = $conn->prepare("UPDATE usuario_wizard_acciones SET descripcion=?,estado=?,efectividad=?,notas=?,tipo=?,fecha=?,hora=?,completada_at=CASE WHEN ?='realizada' THEN COALESCE(completada_at,NOW()) ELSE NULL END WHERE id=?");
+        $stmt->bind_param('ssssssssi', $descripcion, $estado, $efectividad, $notas, $tipo, $fecha, $hora, $estado, $accionId); $stmt->execute(); $stmt->close();
+        if ((string)$anterior['fecha'] !== (string)$fecha || (string)$anterior['hora'] !== (string)$hora) {
+            // Elegir día y luego hora son dos guardados seguidos: una sola línea en el historial.
+            $prefijo = 'Acción «' . mb_strimwidth($descripcion, 0, 60, '…') . '» programada:%';
+            $stmt = $conn->prepare('DELETE FROM usuario_wizard_procesos_historial WHERE proceso_id=? AND usuario_id=? AND descripcion LIKE ? AND created_at >= NOW() - INTERVAL 2 MINUTE');
+            $stmt->bind_param('iis', $anterior['proceso_id'], $usuarioId, $prefijo); $stmt->execute(); $stmt->close();
+            wizard_procesos_registrar($conn, (int)$anterior['proceso_id'], $usuarioId, $fecha
+                ? 'Acción «' . mb_strimwidth($descripcion, 0, 60, '…') . '» programada: ' . wizard_procesos_fecha_accion(['fecha' => $fecha, 'hora' => $hora]) . '.'
+                : 'Se quitó la fecha de la acción «' . mb_strimwidth($descripcion, 0, 60, '…') . '».');
+        }
+        $respuesta['fecha_texto'] = wizard_procesos_fecha_accion(['fecha' => $fecha, 'hora' => $hora]);
         if ($anterior['estado'] !== $estado || $anterior['efectividad'] !== $efectividad || trim((string)$anterior['notas']) !== $notas) {
             $stmt = $conn->prepare('INSERT INTO usuario_wizard_acciones_historial(accion_id,usuario_id,estado_anterior,estado_nuevo,efectividad_anterior,efectividad_nueva,notas) VALUES(?,?,?,?,?,?,?)');
             $stmt->bind_param('iisssss', $accionId, $usuarioId, $anterior['estado'], $estado, $anterior['efectividad'], $efectividad, $notas); $stmt->execute(); $stmt->close();

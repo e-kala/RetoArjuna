@@ -2448,6 +2448,9 @@ CREATE TABLE IF NOT EXISTS `usuario_wizard_acciones` (
   `completada_at` datetime DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `tipo` enum('tarea','evento') NOT NULL DEFAULT 'tarea',
+  `fecha` date DEFAULT NULL,
+  `hora` time DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_uwa_proceso_estado` (`proceso_id`,`estado`),
   CONSTRAINT `fk_uwa_proceso` FOREIGN KEY (`proceso_id`) REFERENCES `usuario_wizard_procesos` (`id`) ON DELETE CASCADE
@@ -2621,6 +2624,7 @@ CREATE TABLE IF NOT EXISTS `leccion_instrumento_estado` (
   `mi_proceso_proceso_id` int unsigned DEFAULT NULL,
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   `proceso_activo_id` int unsigned DEFAULT NULL,
+  `accion_elegida_id` int unsigned DEFAULT NULL,
   PRIMARY KEY (`instrumento_id`,`usuario_id`),
   CONSTRAINT `fk_lie_instrumento` FOREIGN KEY (`instrumento_id`) REFERENCES `leccion_instrumentos` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_lie_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE

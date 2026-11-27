@@ -114,6 +114,15 @@ function wizard_procesos_asegurar_esquema(mysqli $conn): void
     foreach ($nuevas as $columna => $tipo) {
         if (!isset($columnas['usuario_wizard_procesos.' . $columna])) $alter[] = "ALTER TABLE usuario_wizard_procesos ADD COLUMN $columna $tipo";
     }
+    // Programación de acciones (2026-11-27): tarea o evento, con fecha y hora opcionales.
+    $nuevasAcciones = [
+        'tipo' => "ENUM('tarea','evento') NOT NULL DEFAULT 'tarea'",
+        'fecha' => 'DATE DEFAULT NULL',
+        'hora' => 'TIME DEFAULT NULL',
+    ];
+    foreach ($nuevasAcciones as $columna => $tipo) {
+        if (!isset($columnas['usuario_wizard_acciones.' . $columna])) $alter[] = "ALTER TABLE usuario_wizard_acciones ADD COLUMN $columna $tipo";
+    }
     if (strpos($columnas['usuario_wizard_procesos.estado'] ?? '', 'soltado') === false) {
         $alter[] = "ALTER TABLE usuario_wizard_procesos MODIFY estado ENUM('activo','pausado','soltado','completado','archivado') NOT NULL DEFAULT 'activo'";
     }
@@ -150,6 +159,7 @@ function wizard_procesos_opciones(string $dimension): array
             'no_seguro' => 'No estoy seguro.',
         ],
         'accion_estado' => ['en_consideracion' => 'En consideración', 'pendiente' => 'Pendiente', 'en_progreso' => 'En curso', 'realizada' => 'Realizada', 'descartada' => 'Descartada'],
+        'accion_tipo' => ['tarea' => 'Tarea pendiente', 'evento' => 'Evento'],
         'accion_efecto' => ['efectiva' => 'Ayudó', 'parcial' => 'Ayudó en parte', 'no_efectiva' => 'No ayudó', 'negativa' => 'Tuvo efectos negativos', 'sin_evaluar' => 'Todavía no sé'],
     ];
     return $opciones[$dimension] ?? [];
@@ -373,4 +383,52 @@ function wizard_procesos_importar_resultado(mysqli $conn, int $usuarioId, int $s
             }
         }
     }
+}
+
+/** Fecha/hora legible de una acción programada («27 nov 2026 · 09:00»); '' si no tiene fecha. */
+function wizard_procesos_fecha_accion(array $accion): string
+{
+    if (empty($accion['fecha'])) return '';
+    $meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    $t = strtotime((string) $accion['fecha']);
+    $texto = (int) date('j', $t) . ' ' . $meses[(int) date('n', $t) - 1] . ' ' . date('Y', $t);
+    if (!empty($accion['hora'])) $texto .= ' · ' . substr((string) $accion['hora'], 0, 5);
+    return $texto;
+}
+
+/** Inicio y fin (DateTime) de una acción con fecha: eventos 60 min, tareas 30 min; sin hora = todo el día. */
+function wizard_procesos_rango_accion(array $accion): array
+{
+    $todoElDia = empty($accion['hora']);
+    $inicio = new DateTime($accion['fecha'] . ' ' . ($todoElDia ? '00:00' : substr((string) $accion['hora'], 0, 5)));
+    $fin = (clone $inicio)->modify($todoElDia ? '+1 day' : (($accion['tipo'] ?? 'tarea') === 'evento' ? '+60 minutes' : '+30 minutes'));
+    return [$inicio, $fin, $todoElDia];
+}
+
+/** Enlace para crear el evento en Google Calendar (plantilla; no sincroniza). */
+function wizard_procesos_google_calendar_url(array $accion, string $cambio): string
+{
+    [$inicio, $fin, $todoElDia] = wizard_procesos_rango_accion($accion);
+    $formato = $todoElDia ? 'Ymd' : 'Ymd\THis';
+    return 'https://calendar.google.com/calendar/render?action=TEMPLATE'
+        . '&text=' . rawurlencode((string) $accion['descripcion'])
+        . '&dates=' . $inicio->format($formato) . '/' . $fin->format($formato)
+        . '&ctz=' . rawurlencode(date_default_timezone_get())
+        . '&details=' . rawurlencode('Cambio en Mi Proceso: ' . $cambio);
+}
+
+/** Acciones con fecha de todos los cambios del usuario (para el calendario y la agenda). */
+function wizard_procesos_acciones_programadas(array $procesos, bool $incluirDescartadas = false): array
+{
+    $lista = [];
+    foreach ($procesos as $p) {
+        foreach ($p['acciones'] as $a) {
+            if (empty($a['fecha']) || (!$incluirDescartadas && $a['estado'] === 'descartada')) continue;
+            $a['cambio'] = (string) $p['cambio'];
+            $a['proceso_id'] = (int) $p['id'];
+            $lista[] = $a;
+        }
+    }
+    usort($lista, static fn($x, $y) => [(string) $x['fecha'], (string) ($x['hora'] ?? '')] <=> [(string) $y['fecha'], (string) ($y['hora'] ?? '')]);
+    return $lista;
 }

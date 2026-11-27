@@ -549,10 +549,27 @@
     ['mp_cambio', 'Cambio'], ['mp_area', 'Área'], ['mp_para_que', 'Para qué'],
     ['mp_acciones', 'Acciones (lista)'], ['mp_avance', 'Avance del cambio'], ['mp_conveniencia', 'Conveniencia percibida']
   ];
+  var VARIABLES_MP_MAS = [
+    ['mp_estado', 'Estado del proceso'], ['mp_satisfaccion_area', 'Satisfacción con el área'],
+    ['mp_proxima_accion', 'Próxima acción programada'], ['mp_fecha_proxima_accion', 'Fecha y hora de la próxima acción'],
+    ['mp_accion_elegida', 'Acción elegida en el componente «Acciones»']
+  ];
+  // Componentes interactivos de la tarjeta del cambio activo.
+  var COMPONENTES_MP = [
+    ['selector', 'Cambios · lista de selección', 'Consultar y elegir otro cambio; {{mp_cambio}} y el «para qué» se actualizan al instante.'],
+    ['acciones', 'Acciones · lista de selección', 'Elegir una acción del cambio activo (queda en {{mp_accion_elegida}}); no cambia el cambio.'],
+    ['areas', 'Áreas · filtro', 'Filtrar la lista de cambios según el área.']
+  ];
 
   function menuVariables(pIdx) {
     var items = [el('li', null, [el('h6', { className: 'dropdown-header', text: 'Mi Proceso · cambio activo' })])];
     VARIABLES_MP.forEach(function (v) {
+      items.push(el('li', null, [el('button', { type: 'button', className: 'dropdown-item small', dataset: { accion: 'insertar-variable', variable: v[0], p: pIdx } }, [
+        el('span', { text: v[1] + ' ' }), el('code', { className: 'small', text: '{{' + v[0] + '}}' })
+      ])]));
+    });
+    items.push(el('li', null, [el('h6', { className: 'dropdown-header', text: 'Más datos de Mi Proceso' })]));
+    VARIABLES_MP_MAS.forEach(function (v) {
       items.push(el('li', null, [el('button', { type: 'button', className: 'dropdown-item small', dataset: { accion: 'insertar-variable', variable: v[0], p: pIdx } }, [
         el('span', { text: v[1] + ' ' }), el('code', { className: 'small', text: '{{' + v[0] + '}}' })
       ])]));
@@ -573,6 +590,20 @@
     return el('div', { className: 'dropdown d-inline-block' }, [
       el('button', { type: 'button', className: 'btn btn-sm btn-outline-success dropdown-toggle', 'data-bs-toggle': 'dropdown', 'aria-expanded': 'false', dataset: { menuVariables: '1' }, text: '{ } Insertar variable' }),
       el('ul', { className: 'dropdown-menu', style: 'max-height:22rem;overflow:auto' }, items)
+    ]);
+  }
+
+  // «Variable» muestra un dato; «componente» es algo con lo que el estudiante interactúa.
+  function menuComponentes(pIdx) {
+    var items = [el('li', null, [el('h6', { className: 'dropdown-header', text: 'Se muestran bajo la tarjeta del cambio activo' })])];
+    COMPONENTES_MP.forEach(function (c) {
+      items.push(el('li', null, [el('button', { type: 'button', className: 'dropdown-item', style: 'white-space:normal;max-width:24rem', dataset: { accion: 'insertar-componente', componente: c[0], p: pIdx } }, [
+        el('strong', { className: 'd-block small', text: c[1] }), el('span', { className: 'small text-muted', text: c[2] })
+      ])]));
+    });
+    return el('div', { className: 'dropdown d-inline-block' }, [
+      el('button', { type: 'button', className: 'btn btn-sm btn-outline-warning text-dark dropdown-toggle', 'data-bs-toggle': 'dropdown', 'aria-expanded': 'false', dataset: { menuVariables: '1' }, text: '▦ Insertar componente de Mi Proceso' }),
+      el('ul', { className: 'dropdown-menu' }, items)
     ]);
   }
 
@@ -605,6 +636,7 @@
     ESTILOS_PARRAFO.forEach(function (e) { barra.appendChild(botonMini(e[1], { accion: 'estilo-parrafo', estilo: e[0], p: pIdx })); });
     barra.appendChild(botonMini('↳ Aquí van las preguntas', { accion: 'marca-preguntas', p: pIdx }, 'btn-outline-primary'));
     barra.appendChild(menuVariables(pIdx));
+    barra.appendChild(menuComponentes(pIdx));
     return el('div', { className: 'mb-3' }, [
       el('div', { className: 'form-label small mb-1 fw-semibold', text: 'Contenido de la página' }),
       barra,
@@ -736,7 +768,7 @@
       el('div', { className: 'form-text mt-0', text: 'El estudiante ve el último cambio que editó en Mi Proceso. Si no tiene ninguno, puede registrarlo ahí mismo.' })
     ]);
     if (ca) {
-      [['selector', 'Permitir consultar y elegir otros cambios (desplegable)'], ['fija', 'Mantener la tarjeta visible al bajar por la página']].forEach(function (o) {
+      [['selector', 'Componente: cambios (consultar y elegir otro, desplegable)'], ['areas', 'Componente: áreas (filtro de la lista de cambios)'], ['acciones', 'Componente: acciones del cambio (lista de selección)'], ['fija', 'Mantener la tarjeta visible al bajar por la página']].forEach(function (o) {
         bloqueCambio.appendChild(el('div', { className: 'form-check ms-3' }, [
           el('input', { type: 'checkbox', className: 'form-check-input', id: 'ca' + o[0] + '_' + p.key, checked: !!ca[o[0]], dataset: Object.assign({ prop: 'cambio_activo_op', op: o[0] }, d) }),
           el('label', { className: 'form-check-label small', 'for': 'ca' + o[0] + '_' + p.key, text: o[1] })
@@ -973,8 +1005,13 @@
       if (t.checked) acc.push(t.value);
       doc.mi_proceso.acciones = acc; sincronizar(); return;
     }
-    if (d.prop === 'cambio_activo') { doc.paginas[+d.p].cambio_activo = t.checked ? { selector: true, fija: true } : null; render(); return; }
-    if (d.prop === 'cambio_activo_op') { doc.paginas[+d.p].cambio_activo[d.op] = t.checked; sincronizar(); return; }
+    if (d.prop === 'cambio_activo') { doc.paginas[+d.p].cambio_activo = t.checked ? { selector: true, fija: true, areas: false, acciones: false } : null; render(); return; }
+    if (d.prop === 'cambio_activo_op') {
+      doc.paginas[+d.p].cambio_activo[d.op] = t.checked;
+      // Filtrar por área solo tiene sentido con la lista de cambios.
+      if (d.op === 'areas' && t.checked) doc.paginas[+d.p].cambio_activo.selector = true;
+      render(); return;
+    }
     if (d.prop === 'mi_proceso_destino') { doc.paginas[+d.p].campos[+d.f].mi_proceso_destino = t.checked ? 'para_que' : ''; sincronizar(); return; }
     if (d.prop === 'ocultar_etiqueta') { doc.paginas[+d.p].campos[+d.f].ocultar_etiqueta = t.checked; sincronizar(); return; }
     if (d.prop === 'variante') { doc.paginas[+d.p].variante = t.value; sincronizar(); return; }
@@ -1046,6 +1083,15 @@
       return;
     }
     if (a === 'generar-pendientes') { generarPendientes(); return; }
+    if (a === 'insertar-componente') {
+      var pagComp = doc.paginas[+b.dataset.p];
+      pagComp.cambio_activo = pagComp.cambio_activo || { selector: false, fija: true, areas: false, acciones: false };
+      pagComp.cambio_activo[b.dataset.componente] = true;
+      if (b.dataset.componente === 'areas') pagComp.cambio_activo.selector = true;
+      marcarEstado('Componente agregado: se muestra bajo la tarjeta del cambio activo de esta página.', false);
+      render();
+      return;
+    }
     if (a === 'insertar-variable') {
       var pagVar = doc.paginas[+b.dataset.p];
       var regVar = editores.get(pagVar);
@@ -1094,7 +1140,7 @@
 
   // Los botones de estilo no deben quitarle la selección al editor.
   raiz.addEventListener('mousedown', function (e) {
-    if (e.target.closest('[data-accion="estilo-parrafo"], [data-accion="marca-preguntas"], [data-accion="insertar-variable"], [data-menu-variables]')) e.preventDefault();
+    if (e.target.closest('[data-accion="estilo-parrafo"], [data-accion="marca-preguntas"], [data-accion="insertar-variable"], [data-accion="insertar-componente"], [data-menu-variables]')) e.preventDefault();
   });
   // No guardar mientras una imagen del contenido de alguna página se está subiendo.
   var formularioLeccion = raiz.closest('form');

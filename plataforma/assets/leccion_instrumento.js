@@ -214,7 +214,7 @@
   function pintarCambioActivo(config) {
     var ca = estado.cambio_activo;
     var activo = ca.activo;
-    var caja = el('div', { className: 'pf-instr-cambio mb-3' + (config.fija && activo ? ' pf-instr-cambio-fija' : '') });
+    var caja = el('div', { className: 'pf-instr-cambio' + (config.fija && activo ? ' pf-instr-cambio-fija' : '') });
     if (config.fija && activo) caja.style.top = offsetSuperior() + 'px';
     caja.appendChild(el('p', { className: 'fw-bold mb-2', text: activo ? 'Este es el cambio con el que estás trabajando:' : 'Todavía no hay un cambio en tu Mi Proceso.' }));
     if (activo) {
@@ -226,22 +226,35 @@
         ])
       ]));
     }
-    if (!config.selector && activo) return caja;
+    // Solo la tarjeta se queda fija al bajar; el desplegable y las acciones van debajo, sin fijar.
+    var frag = document.createDocumentFragment();
+    var resto = el('div', { className: 'pf-instr-cambio-resto mb-3' });
+    frag.appendChild(caja);
+    frag.appendChild(resto);
+    if (!config.selector && activo) { agregarAcciones(resto, config); return frag; }
 
     var abierto = otrosCambiosAbierto || !activo;
     var cuerpo = el('div', { className: 'pf-instr-otros-cuerpo', hidden: !abierto });
     var otros = ca.opciones.filter(function (o) { return !activo || o.id !== activo.id; });
+    // Componente «Áreas»: filtra la lista de cambios por área (solo en pantalla).
+    var areasConCambios = ca.opciones.map(function (o) { return o.area; }).filter(function (a, i, l) { return l.indexOf(a) === i; });
+    if (config.areas && areasConCambios.length > 1) {
+      var filtro = el('select', { className: 'form-select form-select-sm mb-2', 'aria-label': 'Filtrar mis cambios por área', dataset: { mpFiltroArea: '1' } }, [el('option', { value: '', text: 'Todas las áreas' })]);
+      areasConCambios.forEach(function (a) { filtro.appendChild(el('option', { value: a, text: a })); });
+      cuerpo.appendChild(el('label', { className: 'small fw-semibold mb-1 d-block', text: 'Área' }));
+      cuerpo.appendChild(filtro);
+    }
     if (activo && config.selector) {
       ca.opciones.forEach(function (o) {
         var id = 'mpc_' + o.id;
-        cuerpo.appendChild(el('label', { className: 'pf-instr-otro' + (activo && o.id === activo.id ? ' activo' : ''), 'for': id }, [
+        cuerpo.appendChild(el('label', { className: 'pf-instr-otro' + (activo && o.id === activo.id ? ' activo' : ''), 'for': id, dataset: { area: o.area } }, [
           el('input', { type: 'radio', className: 'form-check-input mt-1', name: 'pf_mp_cambio', id: id, value: String(o.id), checked: activo && o.id === activo.id, dataset: { mpElegir: '1' } }),
           el('span', null, [el('strong', { className: 'd-block', text: o.cambio }), el('span', { className: 'small text-muted', text: o.area + ' · ' + o.origen })])
         ]));
       });
     } else if (!activo && otros.length) {
       otros.forEach(function (o) {
-        cuerpo.appendChild(el('label', { className: 'pf-instr-otro', 'for': 'mpc_' + o.id }, [
+        cuerpo.appendChild(el('label', { className: 'pf-instr-otro', 'for': 'mpc_' + o.id, dataset: { area: o.area } }, [
           el('input', { type: 'radio', className: 'form-check-input mt-1', name: 'pf_mp_cambio', id: 'mpc_' + o.id, value: String(o.id), dataset: { mpElegir: '1' } }),
           el('span', null, [el('strong', { className: 'd-block', text: o.cambio }), el('span', { className: 'small text-muted', text: o.area + ' · ' + o.origen })])
         ]));
@@ -259,15 +272,54 @@
       ]),
       el('button', { type: 'button', className: 'btn btn-sm btn-outline-primary mt-2', text: '+ Registrar cambio', dataset: { cambioAccion: 'crear' } })
     ]));
-    if (!activo) { caja.appendChild(cuerpo); return caja; }
-    caja.appendChild(el('div', { className: 'pf-instr-otros' }, [
+    if (!activo) { resto.appendChild(cuerpo); return frag; }
+    resto.appendChild(el('div', { className: 'pf-instr-otros' }, [
       el('button', { type: 'button', className: 'pf-instr-otros-boton', 'aria-expanded': abierto ? 'true' : 'false', dataset: { cambioAccion: 'desplegar' } }, [
         el('span', { text: 'Consultar mis otros cambios' }), el('span', { 'aria-hidden': 'true', text: abierto ? '▴' : '▾' })
       ]),
       cuerpo
     ]));
-    return caja;
+    agregarAcciones(resto, config);
+    return frag;
   }
+
+  // Componente «Acciones»: elegir una acción del cambio activo (no cambia el cambio).
+  function agregarAcciones(caja, config) {
+    var ca = estado.cambio_activo;
+    if (!config.acciones || !ca.activo) return;
+    if (!ca.acciones.length) {
+      caja.appendChild(el('p', { className: 'small text-muted mt-2 mb-0', text: 'Este cambio todavía no tiene acciones en tu Mi Proceso.' }));
+      return;
+    }
+    var sel = el('select', { className: 'form-select', id: 'pfMpAccion', dataset: { mpAccion: '1' } }, [el('option', { value: '', text: 'Elige una acción…' })]);
+    ca.acciones.forEach(function (a) {
+      sel.appendChild(el('option', { value: String(a.id), text: a.descripcion + (a.fecha ? ' · ' + a.fecha : '') }));
+    });
+    sel.value = ca.accion_elegida ? String(ca.accion_elegida) : '';
+    caja.appendChild(el('div', { className: 'mt-3' }, [
+      el('label', { className: 'form-label fw-semibold mb-1', 'for': 'pfMpAccion', text: 'Acciones de este cambio' }),
+      sel
+    ]));
+  }
+
+  // La tarjeta fija se ubica bajo lo que esté arriba en ese momento (el menú puede ocultarse al bajar).
+  var ajustePendiente = false, ajusteFinal = null;
+  function ajustarFija() {
+    var fija = cont.querySelector('.pf-instr-cambio-fija');
+    if (!fija) return;
+    var tope = offsetSuperior();
+    fija.style.top = tope + 'px';
+    // «pegada»: está fija arriba (no en su lugar); en celular se compacta.
+    fija.classList.toggle('pegada', fija.getBoundingClientRect().top <= tope + 1 && window.scrollY > 0);
+  }
+  window.addEventListener('scroll', function () {
+    // El menú del sitio se oculta/reaparece con animación: se recalcula también al terminar.
+    clearTimeout(ajusteFinal);
+    ajusteFinal = setTimeout(ajustarFija, 400);
+    if (ajustePendiente) return;
+    ajustePendiente = true;
+    requestAnimationFrame(function () { ajustePendiente = false; ajustarFija(); });
+  }, { passive: true });
 
   function enviarCambio(datos, mensaje) {
     avisarEstado('Actualizando…', false);
@@ -584,6 +636,14 @@
       var elegido = (estado.cambio_activo.opciones || []).filter(function (o) { return String(o.id) === t.value; })[0];
       otrosCambiosAbierto = false;
       enviarCambio({ accion: 'elegir_cambio', proceso_id: t.value }, 'Ahora trabajas con «' + (elegido ? elegido.cambio : 'otro cambio') + '». Cada cambio conserva su propia respuesta.');
+      return;
+    }
+    if (t.dataset && t.dataset.mpFiltroArea !== undefined) {
+      t.closest('.pf-instr-otros-cuerpo').querySelectorAll('.pf-instr-otro').forEach(function (l) { l.hidden = !!t.value && l.dataset.area !== t.value; });
+      return;
+    }
+    if (t.dataset && t.dataset.mpAccion !== undefined) {
+      enviarCambio({ accion: 'elegir_accion', accion_id: t.value || '0' }, t.value ? 'Acción elegida.' : 'Sin acción elegida.');
       return;
     }
     if (t.dataset && t.dataset.mpArea) {

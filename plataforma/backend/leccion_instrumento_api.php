@@ -72,14 +72,16 @@ try {
     }
 
     // Cambio activo de Mi Proceso: elegir otro o registrar uno nuevo sin salir del instrumento.
-    if ($accion === 'elegir_cambio' || $accion === 'crear_cambio') {
+    if ($accion === 'elegir_cambio' || $accion === 'crear_cambio' || $accion === 'elegir_accion') {
         if (!leccion_instrumento_usa_cambio_activo($documento)) {
             leccion_instrumento_responder(['success' => false, 'message' => 'Este instrumento no usa Mi Proceso.'], 400);
         }
         $paginaKey = (string) ($_POST['pagina_key'] ?? '');
         if (!in_array($paginaKey, array_column($documento['paginas'], 'key'), true)) $paginaKey = $documento['paginas'][0]['key'];
         try {
-            if ($accion === 'elegir_cambio') {
+            if ($accion === 'elegir_accion') {
+                leccion_instrumento_elegir_accion($conn, $instrumento, $usuarioId, (int) ($_POST['accion_id'] ?? 0), $paginaKey);
+            } elseif ($accion === 'elegir_cambio') {
                 leccion_instrumento_elegir_cambio($conn, $instrumento, $usuarioId, (int) ($_POST['proceso_id'] ?? 0), $paginaKey);
             } else {
                 $opcion = trim((string) ($_POST['area_opcion'] ?? ''));

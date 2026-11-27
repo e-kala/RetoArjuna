@@ -3,7 +3,8 @@
 // v4 de Srivas, reunión 2026-11). Tres pantallas por URL:
 //   lista   ?action=mis_quizzes                 cambios + filtro por área + acciones rápidas
 //   área    ?action=mis_quizzes&area=Nombre      satisfacción del área + sus cambios
-//   detalle ?action=mis_quizzes&cambio=ID        métricas, contexto, para qué, acciones, historial
+//   detalle ?action=mis_quizzes&cambio=ID        para qué, menú de acciones (fecha/hora/estado), valoraciones, contexto
+//   calendario ?action=mis_quizzes&vista=calendario[&mes=AAAA-MM]  acciones con fecha, .ics y Google Calendar
 // Espera $conn y $usuarioPerfilId. Guarda vía backend/wizard_proceso_guardar.php.
 require_once __DIR__ . '/../../backend/wizard_procesos.php';
 
@@ -12,6 +13,7 @@ $mpAreasValoradas = wizard_procesos_areas_usuario($conn, $usuarioPerfilId);
 $mpCambioId = (int) ($_GET['cambio'] ?? 0);
 $mpArea = trim((string) ($_GET['area'] ?? ''));
 $mpDesde = ($_GET['desde'] ?? '') === 'area';
+$mpVista = ($_GET['vista'] ?? '') === 'calendario' ? 'calendario' : '';
 $mpBase = '?action=mis_quizzes';
 $mpH = static fn($t) => htmlspecialchars((string) $t, ENT_QUOTES, 'UTF-8');
 
@@ -66,142 +68,297 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
   .pf-mp-panel { background: #f6faff; border: 1px solid #c8dcef; border-radius: 14px; padding: 1rem; }
   .pf-mp-titulo-detalle { font-size: clamp(1.5rem, 4vw, 2.2rem); font-weight: 800; letter-spacing: -.02em; overflow-wrap: anywhere; }
   .pf-mp-aviso { min-height: 1.3rem; }
+  .pf-mp-acciones td, .pf-mp-acciones th { font-size: .9rem; }
+  .pf-mp-accion-nombre:hover { text-decoration: underline !important; text-decoration-color: #d9ac21 !important; }
+  .pf-mp-accion-nombre::after { content: " ↗"; font-size: .75rem; color: var(--bs-secondary-color); opacity: .6; }
+  .pf-mp-fecha-btn:hover { background: var(--bs-tertiary-bg); }
+  .pf-mp-pop { position: absolute; z-index: 1060; width: min(320px, 88vw); background: var(--bs-body-bg); border: 1px solid var(--bs-border-color); border-radius: 12px; box-shadow: 0 12px 36px rgba(67,56,42,.18); padding: 12px; }
+  .pf-mp-pop-dias { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+  .pf-mp-pop-dias span { font-size: .7rem; color: var(--bs-secondary-color); padding: 3px 0; }
+  .pf-mp-pop-dias button { border: 0; background: transparent; border-radius: 6px; min-height: 34px; font-size: .8rem; }
+  .pf-mp-pop-dias button:hover { background: #fff0b5; }
+  .pf-mp-pop-dias button.elegido { background: var(--bs-primary); color: #fff; font-weight: 800; }
+  .pf-mp-pop-dias button.hoy { outline: 1px solid var(--bs-primary); }
+  .pf-mp-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .pf-mp-cal-cab { text-align: center; font-size: .75rem; font-weight: 700; color: var(--bs-secondary-color); padding: 4px 0; }
+  .pf-mp-cal-dia { min-height: 78px; border: 1px solid var(--bs-border-color-translucent); border-radius: 8px; padding: 4px; font-size: .75rem; overflow: hidden; background: var(--bs-body-bg); }
+  .pf-mp-cal-dia.vacio { background: transparent; border-color: transparent; }
+  .pf-mp-cal-dia.hoy { border-color: var(--bs-primary); }
+  .pf-mp-cal-num { font-weight: 700; color: var(--bs-secondary-color); }
+  .pf-mp-cal-evento { display: block; margin-top: 3px; padding: 2px 4px; border-radius: 5px; background: #fff0ac; color: #6b501d; font-size: .68rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: none; }
+  .pf-mp-cal-evento.hecha { background: #e2f1e6; color: #286840; text-decoration: line-through; }
+  @media (max-width: 575.98px) { .pf-mp-cal-dia { min-height: 54px; padding: 2px; } .pf-mp-cal-evento { font-size: .6rem; } }
 </style>
 
 <div class="pf-mp" id="pfMiProceso">
 <?php if ($mpCambioId && !$mpCambio): ?>
   <div class="alert alert-warning">No encontramos ese cambio. <a href="<?= $mpBase ?>">Volver a Mi Proceso</a></div>
 
+<?php elseif ($mpVista === 'calendario'):
+  /* ----------------------------- CALENDARIO ----------------------------- */
+  $mes = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string) ($_GET['mes'] ?? '')) ? (string) $_GET['mes'] : date('Y-m');
+  $primero = new DateTime($mes . '-01');
+  $diasMes = (int) $primero->format('t');
+  $desfase = ((int) $primero->format('N')) - 1;
+  $anterior = (clone $primero)->modify('-1 month')->format('Y-m');
+  $siguiente = (clone $primero)->modify('+1 month')->format('Y-m');
+  $mesesNombres = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+  $programadas = wizard_procesos_acciones_programadas($mpProcesos);
+  $porDia = [];
+  foreach ($programadas as $a) if (substr((string) $a['fecha'], 0, 7) === $mes) $porDia[(int) substr((string) $a['fecha'], 8, 2)][] = $a;
+  $proximas = array_values(array_filter($programadas, static fn($a) => $a['fecha'] >= date('Y-m-d') && $a['estado'] !== 'realizada'));
+  $hoy = date('Y-m-d');
+?>
+  <div class="small text-muted mb-2"><a href="<?= $mpBase ?>">Mi Proceso</a> → Calendario</div>
+  <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
+    <div><h1 class="h2 fw-bold mb-1">Calendario de acciones</h1><p class="text-muted mb-0">Tareas y eventos de tus cambios que tienen fecha.</p></div>
+    <a class="btn btn-outline-secondary" href="<?= $mpBase ?>">← Mi Proceso</a>
+  </div>
+  <div class="row g-3">
+    <div class="col-lg-8">
+      <section class="pf-mp-fila p-3 p-md-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h2 class="h5 fw-bold mb-0 text-capitalize"><?= $mpH($mesesNombres[(int) $primero->format('n') - 1] . ' ' . $primero->format('Y')) ?></h2>
+          <div class="btn-group">
+            <a class="btn btn-sm btn-outline-secondary" href="<?= $mpBase ?>&amp;vista=calendario&amp;mes=<?= $anterior ?>" aria-label="Mes anterior">←</a>
+            <a class="btn btn-sm btn-outline-secondary" href="<?= $mpBase ?>&amp;vista=calendario">Hoy</a>
+            <a class="btn btn-sm btn-outline-secondary" href="<?= $mpBase ?>&amp;vista=calendario&amp;mes=<?= $siguiente ?>" aria-label="Mes siguiente">→</a>
+          </div>
+        </div>
+        <div class="pf-mp-cal" role="grid" aria-label="Acciones del mes">
+          <?php foreach (['L','M','M','J','V','S','D'] as $d): ?><div class="pf-mp-cal-cab" role="columnheader"><?= $d ?></div><?php endforeach; ?>
+          <?php for ($i = 0; $i < $desfase; $i++): ?><div class="pf-mp-cal-dia vacio"></div><?php endfor; ?>
+          <?php for ($d = 1; $d <= $diasMes; $d++): $fechaDia = $mes . '-' . str_pad((string) $d, 2, '0', STR_PAD_LEFT); ?>
+            <div class="pf-mp-cal-dia<?= $fechaDia === $hoy ? ' hoy' : '' ?>" role="gridcell">
+              <span class="pf-mp-cal-num"><?= $d ?></span>
+              <?php foreach ($porDia[$d] ?? [] as $a): ?>
+                <a class="pf-mp-cal-evento<?= $a['estado'] === 'realizada' ? ' hecha' : '' ?>" href="<?= $mpH($mpUrlCambio((int) $a['proceso_id'])) ?>" title="<?= $mpH($a['descripcion'] . ' · ' . $a['cambio']) ?>"><?= !empty($a['hora']) ? $mpH(substr((string) $a['hora'], 0, 5)) . ' ' : '' ?><?= $mpH($a['descripcion']) ?></a>
+              <?php endforeach; ?>
+            </div>
+          <?php endfor; ?>
+        </div>
+      </section>
+      <section class="pf-mp-fila p-3 p-md-4 mt-3">
+        <h2 class="h5 fw-bold">Próximas acciones</h2>
+        <?php if (!$proximas): ?><p class="text-muted small mb-0">No hay acciones con fecha por venir. Prográmalas desde el detalle de cada cambio, en la columna «Fecha y hora».</p><?php endif; ?>
+        <?php foreach ($proximas as $a): ?>
+          <div class="border rounded-3 p-3 mb-2">
+            <div class="fw-semibold"><?= $mpH($a['descripcion']) ?><?= $a['tipo'] === 'evento' ? ' <span class="badge text-bg-light border">Evento</span>' : '' ?></div>
+            <div class="small text-muted"><a class="text-muted" href="<?= $mpH($mpUrlCambio((int) $a['proceso_id'])) ?>"><?= $mpH($a['cambio']) ?></a> · <?= $mpH(wizard_procesos_fecha_accion($a)) ?></div>
+            <div class="d-flex flex-wrap gap-2 mt-2">
+              <a class="btn btn-sm btn-outline-secondary" href="../backend/mi_proceso_ics.php?accion_id=<?= (int) $a['id'] ?>">Descargar .ics</a>
+              <a class="btn btn-sm btn-outline-secondary" href="<?= $mpH(wizard_procesos_google_calendar_url($a, (string) $a['cambio'])) ?>" target="_blank" rel="noopener">Abrir en Google Calendar</a>
+            </div>
+          </div>
+        <?php endforeach; ?>
+      </section>
+    </div>
+    <aside class="col-lg-4">
+      <div class="pf-mp-fila p-3">
+        <h2 class="h6 fw-bold">Llévalo a tu calendario</h2>
+        <p class="small text-muted">Descarga tus acciones con fecha e impórtalas en Google Calendar, Apple o Outlook. Es una copia: si cambias una fecha aquí, vuelve a descargarla.</p>
+        <?php if ($programadas): ?><a class="btn btn-sm btn-primary" href="../backend/mi_proceso_ics.php?todas=1">Descargar todas (.ics)</a><?php endif; ?>
+      </div>
+    </aside>
+  </div>
+
 <?php elseif ($mpCambio):
   /* ------------------------------ DETALLE ------------------------------ */
   $p = $mpCambio;
   $historial = wizard_procesos_historial($conn, (int) $p['id'], $usuarioPerfilId);
+  $agenda = array_slice(array_values(array_filter(wizard_procesos_acciones_programadas([$p]), static fn($a) => $a['fecha'] >= date('Y-m-d') && $a['estado'] !== 'realizada')), 0, 4);
+  $nAcciones = count(array_filter($p['acciones'], static fn($a) => $a['estado'] !== 'descartada'));
 ?>
-  <a class="btn btn-link px-0 fw-semibold" href="<?= $mpDesde ? $mpH($mpUrlArea($p['area'])) : $mpBase ?>">← Volver<?= $mpDesde ? ' al área' : ' a Mi Proceso' ?></a>
-  <article class="pf-mp-fila p-3 p-md-4 mt-2">
-    <div class="d-flex flex-wrap align-items-center gap-2 small">
-      <a class="badge rounded-pill text-bg-light border text-decoration-none" href="<?= $mpH($mpUrlArea($p['area'])) ?>"><?= $mpH($p['area']) ?></a>
-      <?= $mpChipEstado($p) ?>
-      <?php if (empty($p['confirmado_at'])): ?><span class="badge text-bg-warning">Por confirmar</span><?php endif; ?>
-      <span class="text-muted"><?= $mpH($mpAcciones($p)) ?></span>
-    </div>
-    <div class="d-flex align-items-start justify-content-between gap-3 mt-3">
-      <div>
-        <div class="pf-mp-kicker">Detalle del cambio</div>
-        <h2 class="pf-mp-titulo-detalle mb-0 mt-1"><?= $mpH($p['cambio']) ?></h2>
-      </div>
-      <div class="dropdown flex-shrink-0">
-        <button class="btn btn-outline-secondary" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Más opciones del cambio">⋯</button>
-        <ul class="dropdown-menu dropdown-menu-end">
-          <li><button class="dropdown-item" type="button" data-mp-panel="mpEditar">Editar cambio</button></li>
-          <li><button class="dropdown-item" type="button" data-mp-panel="mpOrigen">Editar cómo llegó este cambio a mi atención</button></li>
-          <li><button class="dropdown-item" type="button" data-mp-panel="mpHistorial">Ver historial</button></li>
-        </ul>
-      </div>
-    </div>
-
-    <form class="pf-mp-panel pf-mp-form mt-3" id="mpEditar" data-operacion="actualizar_proceso" hidden>
-      <input type="hidden" name="proceso_id" value="<?= (int) $p['id'] ?>">
-      <h3 class="h6 fw-bold">Editar cambio</h3>
-      <div class="row g-3">
-        <div class="col-md-6"><label class="form-label small fw-semibold" for="mpArea">Área</label><?= $mpCampoArea((string) $p['area'], 'mpArea') ?></div>
-        <div class="col-md-6"><label class="form-label small fw-semibold" for="mpEstado">Estado de mi proceso</label>
-          <select class="form-select" name="estado" id="mpEstado"><?php
-            $estados = wizard_procesos_opciones('estado');
-            if (!isset($estados[$p['estado']])) $estados[$p['estado']] = wizard_procesos_etiqueta('estado_todos', $p['estado']);
-            foreach ($estados as $v => $t): ?><option value="<?= $mpH($v) ?>"<?= $p['estado'] === $v ? ' selected' : '' ?>><?= $mpH($t) ?></option><?php endforeach; ?></select></div>
-        <div class="col-md-6"><label class="form-label small fw-semibold" for="mpAvance">¿En qué estado considero que está este cambio?</label><select class="form-select" name="avance" id="mpAvance"><?= $mpOpciones('avance', $p['avance']) ?></select></div>
-        <div class="col-md-6"><label class="form-label small fw-semibold" for="mpConv">¿Qué tan conveniente me parece este cambio?</label><select class="form-select" name="conveniencia" id="mpConv"><?= $mpOpciones('conveniencia', $p['conveniencia']) ?></select></div>
-        <div class="col-12"><label class="form-label small fw-semibold" for="mpCambioTxt">Cambio</label><input class="form-control" name="cambio" id="mpCambioTxt" maxlength="500" required value="<?= $mpH($p['cambio']) ?>"></div>
-        <div class="col-12"><label class="form-label small fw-semibold" for="mpParaQue">Para qué quiero este cambio</label><textarea class="form-control" name="motivacion" id="mpParaQue" rows="2" maxlength="2000"><?= $mpH($p['motivacion']) ?></textarea></div>
-        <div class="col-12"><label class="form-label small fw-semibold" for="mpContexto">Contexto adicional <span class="text-muted fw-normal">(opcional)</span></label><textarea class="form-control" name="contexto" id="mpContexto" rows="2" maxlength="2000"><?= $mpH($p['contexto']) ?></textarea></div>
-      </div>
-      <div class="d-flex gap-2 mt-3"><button class="btn btn-primary" type="submit">Guardar cambios</button><button class="btn btn-outline-secondary" type="button" data-mp-cerrar>Cancelar</button></div>
-    </form>
-
-    <form class="pf-mp-panel pf-mp-form mt-3" id="mpOrigen" data-operacion="actualizar_origen" hidden>
-      <input type="hidden" name="proceso_id" value="<?= (int) $p['id'] ?>">
-      <h3 class="h6 fw-bold mb-1">Cómo llegó este cambio a mi atención</h3>
-      <p class="small text-muted">Describe el inicio del foco. No sustituye el origen del Wizard o del instrumento.</p>
-      <label class="form-label small fw-semibold" for="mpOrigenFoco">Contexto de inicio</label>
-      <select class="form-select mb-2" name="origen_foco" id="mpOrigenFoco"><option value="">Sin indicar</option><?php foreach (wizard_procesos_opciones('origen_foco') as $v => $t): ?><option value="<?= $mpH($v) ?>"<?= $p['origen_foco'] === $v ? ' selected' : '' ?>><?= $mpH($t) ?></option><?php endforeach; ?></select>
-      <label class="form-label small fw-semibold" for="mpOrigenNota">Nota sobre el inicio <span class="text-muted fw-normal">(opcional)</span></label>
-      <textarea class="form-control" name="origen_foco_nota" id="mpOrigenNota" rows="2" maxlength="2000"><?= $mpH($p['origen_foco_nota']) ?></textarea>
-      <div class="d-flex gap-2 mt-3"><button class="btn btn-primary" type="submit">Guardar contexto</button><button class="btn btn-outline-secondary" type="button" data-mp-cerrar>Cancelar</button></div>
-    </form>
-
-    <div class="row g-2 mt-3">
-      <div class="col-md-4"><div class="pf-mp-metrica"><small>Satisfacción con esta área de mi vida</small><strong><?= $mpH(wizard_procesos_etiqueta('satisfaccion', $mpSatisfaccion((string) $p['area']))) ?></strong></div></div>
-      <div class="col-md-4"><div class="pf-mp-metrica"><small>¿En qué estado considero que está este cambio?</small><strong><?= $mpH(wizard_procesos_etiqueta('avance', $p['avance'])) ?></strong></div></div>
-      <div class="col-md-4"><div class="pf-mp-metrica"><small>¿Qué tan conveniente me parece este cambio?</small><strong><?= $mpH(wizard_procesos_etiqueta('conveniencia', $p['conveniencia'])) ?></strong></div></div>
-    </div>
-  </article>
-
-  <section class="mt-4" id="mpHistorial" hidden>
-    <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2 mb-2"><h3 class="h5 fw-bold mb-0">Historial del cambio</h3><span class="small text-muted">Las valoraciones pueden cambiar con el tiempo.</span></div>
-    <?php if (!$historial): ?><p class="text-muted small">Todavía no hay movimientos registrados.</p><?php endif; ?>
-    <ul class="list-group list-group-flush">
-      <?php foreach ($historial as $h): ?>
-        <li class="list-group-item px-0 d-flex flex-column flex-sm-row gap-sm-3"><strong class="small text-nowrap" style="min-width:7rem"><?= $mpH(date('d/m/Y', strtotime($h['created_at']))) ?></strong><span class="small text-muted"><?= $mpH($h['descripcion']) ?></span></li>
-      <?php endforeach; ?>
-    </ul>
-  </section>
-
-  <section class="mt-4">
-    <h3 class="h5 fw-bold mb-2">Para qué quiero este cambio</h3>
-    <?php if (trim((string) $p['motivacion']) !== ''): ?>
-      <p class="mb-0"><?= nl2br($mpH($p['motivacion'])) ?></p>
-    <?php else: ?>
-      <p class="text-muted small mb-0">Aún no lo has nombrado. Puedes escribirlo en «Editar cambio» o en los instrumentos del curso que lo piden.</p>
-    <?php endif; ?>
-  </section>
-
-  <section class="mt-4">
-    <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2 mb-2"><h3 class="h5 fw-bold mb-0">Contexto del cambio</h3><span class="small text-muted">Dos fuentes distintas, visibles por separado.</span></div>
-    <div class="pf-mp-fila p-3 d-flex flex-wrap justify-content-between gap-2">
-      <div>
-        <div class="small text-uppercase fw-bold text-muted">Cómo llegó este cambio a mi atención</div>
-        <p class="fw-semibold mb-0 mt-1"><?= $p['origen_foco'] ? $mpH(wizard_procesos_etiqueta('origen_foco', $p['origen_foco'])) : '<span class="text-muted fw-normal">Sin indicar</span>' ?></p>
-        <?php if (trim((string) $p['origen_foco_nota']) !== ''): ?><p class="small text-muted mb-0 mt-1"><?= nl2br($mpH($p['origen_foco_nota'])) ?></p><?php endif; ?>
-      </div>
-      <button class="btn btn-outline-secondary btn-sm align-self-start" type="button" data-mp-panel="mpOrigen">Editar</button>
-    </div>
-    <div class="pf-mp-fila p-3 mt-2">
-      <div class="small text-uppercase fw-bold text-muted">Origen</div>
-      <p class="fw-semibold mb-0 mt-1"><?php
-        if (!empty($p['fuentes'])) {
-            foreach ($p['fuentes'] as $i => $f) echo ($i ? ', ' : '') . '<a href="' . $mpBase . '&amp;sesion=' . (int) $f['sesion_id'] . '">' . $mpH($f['wizard_titulo']) . '</a>';
-        } else {
-            echo $mpH($p['origen'] ?: 'Sin registro');
-        }
-      ?></p>
-      <p class="small text-muted mb-0 mt-1">Dónde se registró el cambio; no es la respuesta a cómo apareció en tu vida.</p>
-    </div>
-    <?php if (trim((string) $p['contexto']) !== ''): ?>
-      <div class="pf-mp-fila p-3 mt-2"><div class="small text-uppercase fw-bold text-muted">Contexto adicional</div><p class="mb-0 mt-1"><?= nl2br($mpH($p['contexto'])) ?></p></div>
-    <?php endif; ?>
-  </section>
-
-  <section class="mt-4">
-    <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2 mb-2"><h3 class="h5 fw-bold mb-0">Acciones específicas</h3><span class="small text-muted">Cada acción conserva su estado y su efecto percibido.</span></div>
-    <?php if (!$p['acciones']): ?><p class="small text-muted">Todavía no hay acciones registradas.</p><?php endif; ?>
-    <div class="d-grid gap-2">
-      <?php foreach ($p['acciones'] as $a): ?>
-        <div class="pf-mp-fila p-3 row g-2 align-items-center mx-0">
-          <div class="col-lg-6"><p class="fw-semibold mb-0"><?= $mpH($a['descripcion']) ?></p></div>
-          <div class="col-sm-6 col-lg-3"><label class="form-label small fw-bold text-muted mb-1" for="mpAccE<?= (int) $a['id'] ?>">Estado de la acción</label>
-            <select class="form-select form-select-sm" id="mpAccE<?= (int) $a['id'] ?>" data-mp-auto="actualizar_accion" data-accion-id="<?= (int) $a['id'] ?>" name="estado"><?= $mpOpciones('accion_estado', $a['estado'], false) ?></select></div>
-          <div class="col-sm-6 col-lg-3"><label class="form-label small fw-bold text-muted mb-1" for="mpAccF<?= (int) $a['id'] ?>">Efecto percibido sobre el cambio</label>
-            <select class="form-select form-select-sm" id="mpAccF<?= (int) $a['id'] ?>" data-mp-auto="actualizar_accion" data-accion-id="<?= (int) $a['id'] ?>" name="efectividad"><?= $mpOpciones('accion_efecto', $a['efectividad'], false) ?></select></div>
+  <div class="small text-muted mb-2">Mi Espacio → <a href="<?= $mpDesde ? $mpH($mpUrlArea($p['area'])) : $mpBase ?>"><?= $mpDesde ? $mpH($p['area']) : 'Mi Proceso' ?></a> → Detalle del cambio</div>
+  <div class="row g-3">
+    <div class="col-lg-8">
+      <section class="pf-mp-fila p-3 p-md-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+          <div style="min-width:0;max-width:44rem">
+            <div class="pf-mp-kicker"><a class="text-reset text-decoration-none" href="<?= $mpH($mpUrlArea($p['area'])) ?>"><?= $mpH($p['area']) ?></a> <span class="text-muted">·</span> Detalle del cambio</div>
+            <h1 class="pf-mp-titulo-detalle my-2"><?= $mpH($p['cambio']) ?></h1>
+            <div class="d-flex flex-wrap align-items-center gap-2 small">
+              <?= $mpChipEstado($p) ?>
+              <?php if (empty($p['confirmado_at'])): ?><span class="badge text-bg-warning">Por confirmar</span><?php endif; ?>
+              <span class="text-muted"><?= $nAcciones ?> <?= $nAcciones === 1 ? 'acción contemplada' : 'acciones contempladas' ?></span>
+            </div>
+          </div>
+          <div class="d-flex gap-2 flex-shrink-0">
+            <button class="btn btn-sm btn-outline-secondary" type="button" data-mp-panel="mpEditar">Editar cambio</button>
+            <a class="btn btn-sm btn-outline-secondary" href="<?= $mpDesde ? $mpH($mpUrlArea($p['area'])) : $mpBase ?>">← <?= $mpDesde ? 'Área' : 'Mi Proceso' ?></a>
+          </div>
         </div>
-      <?php endforeach; ?>
+
+        <form class="pf-mp-panel pf-mp-form mt-3" id="mpEditar" data-operacion="actualizar_proceso" hidden>
+          <input type="hidden" name="proceso_id" value="<?= (int) $p['id'] ?>">
+          <input type="hidden" name="motivacion" value="<?= $mpH($p['motivacion']) ?>">
+          <input type="hidden" name="avance" value="<?= $mpH($p['avance']) ?>">
+          <input type="hidden" name="conveniencia" value="<?= $mpH($p['conveniencia']) ?>">
+          <h2 class="h6 fw-bold">Editar cambio</h2>
+          <div class="row g-3">
+            <div class="col-12"><label class="form-label small fw-semibold" for="mpCambioTxt">Cambio</label><input class="form-control" name="cambio" id="mpCambioTxt" maxlength="500" required value="<?= $mpH($p['cambio']) ?>"></div>
+            <div class="col-md-6"><label class="form-label small fw-semibold" for="mpArea">Área</label><?= $mpCampoArea((string) $p['area'], 'mpArea') ?></div>
+            <div class="col-md-6"><label class="form-label small fw-semibold" for="mpEstado">Estado de mi proceso</label>
+              <select class="form-select" name="estado" id="mpEstado"><?php
+                $estados = wizard_procesos_opciones('estado');
+                if (!isset($estados[$p['estado']])) $estados[$p['estado']] = wizard_procesos_etiqueta('estado_todos', $p['estado']);
+                foreach ($estados as $v => $t): ?><option value="<?= $mpH($v) ?>"<?= $p['estado'] === $v ? ' selected' : '' ?>><?= $mpH($t) ?></option><?php endforeach; ?></select></div>
+            <div class="col-12"><label class="form-label small fw-semibold" for="mpContexto">Contexto adicional <span class="text-muted fw-normal">(opcional)</span></label><textarea class="form-control" name="contexto" id="mpContexto" rows="2" maxlength="2000"><?= $mpH($p['contexto']) ?></textarea></div>
+          </div>
+          <div class="d-flex gap-2 mt-3"><button class="btn btn-primary" type="submit">Guardar cambios</button><button class="btn btn-outline-secondary" type="button" data-mp-cerrar>Cancelar</button></div>
+        </form>
+
+        <div class="border-top mt-4 pt-3" id="mpParaQue">
+          <div class="d-flex justify-content-between align-items-center gap-2">
+            <h2 class="h6 fw-bold mb-0 text-secondary">Para qué quiero este cambio</h2>
+            <button class="btn btn-link btn-sm p-0" type="button" data-mp-para-que>Editar</button>
+          </div>
+          <div data-mp-para-que-vista>
+            <?php if (trim((string) $p['motivacion']) !== ''): ?>
+              <p class="fs-6 mb-0 mt-2" style="white-space:pre-wrap"><?= $mpH($p['motivacion']) ?></p>
+            <?php else: ?>
+              <p class="small text-muted mb-0 mt-2">Aún no has nombrado el para qué de este cambio.</p>
+            <?php endif; ?>
+          </div>
+          <form class="pf-mp-form mt-2" data-operacion="actualizar_para_que" data-mp-para-que-form hidden>
+            <input type="hidden" name="proceso_id" value="<?= (int) $p['id'] ?>">
+            <textarea class="form-control" name="motivacion" rows="3" maxlength="2000" aria-label="Para qué quiero este cambio"><?= $mpH($p['motivacion']) ?></textarea>
+            <div class="d-flex gap-2 mt-2"><button class="btn btn-sm btn-primary" type="submit">Guardar para qué</button><button class="btn btn-sm btn-outline-secondary" type="button" data-mp-para-que>Cancelar</button></div>
+          </form>
+        </div>
+
+        <div class="border-top mt-4 pt-3">
+          <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+            <div><h2 class="h5 fw-bold mb-1">Menú de acciones para participar</h2><p class="small text-muted mb-0">Toca el nombre para editar toda la acción; usa la fecha para programarla aquí mismo.</p></div>
+            <button class="btn btn-primary" type="button" data-bs-toggle="collapse" data-bs-target="#mpNuevaAccion" aria-expanded="false" aria-controls="mpNuevaAccion">+ Añadir acción</button>
+          </div>
+          <div class="collapse" id="mpNuevaAccion">
+            <form class="pf-mp-panel pf-mp-form mb-3" data-operacion="crear_accion">
+              <input type="hidden" name="proceso_id" value="<?= (int) $p['id'] ?>">
+              <label class="form-label small fw-semibold" for="mpNAccion">Acción que estás considerando</label>
+              <input class="form-control" id="mpNAccion" name="descripcion" required maxlength="700" placeholder="Por ejemplo, invitar a una persona">
+              <div class="row g-2 mt-1">
+                <div class="col-sm-4"><label class="form-label small fw-semibold" for="mpNTipo">Tipo</label><select class="form-select" id="mpNTipo" name="tipo"><?= $mpOpciones('accion_tipo', 'tarea', false) ?></select></div>
+                <div class="col-sm-4"><label class="form-label small fw-semibold" for="mpNFecha">Fecha (opcional)</label><input class="form-control" type="date" id="mpNFecha" name="fecha"></div>
+                <div class="col-sm-4"><label class="form-label small fw-semibold" for="mpNHora">Hora (opcional)</label><input class="form-control" type="time" id="mpNHora" name="hora"></div>
+              </div>
+              <div class="d-flex gap-2 mt-3"><button class="btn btn-sm btn-primary" type="submit">Añadir al menú</button><button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#mpNuevaAccion">Cancelar</button></div>
+            </form>
+          </div>
+          <?php if (!$p['acciones']): ?>
+            <div class="border rounded-3 p-4 text-center text-muted small">Todavía no hay acciones registradas. Puedes añadir una sin programarla.</div>
+          <?php else: ?>
+          <div class="table-responsive border rounded-3">
+            <table class="table align-middle mb-0 pf-mp-acciones">
+              <thead class="table-light"><tr><th style="width:48%">Acción considerada</th><th style="width:30%">Fecha y hora</th><th style="width:22%">Estado</th></tr></thead>
+              <tbody>
+              <?php foreach ($p['acciones'] as $a): $aid = (int) $a['id']; $tieneFecha = !empty($a['fecha']); ?>
+                <tr>
+                  <td>
+                    <button class="btn btn-link p-0 text-start fw-semibold text-body text-decoration-none pf-mp-accion-nombre" type="button" data-mp-editar-accion="<?= $aid ?>" aria-expanded="false" aria-controls="mpAccEd<?= $aid ?>" title="Editar toda la acción"><?= $mpH($a['descripcion']) ?></button>
+                    <?php if ($a['tipo'] === 'evento'): ?><span class="small text-muted"> · Evento</span><?php endif; ?>
+                  </td>
+                  <td class="position-relative">
+                    <button class="btn btn-sm w-100 text-start pf-mp-fecha-btn<?= $tieneFecha ? '' : ' text-muted' ?>" type="button" data-mp-fecha="<?= $aid ?>" data-fecha="<?= $mpH($a['fecha']) ?>" data-hora="<?= $mpH($a['hora'] ? substr((string) $a['hora'], 0, 5) : '') ?>" aria-haspopup="dialog" aria-expanded="false">
+                      <i class="bi bi-calendar3 me-1" aria-hidden="true"></i><span data-mp-fecha-texto><?= $tieneFecha ? $mpH(wizard_procesos_fecha_accion($a)) : 'Asignar fecha' ?></span>
+                    </button>
+                  </td>
+                  <td><select class="form-select form-select-sm border-0 bg-transparent px-1" aria-label="Estado de <?= $mpH($a['descripcion']) ?>" data-mp-auto="actualizar_accion" data-accion-id="<?= $aid ?>" name="estado"><?= $mpOpciones('accion_estado', $a['estado'], false) ?></select></td>
+                </tr>
+                <tr id="mpAccEd<?= $aid ?>" hidden>
+                  <td colspan="3" class="bg-body-tertiary">
+                    <form class="pf-mp-form" data-operacion="actualizar_accion">
+                      <input type="hidden" name="accion_id" value="<?= $aid ?>">
+                      <label class="form-label small fw-semibold" for="mpAccD<?= $aid ?>">Editar acción</label>
+                      <input class="form-control" id="mpAccD<?= $aid ?>" name="descripcion" required maxlength="700" value="<?= $mpH($a['descripcion']) ?>">
+                      <div class="row g-2 mt-1">
+                        <div class="col-sm-6 col-lg-3"><label class="form-label small fw-semibold" for="mpAccT<?= $aid ?>">Tipo</label><select class="form-select" id="mpAccT<?= $aid ?>" name="tipo"><?= $mpOpciones('accion_tipo', $a['tipo'], false) ?></select></div>
+                        <div class="col-sm-6 col-lg-3"><label class="form-label small fw-semibold" for="mpAccF<?= $aid ?>">Fecha</label><input class="form-control" type="date" id="mpAccF<?= $aid ?>" name="fecha" value="<?= $mpH($a['fecha']) ?>"></div>
+                        <div class="col-sm-6 col-lg-3"><label class="form-label small fw-semibold" for="mpAccH<?= $aid ?>">Hora</label><input class="form-control" type="time" id="mpAccH<?= $aid ?>" name="hora" value="<?= $mpH($a['hora'] ? substr((string) $a['hora'], 0, 5) : '') ?>"></div>
+                        <div class="col-sm-6 col-lg-3"><label class="form-label small fw-semibold" for="mpAccE<?= $aid ?>">Efecto percibido</label><select class="form-select" id="mpAccE<?= $aid ?>" name="efectividad"><?= $mpOpciones('accion_efecto', $a['efectividad'], false) ?></select></div>
+                      </div>
+                      <div class="d-flex flex-wrap gap-2 mt-3">
+                        <button class="btn btn-sm btn-primary" type="submit">Guardar cambios</button>
+                        <button class="btn btn-sm btn-outline-secondary" type="button" data-mp-editar-accion="<?= $aid ?>">Cerrar</button>
+                        <?php if ($tieneFecha): ?>
+                          <a class="btn btn-sm btn-outline-secondary" href="../backend/mi_proceso_ics.php?accion_id=<?= $aid ?>">Exportar .ics</a>
+                          <a class="btn btn-sm btn-outline-secondary" href="<?= $mpH(wizard_procesos_google_calendar_url($a, (string) $p['cambio'])) ?>" target="_blank" rel="noopener">Google Calendar</a>
+                        <?php else: ?>
+                          <span class="small text-muted align-self-center">Con fecha podrás llevarla a tu calendario.</span>
+                        <?php endif; ?>
+                      </div>
+                    </form>
+                  </td>
+                </tr>
+              <?php endforeach; ?>
+              </tbody>
+            </table>
+          </div>
+          <?php endif; ?>
+        </div>
+
+        <div class="border-top mt-4 pt-3">
+          <button class="btn w-100 d-flex justify-content-between align-items-center px-0 fw-semibold text-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#mpValoraciones" aria-expanded="false" aria-controls="mpValoraciones">
+            <span>Valoraciones del cambio y del área <small class="fw-normal">· Opcional, revísalas cuando quieras</small></span><span aria-hidden="true">▾</span>
+          </button>
+          <div class="collapse" id="mpValoraciones">
+            <div class="row g-3 mt-1">
+              <div class="col-md-6"><label class="form-label small fw-semibold" for="mpVSat">Satisfacción con esta área de mi vida</label><select class="form-select" id="mpVSat" data-mp-auto="valorar_area" data-area="<?= $mpH($p['area']) ?>"><?= $mpOpciones('satisfaccion', $mpSatisfaccion((string) $p['area'])) ?></select></div>
+              <div class="col-md-6"><label class="form-label small fw-semibold" for="mpVAv">¿En qué estado considero que está este cambio?</label><select class="form-select" id="mpVAv" data-mp-auto="valor_rapido" data-proceso-id="<?= (int) $p['id'] ?>" data-campo="avance"><?= $mpOpciones('avance', $p['avance']) ?></select></div>
+              <div class="col-md-6"><label class="form-label small fw-semibold" for="mpVCo">¿Qué tan conveniente me parece este cambio?</label><select class="form-select" id="mpVCo" data-mp-auto="valor_rapido" data-proceso-id="<?= (int) $p['id'] ?>" data-campo="conveniencia"><?= $mpOpciones('conveniencia', $p['conveniencia']) ?></select></div>
+              <div class="col-md-6"><label class="form-label small fw-semibold" for="mpVEs">Estado de mi proceso</label><select class="form-select" id="mpVEs" data-mp-auto="valor_rapido" data-proceso-id="<?= (int) $p['id'] ?>" data-campo="estado"><?php
+                $estados = wizard_procesos_opciones('estado');
+                if (!isset($estados[$p['estado']])) $estados[$p['estado']] = wizard_procesos_etiqueta('estado_todos', $p['estado']);
+                foreach ($estados as $v => $t): ?><option value="<?= $mpH($v) ?>"<?= $p['estado'] === $v ? ' selected' : '' ?>><?= $mpH($t) ?></option><?php endforeach; ?></select></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="pf-mp-fila p-3 p-md-4 mt-3">
+        <button class="btn w-100 d-flex justify-content-between align-items-center px-0 fw-semibold text-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#mpContextoCambio" aria-expanded="false" aria-controls="mpContextoCambio">
+          <span>Contexto del cambio <small class="fw-normal">· Cómo llegó a mi atención e historial</small></span><span aria-hidden="true">▾</span>
+        </button>
+        <div class="collapse" id="mpContextoCambio">
+          <form class="pf-mp-form mt-3" data-operacion="actualizar_origen">
+            <input type="hidden" name="proceso_id" value="<?= (int) $p['id'] ?>">
+            <label class="form-label small fw-semibold" for="mpOrigenFoco">Cómo llegó este cambio a mi atención</label>
+            <select class="form-select mb-2" name="origen_foco" id="mpOrigenFoco"><option value="">Sin indicar</option><?php foreach (wizard_procesos_opciones('origen_foco') as $v => $t): ?><option value="<?= $mpH($v) ?>"<?= $p['origen_foco'] === $v ? ' selected' : '' ?>><?= $mpH($t) ?></option><?php endforeach; ?></select>
+            <textarea class="form-control" name="origen_foco_nota" rows="2" maxlength="2000" placeholder="Nota sobre el inicio (opcional)" aria-label="Nota sobre el inicio"><?= $mpH($p['origen_foco_nota']) ?></textarea>
+            <button class="btn btn-sm btn-outline-primary mt-2" type="submit">Guardar contexto</button>
+          </form>
+          <p class="small text-muted mt-3 mb-1">Origen: <?php
+            if (!empty($p['fuentes'])) {
+                foreach ($p['fuentes'] as $i => $f) echo ($i ? ', ' : '') . '<a href="' . $mpBase . '&amp;sesion=' . (int) $f['sesion_id'] . '">' . $mpH($f['wizard_titulo']) . '</a>';
+            } else {
+                echo $mpH($p['origen'] ?: 'Sin registro');
+            }
+          ?></p>
+          <?php if (trim((string) $p['contexto']) !== ''): ?><p class="small mb-1"><strong>Contexto adicional:</strong> <?= nl2br($mpH($p['contexto'])) ?></p><?php endif; ?>
+          <h3 class="h6 fw-bold mt-3">Historial del cambio</h3>
+          <?php if (!$historial): ?><p class="text-muted small mb-0">Todavía no hay movimientos registrados.</p><?php endif; ?>
+          <?php foreach ($historial as $h): ?>
+            <div class="border-start border-3 border-warning-subtle ps-3 py-1 small text-muted"><strong class="text-body"><?= $mpH(date('d/m/Y', strtotime($h['created_at']))) ?></strong> — <?= $mpH($h['descripcion']) ?></div>
+          <?php endforeach; ?>
+        </div>
+      </section>
     </div>
-    <form class="pf-mp-form d-flex gap-2 mt-3" data-operacion="crear_accion">
-      <input type="hidden" name="proceso_id" value="<?= (int) $p['id'] ?>">
-      <input class="form-control" name="descripcion" required maxlength="700" placeholder="Añadir una acción concreta" aria-label="Nueva acción">
-      <button class="btn btn-outline-primary flex-shrink-0" type="submit">+ Añadir acción</button>
-    </form>
-  </section>
+
+    <aside class="col-lg-4">
+      <div class="pf-mp-fila p-3">
+        <h2 class="h6 fw-bold">Agenda de acciones</h2>
+        <?php if (!$agenda): ?><p class="small text-muted">Todavía no has programado acciones de este cambio. Si lo deseas, asígnales fecha y hora.</p><?php endif; ?>
+        <?php foreach ($agenda as $a): ?>
+          <div class="d-flex justify-content-between gap-2 border-top py-2 small"><span><?= $mpH($a['descripcion']) ?></span><span class="text-muted text-nowrap"><?= $mpH(wizard_procesos_fecha_accion($a)) ?></span></div>
+        <?php endforeach; ?>
+        <a class="btn btn-sm btn-outline-secondary mt-1" href="<?= $mpBase ?>&amp;vista=calendario"><i class="bi bi-calendar3" aria-hidden="true"></i> Ver calendario</a>
+      </div>
+      <div class="pf-mp-fila p-3 mt-3">
+        <h2 class="h6 fw-bold">Continuar la reflexión</h2>
+        <p class="small text-muted mb-0">Cuando un instrumento del curso te pida el «para qué», puedes elegir este cambio: tu respuesta se guarda aquí, sin sustituir la de otros cambios.</p>
+      </div>
+    </aside>
+  </div>
 
 <?php elseif ($mpArea !== ''):
   /* -------------------------------- ÁREA -------------------------------- */
@@ -278,7 +435,10 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
       <h2 class="h4 fw-bold mb-1">Cambios en los que estoy trabajando</h2>
       <p class="text-muted small mb-0">Abre un cambio para ver su detalle, o usa ⋮ para valorarlo rápido.</p>
     </div>
-    <button class="btn btn-primary" type="button" data-bs-toggle="collapse" data-bs-target="#mpNuevo" aria-expanded="false" aria-controls="mpNuevo">+ Añadir cambio</button>
+    <div class="d-flex gap-2 flex-wrap">
+      <a class="btn btn-outline-secondary" href="<?= $mpBase ?>&amp;vista=calendario"><i class="bi bi-calendar3" aria-hidden="true"></i> Calendario</a>
+      <button class="btn btn-primary" type="button" data-bs-toggle="collapse" data-bs-target="#mpNuevo" aria-expanded="false" aria-controls="mpNuevo">+ Añadir cambio</button>
+    </div>
   </div>
 
   <div class="collapse mt-3" id="mpNuevo">
@@ -412,6 +572,8 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
       datos.set('operacion', sel.dataset.mpAuto);
       if (sel.dataset.mpAuto === 'valor_rapido') {
         datos.set('proceso_id', sel.dataset.procesoId); datos.set('campo', sel.dataset.campo); datos.set('valor', sel.value);
+      } else if (sel.dataset.mpAuto === 'valorar_area') {
+        datos.set('area', sel.dataset.area); datos.set('satisfaccion', sel.value);
       } else {
         datos.set('accion_id', sel.dataset.accionId); datos.set(sel.name, sel.value);
       }
@@ -424,6 +586,128 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
         avisar(err.message || 'No se pudo guardar.', true);
       });
     });
+  });
+
+  // «Para qué» editable en línea.
+  raiz.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-mp-para-que]');
+    if (!b) return;
+    var caja = document.getElementById('mpParaQue');
+    var form = caja.querySelector('[data-mp-para-que-form]');
+    var abrir = form.hidden;
+    form.hidden = !abrir;
+    caja.querySelector('[data-mp-para-que-vista]').hidden = abrir;
+    caja.querySelector('button[data-mp-para-que]').textContent = abrir ? 'Cancelar' : 'Editar';
+    if (abrir) form.querySelector('textarea').focus();
+  });
+
+  // Nombre de la acción → fila con la edición completa.
+  raiz.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-mp-editar-accion]');
+    if (!b) return;
+    var fila = document.getElementById('mpAccEd' + b.dataset.mpEditarAccion);
+    fila.hidden = !fila.hidden;
+    raiz.querySelectorAll('[data-mp-editar-accion="' + b.dataset.mpEditarAccion + '"][aria-expanded]').forEach(function (x) { x.setAttribute('aria-expanded', fila.hidden ? 'false' : 'true'); });
+    if (!fila.hidden) fila.querySelector('input[name=descripcion]').focus();
+  });
+
+  // Fecha y hora de una acción: selector propio (calendario del mes + hora opcional).
+  var MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+  var pop = null, popBoton = null, popMes = null;
+  function dos(n) { return (n < 10 ? '0' : '') + n; }
+  function isoHoy() { var d = new Date(); return d.getFullYear() + '-' + dos(d.getMonth() + 1) + '-' + dos(d.getDate()); }
+  function cerrarPop(devolverFoco) {
+    if (!pop) return;
+    pop.remove(); pop = null;
+    if (popBoton) { popBoton.setAttribute('aria-expanded', 'false'); if (devolverFoco !== false) popBoton.focus(); }
+    popBoton = null;
+  }
+  function guardarFecha(fecha, hora) {
+    var b = popBoton;
+    var datos = new FormData();
+    datos.set('operacion', 'actualizar_accion');
+    datos.set('accion_id', b.dataset.mpFecha);
+    datos.set('fecha', fecha); datos.set('hora', fecha ? hora : '');
+    return enviar(datos).then(function (j) {
+      b.dataset.fecha = fecha; b.dataset.hora = fecha ? hora : '';
+      b.querySelector('[data-mp-fecha-texto]').textContent = j.fecha_texto || 'Asignar fecha';
+      b.classList.toggle('text-muted', !fecha);
+      var fila = document.getElementById('mpAccEd' + b.dataset.mpFecha);
+      if (fila) { fila.querySelector('input[name=fecha]').value = fecha; fila.querySelector('input[name=hora]').value = fecha ? hora : ''; }
+      avisar(fecha ? 'Acción programada: ' + j.fecha_texto + '.' : 'Se quitó la fecha.', false);
+    }).catch(function (err) { avisar(err.message || 'No se pudo guardar la fecha.', true); });
+  }
+  function pintarPop() {
+    var b = popBoton, fecha = b.dataset.fecha || '', hora = b.dataset.hora || '';
+    var y = +popMes.slice(0, 4), m = +popMes.slice(5, 7);
+    var desfase = (new Date(y, m - 1, 1).getDay() + 6) % 7, dias = new Date(y, m, 0).getDate(), hoy = isoHoy();
+    var celdas = ['lu','ma','mi','ju','vi','sá','do'].map(function (d) { return '<span>' + d + '</span>'; }).join('');
+    for (var i = 0; i < desfase; i++) celdas += '<span></span>';
+    for (var d = 1; d <= dias; d++) {
+      var iso = y + '-' + dos(m) + '-' + dos(d);
+      celdas += '<button type="button" data-dia="' + iso + '" class="' + (iso === fecha ? 'elegido ' : '') + (iso === hoy ? 'hoy' : '') + '" aria-label="' + d + ' de ' + MESES[m - 1] + '"' + (iso === fecha ? ' aria-pressed="true"' : '') + '>' + d + '</button>';
+    }
+    pop.innerHTML =
+      '<input type="date" class="form-control form-control-sm mb-2" aria-label="Fecha de la acción" data-pop-fecha value="' + fecha + '">' +
+      '<div class="d-flex justify-content-between align-items-center mb-1"><strong class="small text-capitalize">' + MESES[m - 1] + ' ' + y + '</strong>' +
+      '<div class="btn-group btn-group-sm"><button type="button" class="btn btn-light" data-pop="hoy">Hoy</button><button type="button" class="btn btn-light" data-pop="prev" aria-label="Mes anterior">‹</button><button type="button" class="btn btn-light" data-pop="next" aria-label="Mes siguiente">›</button></div></div>' +
+      '<div class="pf-mp-pop-dias">' + celdas + '</div>' +
+      '<div class="border-top mt-2 pt-2 d-grid gap-2 small">' +
+      '<label class="d-flex justify-content-between align-items-center">Incluir la hora <input type="checkbox" class="form-check-input m-0" data-pop-con-hora' + (hora ? ' checked' : '') + (fecha ? '' : ' disabled') + '></label>' +
+      (hora ? '<div class="d-flex align-items-center gap-2"><span class="text-muted">Hora</span><input type="time" class="form-control form-control-sm" data-pop-hora value="' + hora + '"></div>' : '') +
+      '<div class="d-flex justify-content-between"><button type="button" class="btn btn-link btn-sm p-0" data-pop="borrar">Borrar fecha y hora</button><button type="button" class="btn btn-sm btn-outline-secondary" data-pop="cerrar">Cerrar</button></div></div>';
+  }
+  function ubicarPop() {
+    var r = popBoton.getBoundingClientRect(), ancho = pop.offsetWidth;
+    var izq = Math.max(8, Math.min(r.left + window.scrollX, window.scrollX + document.documentElement.clientWidth - ancho - 8));
+    pop.style.left = izq + 'px';
+    pop.style.top = (r.bottom + window.scrollY + 4) + 'px';
+  }
+  function clicEnPop(e) {
+    var dia = e.target.closest('[data-dia]');
+    if (dia) { guardarFecha(dia.dataset.dia, popBoton.dataset.hora).then(pintarPop); return; }
+    var accion = e.target.closest('[data-pop]');
+    if (!accion) return;
+    var a = accion.dataset.pop, y = +popMes.slice(0, 4), m = +popMes.slice(5, 7);
+    if (a === 'prev' || a === 'next') { var n = new Date(y, m - 1 + (a === 'next' ? 1 : -1), 1); popMes = n.getFullYear() + '-' + dos(n.getMonth() + 1); pintarPop(); }
+    else if (a === 'hoy') { guardarFecha(isoHoy(), popBoton.dataset.hora).then(function () { popMes = isoHoy().slice(0, 7); pintarPop(); }); }
+    else if (a === 'borrar') { guardarFecha('', '').then(function () { cerrarPop(); }); }
+    else if (a === 'cerrar') cerrarPop();
+  }
+  function cambioEnPop(e) {
+    var t = e.target;
+    if (t.hasAttribute('data-pop-fecha')) { if (t.value) { popMes = t.value.slice(0, 7); guardarFecha(t.value, popBoton.dataset.hora).then(pintarPop); } }
+    else if (t.hasAttribute('data-pop-con-hora')) { guardarFecha(popBoton.dataset.fecha, t.checked ? '09:00' : '').then(pintarPop); }
+    else if (t.hasAttribute('data-pop-hora') && t.value) { guardarFecha(popBoton.dataset.fecha, t.value); }
+  }
+  raiz.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-mp-fecha]');
+    if (!b) return;
+    var mismo = popBoton === b;
+    cerrarPop(false);
+    if (mismo) return;
+    popBoton = b;
+    popMes = (b.dataset.fecha || isoHoy()).slice(0, 7);
+    // Va en <body>: dentro de la tabla (con desplazamiento) quedaría recortado en celular.
+    pop = document.createElement('div');
+    pop.className = 'pf-mp-pop';
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', 'Programar acción');
+    pop.addEventListener('click', clicEnPop);
+    pop.addEventListener('change', cambioEnPop);
+    pop.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') cerrarPop(); });
+    document.body.appendChild(pop);
+    b.setAttribute('aria-expanded', 'true');
+    pintarPop();
+    ubicarPop();
+    var foco = pop.querySelector('button.elegido') || pop.querySelector('button.hoy') || pop.querySelector('[data-pop-fecha]');
+    if (foco) foco.focus();
+  });
+  window.addEventListener('resize', function () { if (pop) ubicarPop(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && pop) cerrarPop(); });
+  // Clic fuera del selector: se cierra sin robar el foco.
+  document.addEventListener('mousedown', function (e) {
+    if (pop && !pop.contains(e.target) && !e.target.closest('[data-mp-fecha]')) cerrarPop(false);
   });
 
   // Filtro por área (pantalla principal).

@@ -22,6 +22,9 @@ const LECCION_INSTRUMENTO_CARPETA_IMAGENES = 'uploads/leccion_instrumento/';
 const LECCION_INSTRUMENTO_VARIABLES_MP = [
     'mp_area' => 'texto_corto', 'mp_cambio' => 'texto_largo', 'mp_para_que' => 'texto_largo',
     'mp_acciones' => 'lista_textos', 'mp_avance' => 'texto_corto', 'mp_conveniencia' => 'texto_corto',
+    // (2026-11-27) más datos del cambio activo
+    'mp_estado' => 'texto_corto', 'mp_satisfaccion_area' => 'texto_corto', 'mp_proxima_accion' => 'texto_corto',
+    'mp_fecha_proxima_accion' => 'texto_corto', 'mp_accion_elegida' => 'texto_corto',
 ];
 
 function leccion_instrumento_asegurar_esquema(mysqli $conn): void
@@ -73,6 +76,12 @@ function leccion_instrumento_asegurar_esquema(mysqli $conn): void
     $existe = $conn->query("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
         AND TABLE_NAME = 'leccion_instrumento_estado' AND COLUMN_NAME = 'proceso_activo_id'")->fetch_row();
     if (!$existe && !$conn->query('ALTER TABLE leccion_instrumento_estado ADD COLUMN proceso_activo_id INT UNSIGNED DEFAULT NULL')) {
+        throw new RuntimeException('No se pudo preparar el instrumento: ' . $conn->error);
+    }
+    // Acción del cambio activo que el estudiante eligió en el componente «Acciones».
+    $existe = $conn->query("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'leccion_instrumento_estado' AND COLUMN_NAME = 'accion_elegida_id'")->fetch_row();
+    if (!$existe && !$conn->query('ALTER TABLE leccion_instrumento_estado ADD COLUMN accion_elegida_id INT UNSIGNED DEFAULT NULL')) {
         throw new RuntimeException('No se pudo preparar el instrumento: ' . $conn->error);
     }
     $preparado = true;
@@ -465,7 +474,8 @@ function leccion_instrumento_normalizar($entrada): array
         $cambioActivo = null;
         if (!empty($paginaEntrada['cambio_activo'])) {
             $c = is_array($paginaEntrada['cambio_activo']) ? $paginaEntrada['cambio_activo'] : [];
-            $cambioActivo = ['selector' => !empty($c['selector']), 'fija' => !empty($c['fija'])];
+            // selector: elegir otro cambio · areas: filtrar esa lista por área · acciones: elegir una acción del cambio · fija: tarjeta visible al bajar
+            $cambioActivo = ['selector' => !empty($c['selector']), 'fija' => !empty($c['fija']), 'areas' => !empty($c['areas']), 'acciones' => !empty($c['acciones'])];
         }
         $paginas[] = [
             'key' => $pKey,
@@ -641,6 +651,12 @@ function leccion_instrumento_mapa_variables(array $documento, array $valores): a
         $mapa['mp_acciones'] = ['texto' => $acciones ? implode(', ', $acciones) : '—', 'items' => $acciones ?: null];
         $mapa['mp_avance'] = ['texto' => $mp ? wizard_procesos_etiqueta('avance', $mp['avance'] ?? null) : '—', 'items' => null];
         $mapa['mp_conveniencia'] = ['texto' => $mp ? wizard_procesos_etiqueta('conveniencia', $mp['conveniencia'] ?? null) : '—', 'items' => null];
+        $mapa['mp_estado'] = ['texto' => $mp ? wizard_procesos_etiqueta('estado_todos', $mp['estado'] ?? null) : '—', 'items' => null];
+        $mapa['mp_satisfaccion_area'] = ['texto' => $mp ? wizard_procesos_etiqueta('satisfaccion', $mp['_satisfaccion_area'] ?? null) : '—', 'items' => null];
+        $proxima = $mp['_proxima_accion'] ?? null;
+        $mapa['mp_proxima_accion'] = ['texto' => $proxima ? (string) $proxima['descripcion'] : '—', 'items' => null];
+        $mapa['mp_fecha_proxima_accion'] = ['texto' => $proxima ? wizard_procesos_fecha_accion($proxima) : '—', 'items' => null];
+        $mapa['mp_accion_elegida'] = ['texto' => $txt($mp['_accion_elegida']['descripcion'] ?? ''), 'items' => null];
     }
     return $mapa;
 }
@@ -670,7 +686,20 @@ function leccion_instrumento_mp_contexto(mysqli $conn, array $instrumento, int $
     foreach ($procesos as $p) {
         if ((int) $p['id'] === $elegido) { $activo = $p; break; }
     }
-    return ['usa' => true, 'activo' => $activo ?? wizard_procesos_ultimo_editado($procesos), 'procesos' => $procesos];
+    $activo = $activo ?? wizard_procesos_ultimo_editado($procesos);
+    if ($activo) {
+        // Datos derivados para las variables mp_: satisfacción del área, próxima acción con fecha y acción elegida.
+        $activo['_satisfaccion_area'] = wizard_procesos_areas_usuario($conn, $usuarioId)[wizard_procesos_area_clave((string) $activo['area'])]['satisfaccion'] ?? null;
+        $hoy = date('Y-m-d');
+        $proximas = array_values(array_filter(wizard_procesos_acciones_programadas([$activo]),
+            static fn($a) => $a['fecha'] >= $hoy && $a['estado'] !== 'realizada'));
+        $activo['_proxima_accion'] = $proximas[0] ?? null;
+        $activo['_accion_elegida'] = null;
+        foreach ($activo['acciones'] as $a) {
+            if ((int) $a['id'] === (int) ($estado['accion_elegida_id'] ?? 0)) { $activo['_accion_elegida'] = $a; break; }
+        }
+    }
+    return ['usa' => true, 'activo' => $activo, 'procesos' => $procesos];
 }
 
 /**
@@ -922,7 +951,7 @@ function leccion_instrumento_valores_usuario(mysqli $conn, int $instrumentoId, i
 
 function leccion_instrumento_estado_usuario(mysqli $conn, int $instrumentoId, int $usuarioId): ?array
 {
-    $stmt = $conn->prepare('SELECT pagina_key, completado_at, mi_proceso_at, mi_proceso_proceso_id, proceso_activo_id FROM leccion_instrumento_estado WHERE instrumento_id = ? AND usuario_id = ?');
+    $stmt = $conn->prepare('SELECT pagina_key, completado_at, mi_proceso_at, mi_proceso_proceso_id, proceso_activo_id, accion_elegida_id FROM leccion_instrumento_estado WHERE instrumento_id = ? AND usuario_id = ?');
     $stmt->bind_param('ii', $instrumentoId, $usuarioId);
     $stmt->execute();
     $fila = $stmt->get_result()->fetch_assoc();
@@ -1006,6 +1035,10 @@ function leccion_instrumento_estado_para_cliente(mysqli $conn, array $instrument
         'mi_proceso' => null,
         'cambio_activo' => $mp['usa'] ? [
             'activo' => $mp['activo'] ? leccion_instrumento_mp_cliente($mp['activo']) : null,
+            'acciones' => $mp['activo'] ? array_values(array_map(static fn($a) => [
+                'id' => (int) $a['id'], 'descripcion' => (string) $a['descripcion'], 'fecha' => wizard_procesos_fecha_accion($a),
+            ], array_filter($mp['activo']['acciones'], static fn($a) => $a['estado'] !== 'descartada'))) : [],
+            'accion_elegida' => $mp['activo'] && $mp['activo']['_accion_elegida'] ? (int) $mp['activo']['_accion_elegida']['id'] : null,
             'opciones' => array_map('leccion_instrumento_mp_cliente', $mp['procesos']),
             'areas' => wizard_procesos_opciones('areas'),
         ] : null,
@@ -1230,7 +1263,7 @@ function leccion_instrumento_reiniciar(mysqli $conn, array $instrumento, int $us
         $primera = $instrumento['documento']['paginas'][$visibles[0] ?? 0]['key'];
         $stmt = $conn->prepare('INSERT INTO leccion_instrumento_estado (instrumento_id, usuario_id, pagina_key, completado_at)
             VALUES (?, ?, ?, NULL)
-            ON DUPLICATE KEY UPDATE pagina_key = VALUES(pagina_key), completado_at = NULL, mi_proceso_at = NULL, mi_proceso_proceso_id = NULL, proceso_activo_id = NULL');
+            ON DUPLICATE KEY UPDATE pagina_key = VALUES(pagina_key), completado_at = NULL, mi_proceso_at = NULL, mi_proceso_proceso_id = NULL, proceso_activo_id = NULL, accion_elegida_id = NULL');
         $stmt->bind_param('iis', $instrumento['id'], $usuarioId, $primera);
         $stmt->execute();
         $stmt->close();
@@ -1250,8 +1283,23 @@ function leccion_instrumento_elegir_cambio(mysqli $conn, array $instrumento, int
     }
     if (!$propio) throw new RuntimeException('Ese cambio no está en tu Mi Proceso.');
     $stmt = $conn->prepare('INSERT INTO leccion_instrumento_estado (instrumento_id, usuario_id, pagina_key, proceso_activo_id)
-        VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE proceso_activo_id = VALUES(proceso_activo_id)');
+        VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE accion_elegida_id = IF(proceso_activo_id <=> VALUES(proceso_activo_id), accion_elegida_id, NULL), proceso_activo_id = VALUES(proceso_activo_id)');
     $stmt->bind_param('iisi', $instrumento['id'], $usuarioId, $paginaKey, $procesoId);
+    $stmt->execute();
+    $stmt->close();
+}
+
+/** Guarda la acción del cambio activo que el estudiante eligió (0 = ninguna). */
+function leccion_instrumento_elegir_accion(mysqli $conn, array $instrumento, int $usuarioId, int $accionId, string $paginaKey): void
+{
+    $mp = leccion_instrumento_mp_contexto($conn, $instrumento, $usuarioId, leccion_instrumento_estado_usuario($conn, $instrumento['id'], $usuarioId));
+    if ($accionId && (!$mp['activo'] || !in_array($accionId, array_map(static fn($a) => (int) $a['id'], $mp['activo']['acciones']), true))) {
+        throw new RuntimeException('Esa acción no pertenece a tu cambio activo.');
+    }
+    $valor = $accionId ?: null;
+    $stmt = $conn->prepare('INSERT INTO leccion_instrumento_estado (instrumento_id, usuario_id, pagina_key, accion_elegida_id)
+        VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE accion_elegida_id = VALUES(accion_elegida_id)');
+    $stmt->bind_param('iisi', $instrumento['id'], $usuarioId, $paginaKey, $valor);
     $stmt->execute();
     $stmt->close();
 }

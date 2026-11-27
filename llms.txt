@@ -1,0 +1,25 @@
+# Reto Arjuna
+
+> Plataforma en español de aprendizaje, práctica y acompañamiento para encontrar claridad y convertirla en pasos posibles en la vida diaria. Reúne cursos a tu ritmo, eventos en vivo (como el Reto Arjuna, un entrenamiento de 10 días), una membresía con comunidad (Camino Arjuna) y un foro. Es parte de Krishna West México.
+
+La cuenta Arjuna es gratuita y da acceso a cursos, eventos, el foro y «Mi Espacio», donde cada persona guarda su progreso y su proceso de cambio (áreas de su vida, cambios y acciones). Algunos cursos y eventos son de pago o exclusivos para miembros.
+
+## Empezar
+
+- [Inicio](https://arjuna.mx/): qué es Arjuna y por dónde empezar según lo que buscas.
+- [Crear una cuenta gratis](https://arjuna.mx/plataforma/index.php?action=registro): registro para acceder a cursos, eventos y foro.
+- [Próximo Reto Arjuna](https://arjuna.mx/plataforma/index.php?action=proximo_evento): el siguiente entrenamiento en vivo de 10 días.
+- [Qué es el Reto Arjuna](https://arjuna.mx/reto-arjuna.html): la propuesta del reto explicada.
+
+## Aprender y practicar
+
+- [Cursos](https://arjuna.mx/plataforma/index.php?action=cursos): cursos con lecciones en audio, video, instrumentos interactivos y certificado al completar.
+- [Eventos](https://arjuna.mx/plataforma/index.php?action=eventos): encuentros en línea y presenciales de la comunidad.
+- [Membresía Camino Arjuna](https://arjuna.mx/plataforma/index.php?action=membresia): acompañamiento continuo, encuentros y materiales para sostener lo aprendido.
+- [Foro](https://arjuna.mx/plataforma/foro/): conversación y preguntas entre participantes.
+
+## Opcional
+
+- [Tienda](https://arjuna.mx/plataforma/index.php?action=tienda): productos y materiales digitales.
+- [App para Android](https://arjuna.mx/plataforma/index.php?action=app): la plataforma como aplicación.
+- [Krishna West](https://www.krishnawest.com/): organización detrás de Reto Arjuna.

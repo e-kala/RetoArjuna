@@ -30,6 +30,17 @@ ExpiresByType application/javascript "access plus 7 days"
 ExpiresByType text/javascript "access plus 7 days"
 </IfModule>
 
+# /.well-known/: lo que no exista como archivo responde 404 (no la portada).
+# Así los agentes de IA y verificadores (p. ej. /.well-known/ard.json) no
+# reciben HTML con código 200. Los archivos reales (acme-challenge de SSL,
+# pki-validation) se siguen sirviendo.
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^\.well-known/ - [R=404,L]
+</IfModule>
+
 # BEGIN WordPress
 <IfModule mod_rewrite.c>
 RewriteEngine On

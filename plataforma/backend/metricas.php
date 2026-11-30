@@ -66,6 +66,13 @@ function metricas_recordar_landing(string $slug): void
 {
     if ($slug === '' || !empty($_SESSION['usuario_perfil_id'])) return;
     $_SESSION['ra_origen_landing'] = mb_substr($slug, 0, 160);
+    metricas_recordar_utm();
+}
+
+/** Cualquier página (content/head.php): guarda utm_source / utm_campaign de un visitante sin sesión. */
+function metricas_recordar_utm(): void
+{
+    if (!empty($_SESSION['usuario_perfil_id']) || empty($_GET['utm_source'])) return;
     $utm = trim(implode(' / ', array_filter([
         trim((string) ($_GET['utm_source'] ?? '')),
         trim((string) ($_GET['utm_campaign'] ?? '')),
@@ -299,4 +306,17 @@ function metricas_mi_proceso(mysqli $conn, string $desde, string $hasta): array
         $r['wizards'] = (int) metricas_valor($conn, "SELECT COUNT(*) FROM quiz_dinamico_sesiones s JOIN usuarios_perfil u ON u.id = s.usuario_id WHERE $f AND s.es_preview = 0 AND s.estado = 'completada' AND DATE(s.completada_at) BETWEEN ? AND ?", 'ss', $rango);
     }
     return $r;
+}
+
+/** Registros del periodo agrupados por utm_source (whatsapp, facebook, enlace…) y por contenido compartido. */
+function metricas_registros_por_fuente(mysqli $conn, string $desde, string $hasta): array
+{
+    $f = METRICAS_FILTRO_USUARIO;
+    return metricas_filas($conn,
+        "SELECT COALESCE(NULLIF(TRIM(SUBSTRING_INDEX(u.registro_utm, '/', 1)), ''), '') fuente,
+                COALESCE(NULLIF(TRIM(SUBSTRING(u.registro_utm, LOCATE('/', u.registro_utm) + 1)), ''), '') campana,
+                COUNT(*) n
+         FROM usuarios_perfil u
+         WHERE $f AND u.registro_utm IS NOT NULL AND u.registro_utm <> '' AND DATE(u.created_at) BETWEEN ? AND ?
+         GROUP BY fuente, campana ORDER BY n DESC LIMIT 20", 'ss', [$desde, $hasta]);
 }

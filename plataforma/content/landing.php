@@ -8,6 +8,7 @@ require_once __DIR__ . '/../backend/embeds.php';
 require_once __DIR__ . '/../backend/landing_pages.php';
 require_once __DIR__ . '/../backend/landing_dinamica.php';
 require_once __DIR__ . '/../backend/metricas.php';
+require_once __DIR__ . '/_compartir.php';
 $slugEsMembresia = ($_GET['slug'] ?? '') === 'membresia-camino-arjuna';
 if (!$slugEsMembresia) landing_asegurar_esquema($conn);
 $slug = $_GET['slug'] ?? '';
@@ -45,6 +46,9 @@ if (!$landing) {
     return;
 }
 
+// Se captura el render para poner el bloque «Compartir»: donde el admin haya
+// escrito [compartir] o, si no lo usó, al final del contenido.
+ob_start();
 if (($landing['modo'] ?? 'html') === 'dinamica') {
     if ($puedePreview) echo '<div class="alert alert-warning rounded-0 mb-0 text-center"><strong>Vista previa:</strong> esta landing puede seguir como borrador.</div>';
     echo landing_render_dinamica($conn, $landing);
@@ -68,4 +72,14 @@ if (($landing['modo'] ?? 'html') === 'dinamica') {
     </style><div class="pf-landing-publicada">';
     echo reemplazar_embeds_curso_evento($conn, (string) $landing['contenido_html']);
     echo '</div>';
+}
+$htmlLanding = (string) ob_get_clean();
+$bloqueCompartir = pf_compartir_bloque_landing($landing);
+if (str_contains($htmlLanding, '[compartir]')) {
+    $htmlLanding = preg_replace('~<p>\s*\[compartir\]\s*</p>~', '[compartir]', $htmlLanding);
+    echo str_replace('[compartir]', $bloqueCompartir, $htmlLanding);
+} elseif (($pos = strrpos($htmlLanding, '</main>')) !== false) {
+    echo substr($htmlLanding, 0, $pos) . $bloqueCompartir . substr($htmlLanding, $pos);
+} else {
+    echo $htmlLanding . $bloqueCompartir;
 }

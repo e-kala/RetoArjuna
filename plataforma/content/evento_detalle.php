@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../backend/ofertas.php';
 require_once __DIR__ . '/_contenido_like.php';
+require_once __DIR__ . '/_compartir.php';
 require_once __DIR__ . '/../backend/eventos_recurrentes.php';
 eventos_recurrentes_asegurar_esquema($conn);
 lecciones_grabaciones_asegurar_esquema($conn);
@@ -90,7 +91,7 @@ if (!$esAdminParaLanding && $evento['landing_page_id'] && !in_array($oferta['est
     $landingVinculada = $stmtLanding->get_result()->fetch_assoc();
     $stmtLanding->close();
     if ($landingVinculada) {
-        header('Location: ' . BASE_URL . '/index.php?action=landing&slug=' . urlencode($landingVinculada['slug']));
+        header('Location: ' . BASE_URL . '/index.php?action=landing&slug=' . urlencode($landingVinculada['slug']) . pf_utm_actuales());
         exit;
     }
 }
@@ -218,6 +219,7 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
   <div class="d-flex align-items-center flex-wrap gap-2">
     <h1 class="mb-0"><?= htmlspecialchars($evento['titulo']) ?></h1>
     <?php pf_contenido_like_boton($conn, 'evento', $eventoId, $usuario); ?>
+    <?php pf_compartir_boton(pf_compartir_ruta($conn, 'evento', (string) $evento['slug'], $eventoId), (string) $evento['titulo'], (string) $evento['slug']); ?>
     <?php if ($esAdminEvento): ?>
       <a href="panel/admin/contenido_form.php?tipo=evento&id=<?= $eventoId ?>" class="btn btn-outline-secondary btn-sm"><i class="bi bi-pencil-square"></i> Editar</a>
     <?php endif; ?>

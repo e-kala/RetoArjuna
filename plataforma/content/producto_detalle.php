@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../backend/ofertas.php';
 require_once __DIR__ . '/_contenido_like.php';
+require_once __DIR__ . '/_compartir.php';
 $slug = $_GET['slug'] ?? '';
 // Sin filtrar por activo aquí — un admin necesita poder ver un producto
 // oculto (ver el guard de abajo, justo después de saber si es admin).
@@ -64,6 +65,7 @@ if ($usuario && !$adquirido && !$agotado && ($_GET['auto'] ?? '') === '1') {
       <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
         <h1 class="mb-0"><?= htmlspecialchars($producto['nombre']) ?></h1>
         <?php pf_contenido_like_boton($conn, 'producto', $productoId, $usuario); ?>
+        <?php pf_compartir_boton(pf_compartir_ruta($conn, 'producto', (string) $producto['slug']), (string) $producto['nombre'], (string) $producto['slug']); ?>
       </div>
       <span class="badge mb-3" style="background:#f7931e;"><?= $producto['tipo'] === 'fisico' ? 'Físico' : 'Digital' ?></span>
       <div class="pf-contenido-html"><?= (string) $producto['descripcion'] ?></div>

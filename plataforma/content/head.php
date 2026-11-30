@@ -3,6 +3,8 @@
 <?php
 require_once __DIR__ . '/../backend/seo.php';
 seo_render_meta(seo_datos_pagina($conn));
+// Métricas: recordar utm_source/utm_campaign (enlaces compartidos, anuncios).
+if (function_exists('metricas_recordar_utm')) metricas_recordar_utm();
 ?>
 <link rel="icon" href="digital-creative/img/favicon.ico">
 <!-- Bootstrap se mantiene cargado: varias vistas internas (ingreso, registro,
@@ -17,3 +19,4 @@ seo_render_meta(seo_datos_pagina($conn));
 <link rel="stylesheet" href="assets/css/platform.css?v=3.28">
 <script src="content/notify.min.js"></script>
 <script src="assets/contenido_likes.js?v=1" defer></script>
+<script src="assets/compartir.js?v=1" defer></script>

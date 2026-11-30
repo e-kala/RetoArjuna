@@ -29,6 +29,7 @@ $resumen = metricas_resumen($conn, $desde, $hasta);
 $resumenAnt = metricas_resumen($conn, $antDesde, $antHasta);
 $registrosDia = metricas_registros_por_dia($conn, $desde, $hasta);
 $landings = metricas_landings($conn, $desde, $hasta);
+$porFuente = metricas_registros_por_fuente($conn, $desde, $hasta);
 $cursos = metricas_cursos($conn);
 $constancia = metricas_constancia($conn);
 $proceso = metricas_mi_proceso($conn, $desde, $hasta);
@@ -130,7 +131,7 @@ include __DIR__ . '/_header.php';
   </div>
 </div>
 <nav class="ra-indice d-flex flex-wrap gap-3 small mb-3">
-  <a href="#resumen">Resumen</a><a href="#landings">Ventas por landing</a><a href="#cursos">Avance en cursos</a><a href="#constancia">Constancia</a><a href="#proceso">Mi Proceso</a><a href="#trafico">Tráfico web</a>
+  <a href="#resumen">Resumen</a><a href="#landings">Ventas por landing</a><a href="#fuentes">Redes</a><a href="#cursos">Avance en cursos</a><a href="#constancia">Constancia</a><a href="#proceso">Mi Proceso</a><a href="#trafico">Tráfico web</a>
 </nav>
 
 <?php if ($matomo['error'] === 'no_configurado'): ?>
@@ -203,6 +204,23 @@ include __DIR__ . '/_header.php';
     </table>
   </div>
   <p class="text-muted small mt-2 mb-0">El origen del registro se guarda desde el <?= $mH($constancia['inicio_datos'] ? $mFecha(date('Y-m-d', $constancia['inicio_datos'])) : 'hoy') ?>; las cuentas anteriores no tienen landing de origen. Si el enlace a la landing trae <code>utm_source</code>/<code>utm_campaign</code>, también se guardan.</p>
+</section>
+
+<!-- Registros por red / enlace compartido -->
+<section id="fuentes" class="card p-3 mb-4">
+  <h2 class="h5 mb-1">Registros por red o enlace compartido</h2>
+  <p class="text-muted small mb-3">Cuentas creadas en el periodo que llegaron por un enlace con <code>utm_source</code>, como los del botón «Compartir» (WhatsApp, Facebook, X, Telegram, correo, enlace copiado o menú del celular) o los de anuncios.</p>
+  <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr><th>Red / fuente</th><th>Contenido o campaña</th><th class="text-end">Registros</th></tr></thead>
+      <tbody>
+      <?php if (!$porFuente): ?><tr><td colspan="3" class="text-muted">Aún no hay registros que lleguen por enlaces compartidos en este periodo.</td></tr><?php endif; ?>
+      <?php foreach ($porFuente as $f): ?>
+        <tr><td><?= $mH($f['fuente'] === 'compartir' ? 'menú del celular' : $f['fuente']) ?></td><td><?= $mH($f['campana'] ?: '—') ?></td><td class="text-end"><?= $mN($f['n']) ?></td></tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
 </section>
 
 <!-- Avance en cursos -->

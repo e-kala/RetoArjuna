@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/_compartir.php';
 require_once __DIR__ . '/../backend/ofertas.php';
 require_once __DIR__ . '/../backend/contenido_likes.php';
 $usuarioCatalogo = current_user();
@@ -118,8 +119,9 @@ $esMiembroCatalogo = $usuarioCatalogo && usuario_tiene_membresia_activa($usuario
         ?>
         <article class="pf-course-card-wrap pf-item-buscable" data-busqueda="<?=htmlspecialchars($curso['titulo'].' '.$descripcionCursoTexto,ENT_QUOTES)?>">
           <div class="pf-course-card pf-card-clicable" data-href="<?= $hrefCurso ?>">
-            <div class="pf-course-card-media">
+            <div class="pf-course-card-media position-relative">
               <img src="<?= htmlspecialchars($curso['imagen_portada'] ?: BASE_URL . '/../banner.png') ?>" alt="Portada de <?= htmlspecialchars($curso['titulo']) ?>">
+              <?php pf_compartir_boton(pf_compartir_ruta($conn, $curso['origen'], (string) $curso['slug'], (int) $curso['id']), (string) $curso['titulo'], (string) $curso['slug'], 'icono', 'position-absolute top-0 end-0 m-2 pf-compartir-tarjeta'); ?>
               <span class="pf-course-card-kind"><i class="bi <?= $curso['origen'] === 'evento' ? 'bi-play-circle' : 'bi-journal-bookmark' ?>"></i> <?= $curso['origen'] === 'evento' ? 'Grabación' : 'Curso' ?></span>
             </div>
             <div class="pf-course-card-body">

@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/_compartir.php';
 require_once __DIR__ . '/../backend/ofertas.php';
 require_once __DIR__ . '/../backend/contenido_likes.php';
 require_once __DIR__ . '/../backend/eventos_recurrentes.php';
@@ -110,6 +111,7 @@ function pf_evento_card(mysqli $conn, array $evento, bool $esPasado, ?array $usu
       <div class="card h-100 border-0 shadow-sm pf-card-clicable" style="cursor:pointer;" data-href="?action=evento&slug=<?= urlencode($evento['slug']) ?><?= $tieneAcceso ? '&ver=1' : '' ?>">
         <div class="position-relative">
           <img src="<?= htmlspecialchars($evento['imagen_portada'] ?: BASE_URL . '/../banner.png') ?>" class="card-img-top" style="height:160px;object-fit:cover;" alt="">
+          <?php pf_compartir_boton(pf_compartir_ruta($conn, 'evento', (string) $evento['slug'], (int) $evento['id']), (string) $evento['titulo'], (string) $evento['slug'], 'icono', 'position-absolute top-0 end-0 m-2 pf-compartir-tarjeta'); ?>
           <?php if ($esPasado && $evento['video_grabado_url']): ?>
             <span class="position-absolute top-50 start-50 translate-middle text-white" style="font-size:36px;">▶</span>
           <?php endif; ?>

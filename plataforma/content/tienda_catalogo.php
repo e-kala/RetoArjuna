@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/_compartir.php';
 $productos = $conn->query(
     'SELECT id, tipo, nombre, slug, descripcion, precio, imagen, stock
      FROM productos WHERE activo = 1 ORDER BY created_at DESC'
@@ -21,7 +22,10 @@ $usuarioTienda = current_user();
         ?>
         <div class="col pf-item-buscable" data-busqueda="<?=htmlspecialchars($producto['nombre'].' '.strip_tags((string)$producto['descripcion']),ENT_QUOTES)?>" style="max-width:360px;">
           <div class="card h-100 border-0 shadow-sm pf-card-clicable" style="cursor:pointer;" data-href="<?= $hrefProducto ?>">
-            <img src="<?= htmlspecialchars($producto['imagen'] ?: BASE_URL . '/../banner.png') ?>" class="card-img-top" style="height:160px;object-fit:cover;" alt="">
+            <div class="position-relative">
+              <img src="<?= htmlspecialchars($producto['imagen'] ?: BASE_URL . '/../banner.png') ?>" class="card-img-top" style="height:160px;object-fit:cover;" alt="">
+              <?php pf_compartir_boton(pf_compartir_ruta($conn, 'producto', (string) $producto['slug']), (string) $producto['nombre'], (string) $producto['slug'], 'icono', 'position-absolute top-0 end-0 m-2 pf-compartir-tarjeta'); ?>
+            </div>
             <div class="card-body d-flex flex-column">
               <div class="d-flex flex-wrap align-items-center gap-1 mb-2">
                 <?php if ($producto['tipo'] === 'digital'): ?><span class="badge pf-badge-digital">Digital</span><?php endif; ?>

@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../backend/ofertas.php';
 require_once __DIR__ . '/../backend/certificados.php';
 require_once __DIR__ . '/_contenido_like.php';
+require_once __DIR__ . '/_compartir.php';
 certificados_asegurar_configuracion($conn);
 $slug = $_GET['slug'] ?? '';
 // Sin filtrar por activo aquí — un admin necesita poder ver un curso oculto
@@ -81,7 +82,7 @@ if (!$esAdminCurso && $curso['landing_page_id'] && !in_array($oferta['estado'], 
     $landingVinculada = $stmtLanding->get_result()->fetch_assoc();
     $stmtLanding->close();
     if ($landingVinculada) {
-        header('Location: ' . BASE_URL . '/index.php?action=landing&slug=' . urlencode($landingVinculada['slug']));
+        header('Location: ' . BASE_URL . '/index.php?action=landing&slug=' . urlencode($landingVinculada['slug']) . pf_utm_actuales());
         exit;
     }
 }
@@ -232,6 +233,7 @@ $respuestasCurso = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : [];
         </div>
         <div class="pf-course-heading-actions">
           <?php pf_contenido_like_boton($conn, 'curso', $cursoId, $usuario); ?>
+          <?php pf_compartir_boton(pf_compartir_ruta($conn, 'curso', (string) $curso['slug'], $cursoId), (string) $curso['titulo'], (string) $curso['slug']); ?>
           <?php if ($esAdminCurso): ?>
             <a href="panel/admin/contenido_form.php?tipo=curso&id=<?= $cursoId ?>" class="btn btn-outline-secondary btn-sm"><i class="bi bi-pencil-square"></i> Editar</a>
           <?php endif; ?>

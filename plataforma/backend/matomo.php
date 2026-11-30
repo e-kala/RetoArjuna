@@ -37,3 +37,84 @@ function matomo_snippet(): void
     <!-- End Matomo Code -->
     <?php
 }
+
+// ---------------------------------------------------------------------
+// Lectura del API de Matomo desde el servidor (panel/admin/estadisticas.php).
+// El token (MATOMO_TOKEN, solo lectura) se manda por POST y nunca llega al
+// navegador. Todas las consultas de una pantalla van en UNA petición
+// (API.getBulkRequest) y se cachean unos minutos en el tmp del sistema.
+// ---------------------------------------------------------------------
+
+function matomo_api_configurado(): bool
+{
+    return defined('MATOMO_URL') && MATOMO_URL !== '' && defined('MATOMO_SITE_ID') && MATOMO_SITE_ID !== ''
+        && defined('MATOMO_TOKEN') && MATOMO_TOKEN !== '';
+}
+
+/** URL base absoluta de Matomo para llamadas servidor→servidor. */
+function matomo_api_base(): string
+{
+    $url = defined('MATOMO_API_URL') && MATOMO_API_URL !== '' ? MATOMO_API_URL : MATOMO_URL;
+    if (str_starts_with($url, '//')) {
+        $https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
+        $url = ($https ? 'https:' : 'http:') . $url;
+    }
+    return rtrim($url, '/') . '/';
+}
+
+/**
+ * Ejecuta varias consultas del API en una sola petición.
+ * $consultas: ['clave' => ['method' => 'VisitsSummary.get', 'period' => 'day', ...], ...]
+ * Devuelve ['datos' => ['clave' => respuesta|null], 'error' => string|null, 'generado' => timestamp].
+ */
+function matomo_api_lote(array $consultas, int $ttl = 300, bool $fresco = false): array
+{
+    if (!matomo_api_configurado()) return ['datos' => [], 'error' => 'no_configurado', 'generado' => time()];
+    $sitio = (string) MATOMO_SITE_ID;
+    $urls = [];
+    foreach ($consultas as $q) {
+        $urls[] = http_build_query(array_merge(['idSite' => $sitio, 'format' => 'JSON', 'language' => 'es'], $q));
+    }
+    $cache = rtrim(sys_get_temp_dir(), '/') . '/ra_matomo_' . hash('sha256', MATOMO_TOKEN . '|' . implode("\n", $urls)) . '.json';
+    if (!$fresco && is_file($cache) && filemtime($cache) > time() - $ttl) {
+        $guardado = json_decode((string) file_get_contents($cache), true);
+        if (is_array($guardado)) return $guardado;
+    }
+
+    $cuerpo = ['module' => 'API', 'method' => 'API.getBulkRequest', 'format' => 'JSON', 'token_auth' => MATOMO_TOKEN];
+    foreach ($urls as $i => $u) $cuerpo["urls[$i]"] = $u;
+    $ch = curl_init(matomo_api_base() . 'index.php');
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => http_build_query($cuerpo),
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_TIMEOUT => 45,
+        CURLOPT_FOLLOWLOCATION => true,
+    ]);
+    $respuesta = curl_exec($ch);
+    $codigo = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $errorCurl = curl_error($ch);
+    curl_close($ch);
+
+    if ($respuesta === false || $codigo >= 400) {
+        return ['datos' => [], 'error' => 'No se pudo conectar con Matomo' . ($errorCurl ? " ($errorCurl)" : " (HTTP $codigo)") . '.', 'generado' => time()];
+    }
+    $json = json_decode((string) $respuesta, true);
+    if (!is_array($json)) return ['datos' => [], 'error' => 'Matomo respondió algo que no es JSON.', 'generado' => time()];
+    if (($json['result'] ?? '') === 'error') return ['datos' => [], 'error' => 'Matomo: ' . (string) ($json['message'] ?? 'error'), 'generado' => time()];
+
+    $datos = [];
+    $errores = [];
+    foreach (array_keys($consultas) as $i => $clave) {
+        $r = $json[$i] ?? null;
+        if (is_array($r) && ($r['result'] ?? '') === 'error') {
+            $errores[] = (string) ($r['message'] ?? 'error');
+            $r = null;
+        }
+        $datos[$clave] = $r;
+    }
+    $resultado = ['datos' => $datos, 'error' => $errores ? 'Matomo: ' . $errores[0] : null, 'generado' => time()];
+    if (!$errores) @file_put_contents($cache, json_encode($resultado), LOCK_EX);
+    return $resultado;
+}

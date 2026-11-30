@@ -27,6 +27,7 @@ require_once __DIR__ . '/notificaciones.php';
 require_once __DIR__ . '/perfiles.php';
 require_once __DIR__ . '/calificaciones.php';
 require_once __DIR__ . '/regalos.php';
+require_once __DIR__ . '/metricas.php';
 
 /**
  * Detecta la app Android oficial. Centralizarlo evita que cada layout use una
@@ -205,6 +206,10 @@ function is_logged_in(): bool
 {
     return !empty($_SESSION['login']) && !empty($_SESSION['usuario_perfil_id']);
 }
+
+// Métricas (panel/admin/metricas.php): anota que el usuario entró hoy — una
+// sola escritura por día por sesión (ver metricas_registrar_actividad()).
+if (is_logged_in()) metricas_registrar_actividad($conn);
 
 function current_user(): ?array
 {

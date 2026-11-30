@@ -124,3 +124,10 @@
 // sitio funciona igual sin analítica instalada.
 // define('MATOMO_URL', 'https://arjuna.mx/matomo/'); // termina en /, sin protocolo fijo (funciona http y https)
 // define('MATOMO_SITE_ID', '1');
+// Para ver las estadísticas dentro del panel (panel/admin/estadisticas.php):
+// token de un usuario de Matomo con acceso de SOLO LECTURA ("view") al sitio.
+// Se crea en Matomo → Ajustes personales → Seguridad → Tokens de autenticación.
+// Solo lo usa el servidor (nunca se manda al navegador). Opcional:
+// MATOMO_API_URL si el servidor debe hablarle a Matomo por otra URL.
+// define('MATOMO_TOKEN', '...');
+// define('MATOMO_API_URL', 'https://arjuna.mx/matomo/');

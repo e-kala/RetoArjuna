@@ -49,6 +49,7 @@ $stmt->bind_param('ssss', $username, $email, $hash, $telefono);
 $stmt->execute();
 $nuevoId = $stmt->insert_id;
 $stmt->close();
+metricas_guardar_origen_registro($conn, (int) $nuevoId, (string) ($_POST['volver'] ?? ''));
 
 login_user($nuevoId);
 guardar_cupon_sesion((string) ($_POST['cupon'] ?? ''));

@@ -1507,6 +1507,8 @@ CREATE TABLE IF NOT EXISTS `usuarios_perfil` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   `ultimo_login` datetime DEFAULT NULL,
+  `registro_origen` varchar(190) DEFAULT NULL,
+  `registro_utm` varchar(190) DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_usuarios_perfil_username` (`username_cache`),
   UNIQUE KEY `uq_usuarios_perfil_email` (`email_cache`),
@@ -1562,6 +1564,21 @@ CREATE TABLE IF NOT EXISTS `email_verificacion_tokens` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`id`),
   UNIQUE KEY `uq_email_verificacion_token` (`token_hash`), KEY `idx_email_verificacion_usuario` (`usuario_id`),
   CONSTRAINT `fk_email_verificacion_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Métricas (backend/metricas.php, panel/admin/metricas.php): desde qué
+-- landing (y con qué utm_source / utm_campaign) se creó cada cuenta, y un
+-- renglón por usuario y día en que entró (para medir quién vuelve).
+ALTER TABLE usuarios_perfil
+  ADD COLUMN IF NOT EXISTS registro_origen VARCHAR(190) NULL DEFAULT NULL AFTER ultimo_login,
+  ADD COLUMN IF NOT EXISTS registro_utm VARCHAR(190) NULL DEFAULT NULL AFTER registro_origen;
+
+CREATE TABLE IF NOT EXISTS `usuario_actividad_diaria` (
+  `usuario_id` int unsigned NOT NULL,
+  `fecha` date NOT NULL,
+  PRIMARY KEY (`usuario_id`,`fecha`),
+  KEY `idx_actividad_fecha` (`fecha`),
+  CONSTRAINT `fk_actividad_diaria_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Dumping data for table `usuarios_perfil`

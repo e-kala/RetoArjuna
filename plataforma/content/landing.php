@@ -7,6 +7,7 @@
 require_once __DIR__ . '/../backend/embeds.php';
 require_once __DIR__ . '/../backend/landing_pages.php';
 require_once __DIR__ . '/../backend/landing_dinamica.php';
+require_once __DIR__ . '/../backend/metricas.php';
 $slugEsMembresia = ($_GET['slug'] ?? '') === 'membresia-camino-arjuna';
 if (!$slugEsMembresia) landing_asegurar_esquema($conn);
 $slug = $_GET['slug'] ?? '';
@@ -17,6 +18,7 @@ $slug = $_GET['slug'] ?? '';
 // sube un admin; si el archivo faltara, se conserva el flujo normal de BD.
 $landingMembresiaPath = dirname(__DIR__, 2) . '/landing-membresia-camino-arjuna.html';
 if ($slug === 'membresia-camino-arjuna' && is_file($landingMembresiaPath)) {
+    metricas_recordar_landing($slug);
     readfile($landingMembresiaPath);
     return;
 }
@@ -34,6 +36,9 @@ if ($puedePreview) {
 $stmt->execute();
 $landing = $stmt->get_result()->fetch_assoc();
 $stmt->close();
+
+// Métricas: recordar la última landing vista para atribuirle el registro.
+if ($landing && !$puedePreview) metricas_recordar_landing((string) $landing['slug']);
 
 if (!$landing) {
     echo '<div class="container" style="margin-top:143px;margin-bottom:60px;"><p>Página no encontrada.</p></div>';

@@ -32,6 +32,7 @@ function ra_admin_herramientas(): array
         ['href' => 'badges_ejemplo.php', 'icono' => 'bi-palette', 'titulo' => 'Guía de badges', 'texto' => 'Referencia visual de insignias y colores'],
         ['href' => 'notificaciones_config.php', 'icono' => 'bi-bell', 'titulo' => 'Notificaciones', 'texto' => 'Avisos, difusión y correo masivo segmentado'],
         ['href' => 'email_plantillas.php', 'icono' => 'bi-file-earmark-text', 'titulo' => 'Plantillas de correo', 'texto' => 'Personaliza los correos automáticos'],
+        ['href' => 'metricas.php', 'icono' => 'bi-graph-up-arrow', 'titulo' => 'Métricas', 'texto' => 'Ventas por landing, avance, constancia y tráfico web'],
         ['href' => 'reportes.php', 'icono' => 'bi-bar-chart', 'titulo' => 'Reportes', 'texto' => 'Panorama general de la plataforma'],
     ];
 }

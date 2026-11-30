@@ -43,7 +43,9 @@ $matomo = matomo_api_lote([
     'canales' => ['method' => 'Referrers.getReferrerType', 'period' => 'range', 'date' => $rangoMatomo],
     'sitios' => ['method' => 'Referrers.getAll', 'period' => 'range', 'date' => $rangoMatomo, 'filter_limit' => 10],
     'paginas' => ['method' => 'Actions.getPageTitles', 'period' => 'range', 'date' => $rangoMatomo, 'flat' => 1, 'filter_limit' => 10],
-    'landings' => ['method' => 'Actions.getPageUrls', 'period' => 'range', 'date' => $rangoMatomo, 'flat' => 1, 'filter_pattern' => 'action=landing', 'filter_limit' => -1],
+    // Sin filter_pattern: el firewall del hosting responde 403 a cualquier petición que lo lleve.
+    // Se piden todas las URLs y las landings se separan abajo por su ?slug=.
+    'landings' => ['method' => 'Actions.getPageUrls', 'period' => 'range', 'date' => $rangoMatomo, 'flat' => 1, 'filter_limit' => 2000],
     'dispositivos' => ['method' => 'DevicesDetection.getType', 'period' => 'range', 'date' => $rangoMatomo, 'filter_limit' => 6],
     'paises' => ['method' => 'UserCountry.getCountry', 'period' => 'range', 'date' => $rangoMatomo, 'filter_limit' => 8],
     'vivo' => ['method' => 'Live.getCounters', 'lastMinutes' => 30],
@@ -58,7 +60,7 @@ $visitasLanding = [];
 foreach ((array) ($md['landings'] ?? []) as $fila) {
     $q = (string) parse_url('http://x' . ($fila['label'] ?? ''), PHP_URL_QUERY);
     parse_str(html_entity_decode($q), $params);
-    if (!empty($params['slug'])) $visitasLanding[$params['slug']] = ($visitasLanding[$params['slug']] ?? 0) + (int) ($fila['nb_visits'] ?? 0);
+    if (($params['action'] ?? '') === 'landing' && !empty($params['slug'])) $visitasLanding[$params['slug']] = ($visitasLanding[$params['slug']] ?? 0) + (int) ($fila['nb_visits'] ?? 0);
 }
 
 $mN = static fn($v) => number_format((float) $v, 0, '.', ',');

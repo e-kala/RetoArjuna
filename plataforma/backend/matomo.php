@@ -56,8 +56,12 @@ function matomo_api_base(): string
 {
     $url = defined('MATOMO_API_URL') && MATOMO_API_URL !== '' ? MATOMO_API_URL : MATOMO_URL;
     if (str_starts_with($url, '//')) {
-        $https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
-        $url = ($https ? 'https:' : 'http:') . $url;
+        // Siempre https fuera de local: detrás del nginx del hosting $_SERVER['HTTPS']
+        // puede venir vacío, y por http Matomo responde 301 → la redirección
+        // convierte el POST en GET y se pierde el token (termina en 403).
+        $host = (string) parse_url('http:' . $url, PHP_URL_HOST);
+        $local = in_array($host, ['localhost', '127.0.0.1'], true) || str_ends_with($host, '.local');
+        $url = ($local ? 'http:' : 'https:') . $url;
     }
     return rtrim($url, '/') . '/';
 }

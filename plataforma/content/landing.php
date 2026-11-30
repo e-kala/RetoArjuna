@@ -57,6 +57,9 @@ if (($landing['modo'] ?? 'html') === 'dinamica') {
     .pf-landing-publicada .landing-temporizador-flotante{max-width:calc(100vw - 36px)}
     .pf-landing-publicada .landing-temporizador-flotante[data-posicion="bottom-right"]{right:max(18px,calc((100vw - 1180px)/2))}
     .pf-landing-publicada .landing-temporizador-flotante[data-posicion="bottom-left"]{left:max(18px,calc((100vw - 1180px)/2))}
+    .pf-landing-publicada .landing-temporizador-flotante[data-forma="pill"]{border-radius:999px}
+    .pf-landing-publicada .landing-temporizador-flotante[data-forma="square"]{border-radius:0}
+    .pf-landing-publicada .landing-temporizador-flotante[data-forma="circle"]{border-radius:50%}
     </style><div class="pf-landing-publicada">';
     echo reemplazar_embeds_curso_evento($conn, (string) $landing['contenido_html']);
     echo '</div>';

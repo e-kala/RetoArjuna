@@ -181,6 +181,12 @@ function landing_limpiar_html_editor(string $html): string
     $html=preg_replace('~<script\b[^>]*>.*?</script\s*>~is','',$html);
     $html=preg_replace('/\son\w+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)/i','',$html);
     $html=preg_replace('/\s(?:href|src)\s*=\s*(["\'])\s*(?:javascript|file):.*?\1/i','',$html);
+    // Restos que no son contenido: atributos/variables que inyecta la extensión
+    // Dark Reader del navegador del admin y la clase de selección del editor.
+    $html=preg_replace('/\sdata-darkreader-[\w-]+\s*=\s*("[^"]*"|\'[^\']*\')/i','',$html);
+    $html=preg_replace('/--darkreader-[\w-]+\s*:\s*[^;"\']*;?\s*/i','',$html);
+    $html=preg_replace_callback('/\sclass\s*=\s*"([^"]*)"/i',static function($m){$c=trim(preg_replace('/\s+/',' ',preg_replace('/(^|\s)pf-seleccionado(?=\s|$)/','$1',$m[1])));return $c===''?'':' class="'.$c.'"';},$html);
+    $html=preg_replace('/\sstyle\s*=\s*"\s*"/i','',$html);
     return trim((string)$html);
 }
 

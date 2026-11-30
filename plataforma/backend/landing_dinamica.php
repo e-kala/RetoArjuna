@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/ofertas.php';
+require_once __DIR__ . '/hora_local.php';
 
 function landing_item(mysqli $conn, string $tipo, int $id, ?array $usuario): ?array
 {
@@ -130,8 +131,9 @@ function landing_reemplazar_variables(mysqli $conn,string $html,array $item,arra
         '[titulo]'=>$e($item['_nombre']??''),'[descripcion]'=>landing_contenido_rico((string)($item['descripcion']??'')),
         '[imagen_portada]'=>$e($item['_imagen']??''),'[precio]'=>$precio,'[precio_regular]'=>$precioRegular,'[precio_actual]'=>$precioActual,
         '[oferta]'=>$e($oferta['oferta_nombre']??''),'[badge_oferta]'=>$e($oferta['badge']??''),
-        '[fecha_inicio]'=>!empty($item['fecha_inicio'])?$e(date('d/m/Y H:i',strtotime($item['fecha_inicio']))):'',
-        '[fecha_fin]'=>!empty($item['fecha_fin'])?$e(date('d/m/Y H:i',strtotime($item['fecha_fin']))):'',
+        // Eventos en línea: en la hora local de quien visita (backend/hora_local.php).
+        '[fecha_inicio]'=>!empty($item['fecha_inicio'])?(($item['tipo']??'')==='presencial'?$e(date('d/m/Y H:i',strtotime($item['fecha_inicio']))):pf_hora_local((string)$item['fecha_inicio'])):'',
+        '[fecha_fin]'=>!empty($item['fecha_fin'])?(($item['tipo']??'')==='presencial'?$e(date('d/m/Y H:i',strtotime($item['fecha_fin']))):pf_hora_local((string)$item['fecha_fin'])):'',
         '[cupos]'=>$e($cupos),'[cta_url]'=>$e($ctaUrl),'[boton_compra]'=>'<a class="landing-cta" href="'.$e($ctaUrl).'">'.$e($ctaTexto).' →</a>',
         '[modulos_gratuitos]'=>landing_render_modulos_gratuitos($conn,$item),
     ];

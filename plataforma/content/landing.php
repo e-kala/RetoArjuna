@@ -9,6 +9,7 @@ require_once __DIR__ . '/../backend/landing_pages.php';
 require_once __DIR__ . '/../backend/landing_dinamica.php';
 require_once __DIR__ . '/../backend/metricas.php';
 require_once __DIR__ . '/_compartir.php';
+require_once __DIR__ . '/../backend/hora_local.php';
 $slugEsMembresia = ($_GET['slug'] ?? '') === 'membresia-camino-arjuna';
 if (!$slugEsMembresia) landing_asegurar_esquema($conn);
 $slug = $_GET['slug'] ?? '';
@@ -73,7 +74,7 @@ if (($landing['modo'] ?? 'html') === 'dinamica') {
     echo reemplazar_embeds_curso_evento($conn, (string) $landing['contenido_html']);
     echo '</div>';
 }
-$htmlLanding = (string) ob_get_clean();
+$htmlLanding = pf_hora_reemplazar_variables((string) ob_get_clean());
 $bloqueCompartir = pf_compartir_bloque_landing($landing);
 if (str_contains($htmlLanding, '[compartir]')) {
     $htmlLanding = preg_replace('~<p>\s*\[compartir\]\s*</p>~', '[compartir]', $htmlLanding);

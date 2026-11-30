@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/_compartir.php';
+require_once __DIR__ . '/../backend/hora_local.php';
 require_once __DIR__ . '/../backend/ofertas.php';
 require_once __DIR__ . '/../backend/contenido_likes.php';
 require_once __DIR__ . '/../backend/eventos_recurrentes.php';
@@ -143,7 +144,7 @@ function pf_evento_card(mysqli $conn, array $evento, bool $esPasado, ?array $usu
               🗓 <?= htmlspecialchars(date('d/m/Y', strtotime($evento['fecha_inicio']))) ?>
             <?php else: ?>
               <?= $evento['tipo'] === 'online' ? '💻 En línea' : '📍 ' . htmlspecialchars((string) $evento['ubicacion']) ?>
-              · <?= htmlspecialchars(date('d/m/Y H:i', strtotime($evento['fecha_inicio']))) ?>
+              · <?= $evento['tipo'] === 'online' ? pf_hora_local((string) $evento['fecha_inicio']) : htmlspecialchars(date('d/m/Y H:i', strtotime($evento['fecha_inicio']))) ?>
             <?php endif; ?>
           </p>
           <p class="small text-muted flex-grow-1"><?= htmlspecialchars(mb_strimwidth(trim(strip_tags((string) $evento['descripcion'])), 0, 100, '…')) ?></p>

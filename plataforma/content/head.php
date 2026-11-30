@@ -20,3 +20,4 @@ if (function_exists('metricas_recordar_utm')) metricas_recordar_utm();
 <script src="content/notify.min.js"></script>
 <script src="assets/contenido_likes.js?v=1" defer></script>
 <script src="assets/compartir.js?v=1" defer></script>
+<script src="assets/hora_local.js?v=1" defer></script>

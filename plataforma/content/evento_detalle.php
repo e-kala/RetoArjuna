@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../backend/ofertas.php';
 require_once __DIR__ . '/_contenido_like.php';
 require_once __DIR__ . '/_compartir.php';
+require_once __DIR__ . '/../backend/hora_local.php';
 require_once __DIR__ . '/../backend/eventos_recurrentes.php';
 eventos_recurrentes_asegurar_esquema($conn);
 lecciones_grabaciones_asegurar_esquema($conn);
@@ -265,9 +266,16 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
     <?= $evento['tipo'] === 'online' ? '💻 En línea' : '📍 ' . htmlspecialchars((string) $evento['ubicacion']) ?>
   </p>
   <p class="text-muted mb-1">
+    <?php if ($evento['tipo'] === 'online'): /* en línea: en la hora local de quien visita */ ?>
+      🗓 <?= pf_hora_local((string) $evento['fecha_inicio'], 'fecha_hora', $evento['fecha_fin'] ? (string) $evento['fecha_fin'] : null) ?>
+      <?php if ($evento['fecha_fin'] && date('Y-m-d', strtotime($evento['fecha_fin'])) !== date('Y-m-d', strtotime($evento['fecha_inicio']))): ?>
+        &ndash; <?= pf_hora_local((string) $evento['fecha_fin']) ?>
+      <?php endif; ?>
+    <?php else: ?>
     🗓 <?= htmlspecialchars(date('d/m/Y H:i', strtotime($evento['fecha_inicio']))) ?>
     <?php if ($evento['fecha_fin']): ?>
       &ndash; <?= htmlspecialchars(date('d/m/Y H:i', strtotime($evento['fecha_fin']))) ?>
+    <?php endif; ?>
     <?php endif; ?>
   </p>
   <?php if ($evento['cupo_maximo'] !== null && !$esPasado): ?>

@@ -8,10 +8,37 @@
 // Matomo lo muestra como campaña y backend/metricas.php lo guarda en
 // usuarios_perfil.registro_utm si la persona crea cuenta.
 require_once __DIR__ . '/../backend/seo.php';
+require_once __DIR__ . '/../backend/comisiones.php';
+
+/**
+ * Código de «Promueve y gana» de quien comparte (Mi espacio → Promueve y gana),
+ * o '' si no hay sesión o el programa está apagado. Una consulta por página.
+ */
+function pf_compartir_codigo_promotor(): string
+{
+    static $codigo = null;
+    if ($codigo !== null) return $codigo;
+    $codigo = '';
+    global $conn;
+    if (empty($_SESSION['usuario_perfil_id']) || !($conn instanceof mysqli)) return $codigo;
+    try {
+        if ((int) (comisiones_config($conn)['activo'] ?? 0) !== 1) return $codigo;
+        $promotor = comisiones_obtener_o_crear_promotor($conn, (int) $_SESSION['usuario_perfil_id']);
+        if (($promotor['estado'] ?? 'activo') === 'activo') $codigo = (string) $promotor['codigo'];
+    } catch (Throwable $e) {
+        $codigo = '';
+    }
+    return $codigo;
+}
 
 function pf_compartir_url(string $url, string $fuente, string $campana): string
 {
-    $params = ['utm_source' => $fuente, 'utm_medium' => 'compartir'];
+    $params = [];
+    // Mismo formato que los enlaces de «Promueve y gana» (…&ref=CÓDIGO): la
+    // venta se atribuye a quien compartió (backend/comisiones.php).
+    $ref = pf_compartir_codigo_promotor();
+    if ($ref !== '') $params['ref'] = $ref;
+    $params += ['utm_source' => $fuente, 'utm_medium' => 'compartir'];
     if ($campana !== '') $params['utm_campaign'] = $campana;
     return $url . (str_contains($url, '?') ? '&' : '?') . http_build_query($params);
 }
@@ -75,6 +102,10 @@ function pf_compartir_boton(string $ruta, string $titulo, string $campana = '', 
         <i class="bi bi-share" aria-hidden="true"></i><?php if (!$soloIcono): ?> <span>Compartir</span><?php endif; ?>
       </button>
       <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+        <?php if (pf_compartir_codigo_promotor() !== ''): ?>
+          <li><a class="dropdown-item-text small text-muted d-block text-decoration-none" style="max-width:240px" href="<?= $h(BASE_URL . '/panel/dashboard.php?action=comisiones') ?>"><i class="bi bi-gift me-1" aria-hidden="true"></i>Incluye tu código de <strong>Promueve y gana</strong></a></li>
+          <li><hr class="dropdown-divider"></li>
+        <?php endif; ?>
         <?php foreach ($redes as [$fuente, $nombre, $icono, $armar]): ?>
           <li><a class="dropdown-item" href="<?= $h($armar(pf_compartir_url($url, $fuente, $campana))) ?>" target="_blank" rel="noopener"><i class="bi <?= $icono ?> me-2" aria-hidden="true"></i><?= $nombre ?></a></li>
         <?php endforeach; ?>

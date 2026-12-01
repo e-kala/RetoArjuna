@@ -120,6 +120,18 @@ function landing_render_modulos_gratuitos(mysqli $conn,array $item): string
     return $html.'</div></section>';
 }
 
+function landing_variable_hora(array $item,string $campo,?string $campoFin=null): string
+{
+    if(empty($item[$campo]))return '';
+    $fin=$campoFin&&!empty($item[$campoFin])?(string)$item[$campoFin]:null;
+    if(($item['tipo']??'')==='presencial'){
+        $texto=date('H:i',strtotime((string)$item[$campo]));
+        if($fin&&date('Y-m-d',strtotime($fin))===date('Y-m-d',strtotime((string)$item[$campo])))$texto.=' – '.date('H:i',strtotime($fin));
+        return htmlspecialchars($texto,ENT_QUOTES,'UTF-8');
+    }
+    return pf_hora_local((string)$item[$campo],'hora',$fin);
+}
+
 function landing_reemplazar_variables(mysqli $conn,string $html,array $item,array $oferta,string $ctaTexto,string $ctaUrl): string
 {
     $e=static fn($v)=>htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');
@@ -134,6 +146,8 @@ function landing_reemplazar_variables(mysqli $conn,string $html,array $item,arra
         // Eventos en línea: en la hora local de quien visita (backend/hora_local.php).
         '[fecha_inicio]'=>!empty($item['fecha_inicio'])?(($item['tipo']??'')==='presencial'?$e(date('d/m/Y H:i',strtotime($item['fecha_inicio']))):pf_hora_local((string)$item['fecha_inicio'])):'',
         '[fecha_fin]'=>!empty($item['fecha_fin'])?(($item['tipo']??'')==='presencial'?$e(date('d/m/Y H:i',strtotime($item['fecha_fin']))):pf_hora_local((string)$item['fecha_fin'])):'',
+        // Solo la hora (también convertida a la zona de quien visita); [horario] = inicio – fin si es el mismo día.
+        '[hora_inicio]'=>landing_variable_hora($item,'fecha_inicio'),'[hora_fin]'=>landing_variable_hora($item,'fecha_fin'),'[horario]'=>landing_variable_hora($item,'fecha_inicio','fecha_fin'),
         '[cupos]'=>$e($cupos),'[cta_url]'=>$e($ctaUrl),'[boton_compra]'=>'<a class="landing-cta" href="'.$e($ctaUrl).'">'.$e($ctaTexto).' →</a>',
         '[modulos_gratuitos]'=>landing_render_modulos_gratuitos($conn,$item),
     ];

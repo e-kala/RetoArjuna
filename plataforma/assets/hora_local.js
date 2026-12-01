@@ -30,12 +30,12 @@
       horaOrigen += ' – ' + fmt(fin, HORA, ORIGEN);
     }
     const fecha = fmt(inicio, FECHA, zona);
-    el.textContent = (formato === 'hora' ? hora : fecha + ', ' + hora) + ' (tu hora · ' + ciudad(zona) + ')';
-    const nota = document.createElement('small');
-    nota.className = 'pf-hora-local-origen text-muted';
-    // Si en CDMX cae en otro día, se dice explícitamente.
+    // Si en CDMX cae en otro día, se dice explícitamente (también en «solo hora»).
     const diaOrigen = fmt(inicio, { weekday: 'long', day: 'numeric' }, ORIGEN);
     const diaLocal = fmt(inicio, { weekday: 'long', day: 'numeric' }, zona);
+    el.textContent = (formato === 'hora' ? (diaOrigen !== diaLocal ? diaLocal + ', ' : '') + hora : fecha + ', ' + hora) + ' (tu hora · ' + ciudad(zona) + ')';
+    const nota = document.createElement('small');
+    nota.className = 'pf-hora-local-origen text-muted';
     nota.textContent = ' · ' + (diaOrigen !== diaLocal ? diaOrigen + ', ' : '') + horaOrigen + ' en Ciudad de México';
     el.title = 'Convertido automáticamente a tu zona horaria (' + zona + ')';
     el.after(nota);

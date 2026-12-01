@@ -39,6 +39,16 @@ $stmt->execute();
 $landing = $stmt->get_result()->fetch_assoc();
 $stmt->close();
 
+// «Vista celular» del editor: el contenido sin guardar que el admin dejó en su sesión (panel/admin/landing_borrador.php).
+if ($landing && $puedePreview && !empty($_GET['borrador']) && !empty($_SESSION['landing_borrador'][$previewId])) {
+    $borrador = $_SESSION['landing_borrador'][$previewId];
+    $landing['modo'] = 'dinamica';
+    $landing['editor_version'] = 2;
+    $landing['contenido_html'] = $borrador['contenido_html'];
+    $landing['css_personalizado'] = $borrador['css_personalizado'];
+    if (!empty($borrador['item_tipo'])) { $landing['item_tipo'] = $borrador['item_tipo']; $landing['item_id'] = $borrador['item_id']; }
+}
+
 // Métricas: recordar la última landing vista para atribuirle el registro.
 if ($landing && !$puedePreview) metricas_recordar_landing((string) $landing['slug']);
 

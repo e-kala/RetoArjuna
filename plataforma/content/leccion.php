@@ -363,9 +363,14 @@ if ($sesionZoom === '' && preg_match('~^https?://\S+$~i', trim((string) ($leccio
 }
 $sesionGrabacion = $esSesionLeccion ? sesiones_grabacion_embed((string) ($leccion['grabacion_url'] ?? '')) : ['tipo' => '', 'url' => ''];
 $ordenHermanas = $esGrabacionesLeccion ? 'COALESCE(fecha_sesion, DATE(created_at)) DESC, orden DESC' : 'orden';
+// Sesiones de un evento: se listan TODAS (también las que siguen en
+// borrador, como «Próximamente», sin enlace) para que se lea «Sesión 1 de 9»
+// aunque las siguientes todavía no se publiquen. Anterior/Siguiente solo
+// saltan entre las publicadas.
+$filtroPublicadas = $esSesionLeccion ? '' : ' AND estado_publicacion = "publicado"';
 $stmt = $esDeCurso
-    ? $conn->prepare('SELECT id, titulo, fecha_sesion, created_at FROM lecciones WHERE curso_id = ? AND estado_publicacion = "publicado" ORDER BY orden')
-    : $conn->prepare("SELECT id, titulo, fecha_sesion, created_at FROM lecciones WHERE evento_id = ? AND estado_publicacion = \"publicado\" ORDER BY $ordenHermanas");
+    ? $conn->prepare('SELECT id, titulo, fecha_sesion, created_at, estado_publicacion FROM lecciones WHERE curso_id = ? AND estado_publicacion = "publicado" ORDER BY orden')
+    : $conn->prepare("SELECT id, titulo, fecha_sesion, created_at, estado_publicacion FROM lecciones WHERE evento_id = ?$filtroPublicadas ORDER BY $ordenHermanas");
 $stmt->bind_param('i', $padreId);
 $stmt->execute();
 $hermanas = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
@@ -378,8 +383,13 @@ foreach ($hermanas as $i => $h) {
         break;
     }
 }
-$anterior = $indiceActual !== null && $indiceActual > 0 ? $hermanas[$indiceActual - 1] : null;
-$siguiente = $indiceActual !== null && $indiceActual < count($hermanas) - 1 ? $hermanas[$indiceActual + 1] : null;
+$hermanasNav = array_values(array_filter($hermanas, static fn($h) => $h['estado_publicacion'] === 'publicado' || (int) $h['id'] === $leccionId));
+$indiceNav = null;
+foreach ($hermanasNav as $i => $h) {
+    if ((int) $h['id'] === $leccionId) { $indiceNav = $i; break; }
+}
+$anterior = $indiceNav !== null && $indiceNav > 0 ? $hermanasNav[$indiceNav - 1] : null;
+$siguiente = $indiceNav !== null && $indiceNav < count($hermanasNav) - 1 ? $hermanasNav[$indiceNav + 1] : null;
 
 // Progreso de TODAS las hermanas (no solo la actual) — para marcar cada
 // lección ya completada en el temario lateral, mismo criterio que
@@ -494,28 +504,68 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
 
     <?php if ($sesionInicio): ?>
       <?php
-      $sesionEtiqueta = ['proxima' => 'Próximo encuentro', 'en_vivo' => 'En vivo ahora', 'finalizada' => 'Encuentro realizado'][$sesionEstado];
+      $sesionEtiqueta = ['proxima' => 'Próximo encuentro', 'en_vivo' => 'En vivo ahora', 'finalizada' => 'Sesión realizada'][$sesionEstado];
+      $sesionColor = ['proxima' => '#4f7a3a', 'en_vivo' => '#c0392b', 'finalizada' => '#4f7a3a'][$sesionEstado];
+      $dtIniSesion = pf_hora_dt((string) $sesionInicio);
+      $dtFinSesion = $sesionFin ? pf_hora_dt((string) $sesionFin) : $dtIniSesion->modify('+2 hours');
       ?>
-      <div class="pf-sesion-encuentro d-flex flex-wrap align-items-center gap-3 p-3 p-md-4 mb-4" data-estado="<?= $sesionEstado ?>">
+      <div class="pf-sesion-encuentro d-flex flex-wrap align-items-center gap-3 p-3 p-md-4 mb-4" id="sesionEncuentro"
+        data-inicio="<?= htmlspecialchars($dtIniSesion->format(DATE_ATOM)) ?>" data-fin="<?= htmlspecialchars($dtFinSesion->format(DATE_ATOM)) ?>">
         <div class="pf-sesion-icono flex-shrink-0"><i class="bi bi-calendar3"></i></div>
-        <div class="flex-grow-1" style="min-width:220px;">
-          <span class="badge rounded-pill pf-sesion-badge mb-1" style="background:<?= ['proxima' => '#4f7a3a', 'en_vivo' => '#c0392b', 'finalizada' => '#6c757d'][$sesionEstado] ?>;"><?= $sesionEtiqueta ?></span>
-          <div class="fw-bold fs-5 lh-sm"><?= pf_hora_local((string) $sesionInicio, 'fecha_hora', $sesionFin ? (string) $sesionFin : null) ?></div>
+        <div class="flex-grow-1 pf-sesion-datos" style="min-width:220px;">
+          <span class="badge rounded-pill pf-sesion-badge mb-1" id="sesionBadge" style="background:<?= $sesionColor ?>;"><?= $sesionEtiqueta ?></span>
+          <div class="fw-bold fs-5 lh-sm"><?= pf_hora_local((string) $sesionInicio, 'encuentro') ?></div>
           <div class="text-muted mt-1"><i class="bi bi-camera-video me-1"></i>Sesión en vivo<?= $sesionZoom !== '' ? ' por Zoom' : '' ?><?= !empty($leccion['duracion_min']) ? ' · ' . (int) $leccion['duracion_min'] . ' min' : '' ?></div>
         </div>
-        <?php if ($sesionCuenta !== ''): ?>
-          <div class="pf-sesion-cuenta fw-semibold"><i class="bi bi-clock me-1"></i><?= htmlspecialchars($sesionCuenta) ?></div>
-        <?php endif; ?>
-        <?php if ($sesionEstado !== 'finalizada'): ?>
+        <?php if ($sesionEstado === 'finalizada'): ?>
+          <?php if ($sesionGrabacion['url'] !== ''): ?>
+            <a href="#grabacionSesion" class="pf-sesion-cuenta fw-semibold text-decoration-none"><i class="bi bi-play-circle me-1"></i>Grabación disponible</a>
+          <?php else: ?>
+            <span class="pf-sesion-cuenta fw-semibold"><i class="bi bi-hourglass-split me-1"></i>Grabación en preparación</span>
+          <?php endif; ?>
+        <?php else: ?>
+          <span class="pf-sesion-cuenta fw-semibold"><i class="bi bi-clock me-1"></i><span id="sesionCuenta"><?= htmlspecialchars($sesionCuenta) ?></span></span>
           <?php if ($tieneAcceso && $sesionZoom !== ''): ?>
-            <a href="<?= htmlspecialchars($sesionZoom) ?>" target="_blank" rel="noopener" class="btn <?= $sesionEstado === 'en_vivo' ? 'btn-success' : 'btn-outline-secondary bg-white' ?>">
-              <?= $sesionEstado === 'en_vivo' ? 'Entrar a la sesión' : 'Ver acceso' ?> <i class="bi bi-box-arrow-up-right ms-1"></i>
+            <a href="backend/sesion_zoom.php?id=<?= (int) $leccionId ?>" target="_blank" rel="noopener" id="sesionZoomBtn" class="btn <?= $sesionEstado === 'en_vivo' ? 'btn-success' : 'btn-outline-secondary bg-white' ?>" title="Abre la sala de Zoom de esta sesión">
+              <span><?= $sesionEstado === 'en_vivo' ? 'Entrar a la sesión' : 'Ver acceso' ?></span> <i class="bi bi-box-arrow-up-right ms-1"></i>
             </a>
           <?php elseif (!$tieneAcceso): ?>
             <span class="small text-muted"><i class="bi bi-lock me-1"></i>El acceso a Zoom es para inscritos</span>
           <?php endif; ?>
         <?php endif; ?>
       </div>
+      <script>
+      // Cuenta regresiva en vivo hacia el encuentro (más de 1 día: días de calendario locales; menos: hh:mm:ss).
+      (function () {
+        var caja = document.getElementById('sesionEncuentro'), cuenta = document.getElementById('sesionCuenta');
+        if (!caja || !cuenta) return;
+        var ini = new Date(caja.dataset.inicio).getTime(), fin = new Date(caja.dataset.fin).getTime();
+        var badge = document.getElementById('sesionBadge'), zoom = document.getElementById('sesionZoomBtn');
+        var dos = function (n) { return (n < 10 ? '0' : '') + n; };
+        function tick() {
+          var ahora = Date.now();
+          if (ahora < ini) {
+            var falta = Math.floor((ini - ahora) / 1000);
+            var dIni = new Date(ini), dHoy = new Date(ahora);
+            var dias = Math.round((new Date(dIni.getFullYear(), dIni.getMonth(), dIni.getDate()) - new Date(dHoy.getFullYear(), dHoy.getMonth(), dHoy.getDate())) / 86400000);
+            cuenta.textContent = falta >= 86400 && dias >= 2 ? 'Comienza en ' + dias + ' días'
+              : falta >= 86400 ? 'Comienza mañana'
+              : 'Comienza en ' + dos(Math.floor(falta / 3600)) + ':' + dos(Math.floor(falta % 3600 / 60)) + ':' + dos(falta % 60);
+          } else if (ahora <= fin) {
+            cuenta.textContent = 'En vivo ahora';
+            if (badge) { badge.textContent = 'En vivo ahora'; badge.style.background = '#c0392b'; }
+            if (zoom) { zoom.className = 'btn btn-success'; zoom.firstElementChild.textContent = 'Entrar a la sesión'; }
+          } else {
+            cuenta.textContent = 'La sesión terminó';
+            if (badge) { badge.textContent = 'Sesión realizada'; badge.style.background = '#4f7a3a'; }
+            if (zoom) zoom.remove();
+            return;
+          }
+          setTimeout(tick, 1000);
+        }
+        tick();
+      })();
+      </script>
     <?php endif; ?>
 
     <?php
@@ -561,29 +611,45 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
             <?php endif; ?>
 
             <?php if ($esSesionLeccion && ($sesionInicio || $sesionGrabacion['url'] !== '')): ?>
-              <div class="pf-sesion-grabacion mt-4 p-3 p-md-4">
-                <div class="d-flex flex-wrap align-items-center gap-3">
-                  <div class="pf-sesion-icono flex-shrink-0"><i class="bi bi-play-btn"></i></div>
-                  <div class="flex-grow-1" style="min-width:200px;">
-                    <h2 class="h4 fw-bold mb-1">Grabación de esta sesión</h2>
-                    <p class="mb-0 text-muted"><?= $sesionGrabacion['url'] !== '' ? 'Vuelve a verla cuando quieras.' : ($sesionEstado === 'finalizada' ? 'Estamos preparando la grabación; aparecerá aquí, dentro de esta misma sesión.' : 'Después del encuentro estará disponible aquí, dentro de esta misma sesión.') ?></p>
-                  </div>
+              <?php $verGrabacion = $sesionGrabacion['url'] !== '' && $tieneAcceso; ?>
+              <section class="pf-sesion-grabacion-wrap mt-4 pt-4 border-top" id="grabacionSesion">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                  <h2 class="h4 fw-bold mb-0 me-2">Grabación de esta sesión</h2>
+                  <span class="pf-sesion-cuenta small fw-semibold"><?php if ($sesionGrabacion['url'] !== ''): ?><i class="bi bi-play-circle me-1"></i>Grabación disponible<?php else: ?><i class="bi bi-info-circle me-1"></i><?= $sesionEstado === 'finalizada' ? 'En preparación' : 'Aún no disponible' ?><?php endif; ?></span>
                 </div>
-                <?php if ($sesionGrabacion['url'] !== '' && $tieneAcceso): ?>
-                  <div class="ratio ratio-16x9 rounded overflow-hidden mt-3 bg-dark">
-                    <?php if ($sesionGrabacion['tipo'] === 'video'): ?>
-                      <video src="<?= htmlspecialchars($sesionGrabacion['url']) ?>" controls preload="metadata" playsinline></video>
-                    <?php else: ?>
-                      <iframe src="<?= htmlspecialchars($sesionGrabacion['url']) ?>" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen loading="lazy" title="Grabación de <?= htmlspecialchars($leccion['titulo']) ?>"></iframe>
-                    <?php endif; ?>
+                <?php if ($verGrabacion): ?>
+                  <div class="row g-3 align-items-center">
+                    <div class="col-lg-8">
+                      <div class="ratio ratio-16x9 rounded-3 overflow-hidden bg-dark">
+                        <?php if ($sesionGrabacion['tipo'] === 'video'): ?>
+                          <video id="grabacionReproductor" src="<?= htmlspecialchars($sesionGrabacion['url']) ?>" controls preload="metadata" playsinline></video>
+                        <?php else: ?>
+                          <iframe id="grabacionReproductor" src="<?= htmlspecialchars($sesionGrabacion['url']) ?>" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen loading="lazy" title="Grabación de <?= htmlspecialchars($leccion['titulo']) ?>"></iframe>
+                        <?php endif; ?>
+                      </div>
+                    </div>
+                    <div class="col-lg-4">
+                      <p class="mb-3">Revive la sesión completa de <?= htmlspecialchars($leccion['titulo']) ?> y repasa sus ideas principales cuando lo necesites.</p>
+                      <button type="button" class="btn pf-sesion-btn-reproducir" id="btnReproducirGrabacion"><i class="bi bi-play-circle me-1"></i>Reproducir grabación</button>
+                    </div>
                   </div>
+                  <script>
+                  document.getElementById('btnReproducirGrabacion').addEventListener('click', function () {
+                    var r = document.getElementById('grabacionReproductor');
+                    if (!r) return;
+                    if (r.tagName === 'VIDEO') { r.play().catch(function () {}); }
+                    else if (!/[?&]autoplay=1/.test(r.src)) { r.src += (r.src.indexOf('?') < 0 ? '?' : '&') + 'autoplay=1'; }
+                    r.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  });
+                  </script>
                 <?php else: ?>
-                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
-                    <span class="pf-sesion-cuenta small"><i class="bi bi-info-circle me-1"></i><?= $sesionGrabacion['url'] !== '' ? 'Disponible para inscritos' : 'Aún no disponible' ?></span>
-                    <button type="button" class="btn btn-light border" disabled><i class="bi bi-lock me-1"></i><?= $sesionGrabacion['url'] !== '' ? 'Inscríbete para verla' : 'Aún no disponible' ?></button>
+                  <div class="pf-sesion-grabacion d-flex flex-wrap align-items-center gap-3 p-3 p-md-4">
+                    <div class="pf-sesion-icono flex-shrink-0"><i class="bi bi-play-btn"></i></div>
+                    <p class="mb-0 text-muted flex-grow-1" style="min-width:200px;"><?= $sesionGrabacion['url'] !== '' ? 'La grabación está disponible para quienes están inscritos en el reto.' : ($sesionEstado === 'finalizada' ? 'Estamos preparando la grabación; aparecerá aquí, dentro de esta misma sesión.' : 'Después del encuentro estará disponible aquí, dentro de esta misma sesión.') ?></p>
+                    <button type="button" class="btn btn-light border" disabled><i class="bi bi-lock me-1"></i><?= $sesionGrabacion['url'] !== '' ? 'Solo para inscritos' : 'Aún no disponible' ?></button>
                   </div>
                 <?php endif; ?>
-              </div>
+              </section>
             <?php endif; ?>
 
             <?php $pfTipoQuiz = 'leccion'; $pfContenidoQuizId = $leccionId; $pfQuizModal = true; include __DIR__ . '/_quiz_dinamico_contexto.php'; ?>
@@ -644,10 +710,23 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
 
       <?php if ($hermanas): ?>
         <aside class="pf-detalle-sidebar" id="temarioSidebar">
-          <h2 class="h6 fw-bold mb-3"><?= $esSesionLeccion && $sesionInicio ? 'Sesiones del reto' : htmlspecialchars($padreTitulo) ?></h2>
+          <?php if ($esSesionLeccion): ?>
+            <h2 class="h6 fw-bold mb-1">Sesiones del reto</h2>
+            <p class="small fw-semibold text-muted mb-3"><?= htmlspecialchars($padreTitulo) ?></p>
+          <?php else: ?>
+            <h2 class="h6 fw-bold mb-3"><?= htmlspecialchars($padreTitulo) ?></h2>
+          <?php endif; ?>
           <div class="list-group">
             <?php foreach ($hermanas as $h): ?>
               <?php $hCompletada = !empty($completadasHermanas[(int) $h['id']]); ?>
+              <?php if ($h['estado_publicacion'] !== 'publicado' && (int) $h['id'] !== $leccionId): ?>
+                <div class="list-group-item text-muted" aria-disabled="true">
+                  <i class="bi bi-circle text-muted"></i>
+                  <?= htmlspecialchars($h['titulo']) ?>
+                  <?php if ($esAdmin): ?><a href="?action=leccion&id=<?= (int) $h['id'] ?>&preview=1" class="small ms-auto">borrador</a><?php else: ?><span class="small ms-auto">Próximamente</span><?php endif; ?>
+                </div>
+                <?php continue; ?>
+              <?php endif; ?>
               <a href="?action=leccion&id=<?= (int) $h['id'] ?>" class="list-group-item list-group-item-action<?= (int) $h['id'] === $leccionId ? ' active' : '' ?><?= $hCompletada ? ' pf-leccion-completada' : '' ?>">
                 <i class="bi <?= $hCompletada ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted' ?>"></i>
                 <?= htmlspecialchars($h['titulo']) ?>
@@ -1983,7 +2062,10 @@ document.addEventListener('DOMContentLoaded', function () {
   .pf-sesion-encuentro, .pf-sesion-grabacion { background: #f3f6ee; border: 1px solid #d5e0c8; border-radius: 16px; }
   .pf-sesion-icono { width: 64px; height: 64px; border-radius: 50%; background: #e3ebd8; color: #3f6b2e; display: flex; align-items: center; justify-content: center; font-size: 1.7rem; }
   .pf-sesion-badge { background: #4f7a3a; font-weight: 600; }
-  .pf-sesion-cuenta { background: #e3ebd8; color: #2f5222; border-radius: 999px; padding: .45rem 1rem; }
+  .pf-sesion-cuenta { background: #e3ebd8; color: #2f5222; border-radius: 999px; padding: .45rem 1rem; display: inline-block; }
+  .pf-sesion-btn-reproducir { background: #2f5222; color: #fff; border-radius: 10px; padding: .6rem 1.1rem; }
+  .pf-sesion-btn-reproducir:hover { background: #24401a; color: #fff; }
+  @media (min-width: 768px) { .pf-sesion-datos { border-left: 1px solid #d5e0c8; border-right: 1px solid #d5e0c8; padding: 0 1.25rem; } }
   @media (max-width: 576px) { .pf-sesion-icono { width: 48px; height: 48px; font-size: 1.3rem; } }
 
   /* Botón "Marcar como completada" — antes era un btn-outline-success chico

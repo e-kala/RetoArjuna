@@ -23,6 +23,14 @@
       if (formato !== 'fecha') el.title = 'Hora del centro de México';
       return; // el texto del servidor ya es correcto
     }
+    if (formato === 'encuentro') {
+      // «12 de diciembre de 2026 · 6:00 h (tu hora local)»
+      el.textContent = fmt(inicio, { day: 'numeric', month: 'long', year: 'numeric' }, zona) + ' · '
+        + fmt(inicio, { hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }, zona) + ' h (tu hora local)';
+      el.title = 'Convertido a tu zona horaria (' + ciudad(zona) + '). En Ciudad de México: '
+        + fmt(inicio, { day: 'numeric', month: 'long' }, ORIGEN) + ', ' + fmt(inicio, HORA, ORIGEN) + ' h';
+      return;
+    }
     let hora = fmt(inicio, HORA, zona);
     let horaOrigen = fmt(inicio, HORA, ORIGEN);
     if (fin && !isNaN(fin)) {

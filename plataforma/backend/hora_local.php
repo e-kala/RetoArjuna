@@ -28,6 +28,10 @@ function pf_hora_texto(DateTimeImmutable $dt, string $formato, ?DateTimeImmutabl
     $fecha = $dias[(int) $dt->format('w')] . ' ' . (int) $dt->format('j') . ' de ' . $meses[(int) $dt->format('n')] . ' de ' . $dt->format('Y');
     $hora = $dt->format('H:i');
     if ($fin) $hora .= ' – ' . $fin->format('H:i');
+    if ($formato === 'encuentro') {
+        // «12 de diciembre de 2026 · 6:00 h» (tarjeta de sesión en vivo, content/leccion.php)
+        return (int) $dt->format('j') . ' de ' . $meses[(int) $dt->format('n')] . ' de ' . $dt->format('Y') . ' · ' . $dt->format('G:i') . ' h (hora del centro de México)';
+    }
     $texto = match ($formato) {
         'fecha' => $fecha,
         'hora' => $hora,
@@ -38,7 +42,7 @@ function pf_hora_texto(DateTimeImmutable $dt, string $formato, ?DateTimeImmutabl
 
 /**
  * <time> que el navegador convierte a la hora local de quien visita.
- * $formato: 'fecha_hora' (por defecto), 'fecha' o 'hora'. $fin: hora de término opcional (mismo día).
+ * $formato: 'fecha_hora' (por defecto), 'fecha', 'hora' o 'encuentro' («12 de diciembre de 2026 · 6:00 h»). $fin: hora de término opcional (mismo día).
  */
 function pf_hora_local(string $fecha, string $formato = 'fecha_hora', ?string $fin = null): string
 {

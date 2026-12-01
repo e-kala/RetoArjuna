@@ -3,9 +3,11 @@ require_once __DIR__ . '/../backend/audio_progreso.php';
 require_once __DIR__ . '/../backend/audio_marcadores.php';
 require_once __DIR__ . '/../backend/eventos_recurrentes.php';
 require_once __DIR__ . '/../backend/leccion_instrumento.php';
+require_once __DIR__ . '/../backend/sesiones_evento.php';
 require_once __DIR__ . '/_contenido_like.php';
 eventos_recurrentes_asegurar_esquema($conn);
 lecciones_grabaciones_asegurar_esquema($conn);
+sesiones_evento_asegurar_esquema($conn);
 // Una lección pertenece a un curso O a un evento (nunca ambos) — ver
 // schema_lecciones_compartidas.sql. Esto permite que "Convertir a evento"
 // reasigne las lecciones existentes sin perder el contenido.
@@ -238,7 +240,8 @@ $stmt = $conn->prepare(
             c.titulo AS curso_titulo, c.slug AS curso_slug,
             e.titulo AS evento_titulo, e.slug AS evento_slug, e.solo_miembros,
             e.gratuito AS evento_gratuito, e.incluido_membresia AS evento_incluido_membresia,
-            e.recurrencia_activa AS evento_recurrencia_activa
+            e.recurrencia_activa AS evento_recurrencia_activa,
+            e.ubicacion AS evento_ubicacion
      FROM lecciones l
      LEFT JOIN cursos c ON c.id = l.curso_id
      LEFT JOIN eventos e ON e.id = l.evento_id
@@ -319,6 +322,46 @@ $marcadoresAudios = audio_marcadores_de_leccion(
 );
 
 $esGrabacionesLeccion = !$esDeCurso && (int) ($leccion['evento_recurrencia_activa'] ?? 0) === 1;
+// Evento normal: cada lección es una sesión en vivo (fecha, Zoom, grabación;
+// ver backend/sesiones_evento.php y el editor panel/admin/leccion_form.php).
+$esSesionLeccion = !$esDeCurso && !$esGrabacionesLeccion;
+$nombreLeccion = $esSesionLeccion ? 'sesión' : 'lección';
+$sesionInicio = $esSesionLeccion ? ($leccion['sesion_inicio'] ?? null) : null;
+$sesionFin = $esSesionLeccion ? ($leccion['sesion_fin'] ?? null) : null;
+$sesionEstado = '';
+$sesionCuenta = '';
+if ($sesionInicio) {
+    $tsIni = strtotime($sesionInicio);
+    $tsFin = $sesionFin ? strtotime($sesionFin) : $tsIni + 2 * 3600;
+    $ahoraSesion = time();
+    if ($ahoraSesion < $tsIni) {
+        $sesionEstado = 'proxima';
+        $faltan = $tsIni - $ahoraSesion;
+        // Días de calendario (hora de CDMX): del 1 al 12 de diciembre son 11 días.
+        $dias = (int) (new DateTimeImmutable(date('Y-m-d', $tsIni)))->diff(new DateTimeImmutable(date('Y-m-d', $ahoraSesion)))->days;
+        if ($dias >= 2) {
+            $sesionCuenta = 'Comienza en ' . $dias . ' días';
+        } elseif ($dias === 1 && $faltan >= 3 * 3600) {
+            $sesionCuenta = 'Comienza mañana';
+        } elseif ($faltan >= 3600) {
+            $horas = (int) floor($faltan / 3600);
+            $sesionCuenta = 'Comienza en ' . $horas . ' hora' . ($horas === 1 ? '' : 's');
+        } else {
+            $sesionCuenta = 'Comienza en ' . max(1, (int) ceil($faltan / 60)) . ' min';
+        }
+    } elseif ($ahoraSesion <= $tsFin) {
+        $sesionEstado = 'en_vivo';
+        $sesionCuenta = 'En vivo ahora';
+    } else {
+        $sesionEstado = 'finalizada';
+    }
+}
+// Zoom propio de la sesión o, si no tiene, el del evento (cuando la ubicación es un enlace).
+$sesionZoom = trim((string) ($leccion['zoom_url'] ?? ''));
+if ($sesionZoom === '' && preg_match('~^https?://\S+$~i', trim((string) ($leccion['evento_ubicacion'] ?? '')))) {
+    $sesionZoom = trim((string) $leccion['evento_ubicacion']);
+}
+$sesionGrabacion = $esSesionLeccion ? sesiones_grabacion_embed((string) ($leccion['grabacion_url'] ?? '')) : ['tipo' => '', 'url' => ''];
 $ordenHermanas = $esGrabacionesLeccion ? 'COALESCE(fecha_sesion, DATE(created_at)) DESC, orden DESC' : 'orden';
 $stmt = $esDeCurso
     ? $conn->prepare('SELECT id, titulo, fecha_sesion, created_at FROM lecciones WHERE curso_id = ? AND estado_publicacion = "publicado" ORDER BY orden')
@@ -413,7 +456,7 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
       <i class="bi bi-arrow-left"></i> <?= htmlspecialchars($padreTitulo) ?>
     </a>
     <?php if ($leccion['estado_publicacion'] === 'borrador'): ?>
-      <div class="alert alert-warning">Estás viendo un borrador (vista previa de admin) — los alumnos todavía no pueden ver esta lección.</div>
+      <div class="alert alert-warning">Estás viendo un borrador (vista previa de admin) — los alumnos todavía no pueden ver esta <?= $nombreLeccion ?>.</div>
     <?php endif; ?>
 
     <div class="pf-leccion-header">
@@ -422,7 +465,7 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
           <?php if ((int) ($leccion['evento_recurrencia_activa'] ?? 0) === 1 && $leccion['fecha_sesion']): ?>
             <div class="pf-leccion-header-eyebrow">Grabación del <?= htmlspecialchars(date('d/m/Y', strtotime($leccion['fecha_sesion']))) ?></div>
           <?php elseif ($totalHermanas > 0): ?>
-            <div class="pf-leccion-header-eyebrow">Lección <?= ($indiceActual ?? 0) + 1 ?> de <?= $totalHermanas ?></div>
+            <div class="pf-leccion-header-eyebrow"><?= $esSesionLeccion ? 'Sesión' : 'Lección' ?> <?= ($indiceActual ?? 0) + 1 ?> de <?= $totalHermanas ?></div>
           <?php endif; ?>
           <h1 class="pf-leccion-titulo"><?= htmlspecialchars($leccion['titulo']) ?><?php if ($completada): ?> <i class="bi bi-check-circle-fill text-success" title="Completada"></i><?php endif; ?></h1>
         </div>
@@ -444,10 +487,36 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
           <div class="progress" style="height:8px;">
             <div class="progress-bar" role="progressbar" style="width:<?= $pctProgreso ?>%;background:var(--pf-accent);" aria-valuenow="<?= $pctProgreso ?>" aria-valuemin="0" aria-valuemax="100"></div>
           </div>
-          <span class="pf-leccion-progreso-texto"><?= $totalCompletadas ?> de <?= $totalHermanas ?> <?= $esGrabacionesLeccion ? 'grabaciones vistas' : 'lecciones completadas' ?> (<?= $pctProgreso ?>%)</span>
+          <span class="pf-leccion-progreso-texto"><?= $totalCompletadas ?> de <?= $totalHermanas ?> <?= $esGrabacionesLeccion ? 'grabaciones vistas' : ($esSesionLeccion ? 'sesiones completadas' : 'lecciones completadas') ?> (<?= $pctProgreso ?>%)</span>
         </div>
       <?php endif; ?>
     </div>
+
+    <?php if ($sesionInicio): ?>
+      <?php
+      $sesionEtiqueta = ['proxima' => 'Próximo encuentro', 'en_vivo' => 'En vivo ahora', 'finalizada' => 'Encuentro realizado'][$sesionEstado];
+      ?>
+      <div class="pf-sesion-encuentro d-flex flex-wrap align-items-center gap-3 p-3 p-md-4 mb-4" data-estado="<?= $sesionEstado ?>">
+        <div class="pf-sesion-icono flex-shrink-0"><i class="bi bi-calendar3"></i></div>
+        <div class="flex-grow-1" style="min-width:220px;">
+          <span class="badge rounded-pill pf-sesion-badge mb-1" style="background:<?= ['proxima' => '#4f7a3a', 'en_vivo' => '#c0392b', 'finalizada' => '#6c757d'][$sesionEstado] ?>;"><?= $sesionEtiqueta ?></span>
+          <div class="fw-bold fs-5 lh-sm"><?= pf_hora_local((string) $sesionInicio, 'fecha_hora', $sesionFin ? (string) $sesionFin : null) ?></div>
+          <div class="text-muted mt-1"><i class="bi bi-camera-video me-1"></i>Sesión en vivo<?= $sesionZoom !== '' ? ' por Zoom' : '' ?><?= !empty($leccion['duracion_min']) ? ' · ' . (int) $leccion['duracion_min'] . ' min' : '' ?></div>
+        </div>
+        <?php if ($sesionCuenta !== ''): ?>
+          <div class="pf-sesion-cuenta fw-semibold"><i class="bi bi-clock me-1"></i><?= htmlspecialchars($sesionCuenta) ?></div>
+        <?php endif; ?>
+        <?php if ($sesionEstado !== 'finalizada'): ?>
+          <?php if ($tieneAcceso && $sesionZoom !== ''): ?>
+            <a href="<?= htmlspecialchars($sesionZoom) ?>" target="_blank" rel="noopener" class="btn <?= $sesionEstado === 'en_vivo' ? 'btn-success' : 'btn-outline-secondary bg-white' ?>">
+              <?= $sesionEstado === 'en_vivo' ? 'Entrar a la sesión' : 'Ver acceso' ?> <i class="bi bi-box-arrow-up-right ms-1"></i>
+            </a>
+          <?php elseif (!$tieneAcceso): ?>
+            <span class="small text-muted"><i class="bi bi-lock me-1"></i>El acceso a Zoom es para inscritos</span>
+          <?php endif; ?>
+        <?php endif; ?>
+      </div>
+    <?php endif; ?>
 
     <?php
     $foroLeccionUrl = $leccion['foro_url']
@@ -487,8 +556,34 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
                   (bool) $esAdmin
               ) ?></div>
               <?php if (trim((string) $leccion['contenido_texto']) === ''): ?>
-                <p class="text-muted">Esta lección todavía no tiene contenido.</p>
+                <?php if (!$sesionInicio): ?><p class="text-muted">Esta <?= $nombreLeccion ?> todavía no tiene contenido.</p><?php endif; ?>
               <?php endif; ?>
+            <?php endif; ?>
+
+            <?php if ($esSesionLeccion && ($sesionInicio || $sesionGrabacion['url'] !== '')): ?>
+              <div class="pf-sesion-grabacion mt-4 p-3 p-md-4">
+                <div class="d-flex flex-wrap align-items-center gap-3">
+                  <div class="pf-sesion-icono flex-shrink-0"><i class="bi bi-play-btn"></i></div>
+                  <div class="flex-grow-1" style="min-width:200px;">
+                    <h2 class="h4 fw-bold mb-1">Grabación de esta sesión</h2>
+                    <p class="mb-0 text-muted"><?= $sesionGrabacion['url'] !== '' ? 'Vuelve a verla cuando quieras.' : ($sesionEstado === 'finalizada' ? 'Estamos preparando la grabación; aparecerá aquí, dentro de esta misma sesión.' : 'Después del encuentro estará disponible aquí, dentro de esta misma sesión.') ?></p>
+                  </div>
+                </div>
+                <?php if ($sesionGrabacion['url'] !== '' && $tieneAcceso): ?>
+                  <div class="ratio ratio-16x9 rounded overflow-hidden mt-3 bg-dark">
+                    <?php if ($sesionGrabacion['tipo'] === 'video'): ?>
+                      <video src="<?= htmlspecialchars($sesionGrabacion['url']) ?>" controls preload="metadata" playsinline></video>
+                    <?php else: ?>
+                      <iframe src="<?= htmlspecialchars($sesionGrabacion['url']) ?>" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen loading="lazy" title="Grabación de <?= htmlspecialchars($leccion['titulo']) ?>"></iframe>
+                    <?php endif; ?>
+                  </div>
+                <?php else: ?>
+                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+                    <span class="pf-sesion-cuenta small"><i class="bi bi-info-circle me-1"></i><?= $sesionGrabacion['url'] !== '' ? 'Disponible para inscritos' : 'Aún no disponible' ?></span>
+                    <button type="button" class="btn btn-light border" disabled><i class="bi bi-lock me-1"></i><?= $sesionGrabacion['url'] !== '' ? 'Inscríbete para verla' : 'Aún no disponible' ?></button>
+                  </div>
+                <?php endif; ?>
+              </div>
             <?php endif; ?>
 
             <?php $pfTipoQuiz = 'leccion'; $pfContenidoQuizId = $leccionId; $pfQuizModal = true; include __DIR__ . '/_quiz_dinamico_contexto.php'; ?>
@@ -505,7 +600,7 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
             <?php if ($tieneAcceso): ?>
               <div class="mt-4">
                 <a href="<?= htmlspecialchars($foroLeccionUrl) ?>" class="btn btn-outline-dark btn-sm">
-                  <i class="bi bi-chat-square-text"></i> Discutir esta lección en el foro
+                  <i class="bi bi-chat-square-text"></i> Discutir esta <?= $nombreLeccion ?> en el foro
                 </a>
               </div>
             <?php endif; ?>
@@ -513,7 +608,7 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
             <?php if ($usuario && $tieneAcceso && $leccion['tipo_contenido'] !== 'quiz'): ?>
               <button id="btnCompletar" class="btn pf-btn-completar<?= $completada ? ' pf-btn-completar-hecho' : '' ?> mt-3" <?= $completada ? 'disabled' : '' ?>>
                 <i class="bi <?= $completada ? 'bi-check-circle-fill' : 'bi-circle' ?>"></i>
-                <?= $completada ? 'Lección completada' : 'Marcar como completada' ?>
+                <?= $completada ? ($esSesionLeccion ? 'Sesión completada' : 'Lección completada') : 'Marcar como completada' ?>
               </button>
             <?php endif; ?>
           </div>
@@ -549,7 +644,7 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
 
       <?php if ($hermanas): ?>
         <aside class="pf-detalle-sidebar" id="temarioSidebar">
-          <h2 class="h6 fw-bold mb-3"><?= htmlspecialchars($padreTitulo) ?></h2>
+          <h2 class="h6 fw-bold mb-3"><?= $esSesionLeccion && $sesionInicio ? 'Sesiones del reto' : htmlspecialchars($padreTitulo) ?></h2>
           <div class="list-group">
             <?php foreach ($hermanas as $h): ?>
               <?php $hCompletada = !empty($completadasHermanas[(int) $h['id']]); ?>
@@ -1094,7 +1189,7 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
     });
     const data = await res.json();
     if (data.success) {
-      this.innerHTML = '<i class="bi bi-check-circle-fill"></i> Lección completada';
+      this.innerHTML = '<i class="bi bi-check-circle-fill"></i> ' + <?= json_encode($esSesionLeccion ? 'Sesión completada' : 'Lección completada') ?>;
       this.classList.add('pf-btn-completar-hecho');
       this.disabled = true;
     }
@@ -1884,6 +1979,12 @@ document.addEventListener('DOMContentLoaded', function () {
      que lo distinguiera. */
   .pf-leccion-card { background: var(--pf-surface, #fff); border-radius: var(--pf-radius-lg, 20px); box-shadow: var(--pf-shadow, 0 8px 24px rgba(35,38,43,0.06)); overflow: hidden; }
   .pf-leccion-card-body { padding: 28px; }
+  /* Sesión en vivo de un evento: tarjeta «Próximo encuentro» y bloque de grabación. */
+  .pf-sesion-encuentro, .pf-sesion-grabacion { background: #f3f6ee; border: 1px solid #d5e0c8; border-radius: 16px; }
+  .pf-sesion-icono { width: 64px; height: 64px; border-radius: 50%; background: #e3ebd8; color: #3f6b2e; display: flex; align-items: center; justify-content: center; font-size: 1.7rem; }
+  .pf-sesion-badge { background: #4f7a3a; font-weight: 600; }
+  .pf-sesion-cuenta { background: #e3ebd8; color: #2f5222; border-radius: 999px; padding: .45rem 1rem; }
+  @media (max-width: 576px) { .pf-sesion-icono { width: 48px; height: 48px; font-size: 1.3rem; } }
 
   /* Botón "Marcar como completada" — antes era un btn-outline-success chico
      y discreto, ahora tiene más presencia visual y un estado "hecho" claro. */

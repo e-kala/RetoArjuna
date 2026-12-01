@@ -12,6 +12,7 @@ require_once __DIR__ . '/../../backend/preventa_notificaciones.php';
 require_once __DIR__ . '/../../backend/quiz_dinamico.php';
 require_once __DIR__ . '/../../backend/eventos_recurrentes.php';
 require_once __DIR__ . '/../../backend/leccion_instrumento.php';
+require_once __DIR__ . '/../../backend/sesiones_evento.php';
 require_role('admin');
 
 // Log de diagnóstico temporal — "vista previa"/"guardar borrador"/
@@ -37,6 +38,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 requerir_csrf_form();
 quiz_dinamico_asegurar_esquema($conn);
 lecciones_grabaciones_asegurar_esquema($conn);
+sesiones_evento_asegurar_esquema($conn);
 
 // Una lección pertenece a un curso O a un evento, nunca ambos (ver
 // schema_lecciones_compartidas.sql).
@@ -67,9 +69,14 @@ if (!$padre) {
     header('Location: ' . ($esEvento ? 'eventos.php' : 'cursos.php'));
     exit;
 }
+// En un evento normal (no recurrente) cada "lección" es una sesión en vivo
+// con su propia fecha, horario, zona, Zoom y grabación (backend/sesiones_evento.php).
+$esSesion = $esEvento && !$esGrabaciones;
+$nombreElemento = $esGrabaciones ? 'grabación' : ($esSesion ? 'sesión' : 'lección');
 
 $leccion = ['titulo' => '', 'descripcion' => '', 'tipo_contenido' => 'contenido', 'contenido_texto' => '',
-            'orden' => 0, 'duracion_min' => '', 'vista_previa' => 0, 'foro_url' => '', 'estado_publicacion' => 'borrador', 'fecha_sesion' => ''];
+            'orden' => 0, 'duracion_min' => '', 'vista_previa' => 0, 'foro_url' => '', 'estado_publicacion' => 'borrador', 'fecha_sesion' => '',
+            'sesion_inicio' => null, 'sesion_fin' => null, 'sesion_zona' => PF_ZONA_ORIGEN, 'zoom_url' => '', 'grabacion_url' => ''];
 
 if ($id) {
     $stmt = $esEvento
@@ -137,6 +144,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') !== 'elimi
     $foroUrl = trim($_POST['foro_url'] ?? '');
     $fechaSesion = $esGrabaciones && trim($_POST['fecha_sesion'] ?? '') !== '' ? trim($_POST['fecha_sesion']) : null;
 
+    // Sesión en vivo: fecha + horas en la zona elegida, guardadas en hora de
+    // CDMX. La duración se calcula sola a partir del inicio y el fin.
+    $sesionZona = sesiones_zona_valida((string) ($_POST['sesion_zona'] ?? PF_ZONA_ORIGEN));
+    $sesionInicio = $sesionFin = null;
+    $zoomUrl = $grabacionUrl = '';
+    if ($esSesion) {
+        $sesionFecha = trim((string) ($_POST['sesion_fecha'] ?? ''));
+        $sesionInicio = sesiones_a_origen($sesionFecha, trim((string) ($_POST['sesion_hora_inicio'] ?? '')), $sesionZona);
+        $sesionFin = $sesionInicio ? sesiones_a_origen($sesionFecha, trim((string) ($_POST['sesion_hora_fin'] ?? '')), $sesionZona) : null;
+        // Termina después de medianoche (p. ej. 23:00 → 00:30): es al día siguiente.
+        if ($sesionInicio && $sesionFin && strtotime($sesionFin) <= strtotime($sesionInicio)) {
+            $sesionFin = date('Y-m-d H:i:s', strtotime($sesionFin . ' +1 day'));
+        }
+        if ($sesionInicio && $sesionFin) $duracion = (int) round((strtotime($sesionFin) - strtotime($sesionInicio)) / 60);
+        if ($sesionInicio) $fechaSesion = substr($sesionInicio, 0, 10);
+        $zoomUrl = trim((string) ($_POST['zoom_url'] ?? ''));
+        $grabacionUrl = trim((string) ($_POST['grabacion_url'] ?? ''));
+        foreach (['zoomUrl', 'grabacionUrl'] as $campoUrl) {
+            if ($$campoUrl !== '' && !preg_match('~^https?://~i', $$campoUrl)) $$campoUrl = 'https://' . $$campoUrl;
+        }
+    }
+
     // "Guardar borrador" / "Guardar" (publicar) / "Vista previa" (guarda sin
     // tocar el estado de publicación que ya tenía) — ver el JS de los 3
     // botones, cada uno fija este campo antes de enviar.
@@ -187,6 +216,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') !== 'elimi
             $esNuevaLeccion = !$id;
             $leccionId = $id ?: $stmt->insert_id;
             $stmt->close();
+
+            if ($esSesion) {
+                $stmtSesion = $conn->prepare('UPDATE lecciones SET sesion_inicio=?, sesion_fin=?, sesion_zona=?, zoom_url=?, grabacion_url=? WHERE id=? AND evento_id=?');
+                $zoomGuardar = $zoomUrl !== '' ? $zoomUrl : null;
+                $grabacionGuardar = $grabacionUrl !== '' ? $grabacionUrl : null;
+                $stmtSesion->bind_param('sssssii', $sesionInicio, $sesionFin, $sesionZona, $zoomGuardar, $grabacionGuardar, $leccionId, $padreId);
+                $stmtSesion->execute();
+                $stmtSesion->close();
+            }
 
             // Los wizards dinámicos pertenecen a esta lección concreta. El
             // reemplazo es idempotente y también funciona en autoguardado.
@@ -298,7 +336,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') !== 'elimi
     }
 }
 
-$pageTitle = ($id ? 'Editar ' : 'Nueva ') . ($esGrabaciones ? 'grabación' : 'lección');
+$pageTitle = ($id ? 'Editar ' : 'Nueva ') . $nombreElemento;
+$sesionZonaActual = sesiones_zona_valida((string) ($leccion['sesion_zona'] ?: PF_ZONA_ORIGEN));
+$sesionIni = sesiones_desde_origen($leccion['sesion_inicio'] ?? null, $sesionZonaActual);
+$sesionFinCampos = sesiones_desde_origen($leccion['sesion_fin'] ?? null, $sesionZonaActual);
 include __DIR__ . '/_header.php';
 ?>
 <h1 class="h4 mb-3"><?= htmlspecialchars($pageTitle) ?> — <?= htmlspecialchars($padre['titulo']) ?></h1>
@@ -308,13 +349,47 @@ include __DIR__ . '/_header.php';
   <input type="hidden" name="<?= $esEvento ? 'evento_id' : 'curso_id' ?>" value="<?= $padreId ?>">
   <input type="hidden" name="id" id="leccionIdOculto" value="<?= (int) $id ?>">
   <input type="hidden" name="accion_publicacion" id="accionPublicacion" value="publicar">
-  <div class="col-md-8"><label class="form-label">Título</label><input class="form-control" name="titulo" value="<?= htmlspecialchars($leccion['titulo']) ?>" required></div>
+  <div class="col-md-8"><label class="form-label">Título<?= $esSesion ? ' de la sesión' : '' ?></label><input class="form-control" name="titulo" value="<?= htmlspecialchars($leccion['titulo']) ?>" required></div>
   <?php if ($esGrabaciones): ?>
     <div class="col-md-4"><label class="form-label">Fecha de la sesión</label><input type="date" class="form-control" name="fecha_sesion" value="<?= htmlspecialchars((string) $leccion['fecha_sesion']) ?>"></div>
   <?php else: ?>
     <div class="col-md-4"><label class="form-label">Orden</label><input type="number" class="form-control" name="orden" value="<?= (int) $leccion['orden'] ?>"></div>
   <?php endif; ?>
   <div class="col-12"><label class="form-label">Descripción breve</label><textarea class="form-control" name="descripcion" rows="2"><?= htmlspecialchars((string) $leccion['descripcion']) ?></textarea></div>
+  <?php if ($esSesion): ?>
+    <div class="col-12">
+      <div class="rounded-3 p-3" style="background:#fdf3e4;">
+        <div class="row g-3">
+          <div class="col-md-4 col-12"><label class="form-label fw-semibold" for="sesionFecha"><i class="bi bi-calendar3 me-1"></i>Fecha</label><input type="date" class="form-control" name="sesion_fecha" id="sesionFecha" value="<?= htmlspecialchars($sesionIni['fecha']) ?>"></div>
+          <div class="col-md-4 col-6"><label class="form-label fw-semibold" for="sesionHoraInicio"><i class="bi bi-clock me-1"></i>Hora inicio</label><input type="time" class="form-control" name="sesion_hora_inicio" id="sesionHoraInicio" value="<?= htmlspecialchars($sesionIni['hora']) ?>"></div>
+          <div class="col-md-4 col-6"><label class="form-label fw-semibold" for="sesionHoraFin"><i class="bi bi-clock-history me-1"></i>Hora fin</label><input type="time" class="form-control" name="sesion_hora_fin" id="sesionHoraFin" value="<?= htmlspecialchars($sesionFinCampos['hora']) ?>"></div>
+          <div class="col-md-8 col-12"><label class="form-label fw-semibold" for="sesionZona"><i class="bi bi-globe2 me-1"></i>Zona horaria</label>
+            <select class="form-select" name="sesion_zona" id="sesionZona">
+              <?php foreach (sesiones_zonas() as $zonaId => $zonaNombre): ?>
+                <option value="<?= htmlspecialchars($zonaId) ?>" <?= $zonaId === $sesionZonaActual ? 'selected' : '' ?>><?= htmlspecialchars(sesiones_zona_etiqueta($zonaId, $sesionIni['fecha'] ?: null)) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+        </div>
+        <div class="form-text mt-2" id="sesionResumen">Cada participante verá la sesión convertida a su propia hora local.</div>
+      </div>
+    </div>
+    <div class="col-md-8">
+      <label class="form-label" for="zoomUrl">Enlace de Zoom (opcional)</label>
+      <input type="url" class="form-control" name="zoom_url" id="zoomUrl" value="<?= htmlspecialchars((string) $leccion['zoom_url']) ?>" placeholder="https://us06web.zoom.us/j/...">
+      <div class="form-text">Úsalo solo si esta sesión usa un enlace distinto al del evento. Solo lo ven quienes están inscritos.</div>
+    </div>
+    <div class="col-md-4">
+      <label class="form-label" for="duracionMin">Duración (min)</label>
+      <input type="number" class="form-control" name="duracion_min" id="duracionMin" value="<?= htmlspecialchars((string) $leccion['duracion_min']) ?>" readonly>
+      <div class="form-text">Se calcula sola con la hora de inicio y de fin.</div>
+    </div>
+    <div class="col-12">
+      <label class="form-label" for="grabacionUrl"><i class="bi bi-play-btn me-1"></i>Grabación de la sesión</label>
+      <input type="url" class="form-control" name="grabacion_url" id="grabacionUrl" value="<?= htmlspecialchars((string) $leccion['grabacion_url']) ?>" placeholder="https://youtu.be/... · https://vimeo.com/... · https://drive.google.com/file/d/...">
+      <div class="form-text">Pega aquí el enlace cuando la grabación esté lista (YouTube oculto, Vimeo o Google Drive compartido). Aparece en el bloque «Grabación de esta sesión» que ven los participantes; mientras esté vacío, ahí dice «Aún no disponible».</div>
+    </div>
+  <?php endif; ?>
   <div class="col-md-4">
     <label class="form-label">Tipo</label>
     <select class="form-select" name="tipo_contenido" id="tipoContenido">
@@ -322,7 +397,9 @@ include __DIR__ . '/_header.php';
       <option value="quiz" <?= $leccion['tipo_contenido'] === 'quiz' ? 'selected' : '' ?>>Quiz</option>
     </select>
   </div>
+  <?php if (!$esSesion): ?>
   <div class="col-md-4"><label class="form-label">Duración (min)</label><input type="number" class="form-control" name="duracion_min" value="<?= htmlspecialchars((string) $leccion['duracion_min']) ?>"></div>
+  <?php endif; ?>
   <div class="col-md-4 form-check form-switch mt-4">
     <input type="checkbox" class="form-check-input" role="switch" name="vista_previa" id="vista_previa" <?= (int) $leccion['vista_previa'] === 1 ? 'checked' : '' ?>>
     <label class="form-check-label" for="vista_previa">Vista previa gratuita (demo)</label>
@@ -334,7 +411,7 @@ include __DIR__ . '/_header.php';
   ?>
 
   <div class="col-12" id="wrapperEditorContenido">
-    <label class="form-label">Contenido (solo si el tipo es "Contenido")</label>
+    <label class="form-label"><?= $esSesion ? 'Contenido de la sesión' : 'Contenido (solo si el tipo es "Contenido")' ?></label>
     <div id="editorContenidoTexto" style="background:#fff;height:400px;"></div>
     <textarea name="contenido_texto" id="contenidoTextoOculta" class="d-none"></textarea>
     <div class="form-text">
@@ -352,7 +429,7 @@ include __DIR__ . '/_header.php';
 
   <div class="col-12">
     <details class="pf-editor-collapsible">
-      <summary><strong>🧭 Wizards</strong><span>Selecciona los formularios guiados que aparecerán dentro de esta lección</span></summary>
+      <summary><strong>🧭 Wizards</strong><span>Selecciona los formularios guiados que aparecerán dentro de esta <?= $nombreElemento ?></span></summary>
       <div class="p-3">
         <div class="row row-cols-1 row-cols-md-3 g-2 mb-3">
           <?php foreach ($quizzesDinamicos as $quizDinamico): ?>
@@ -378,7 +455,7 @@ include __DIR__ . '/_header.php';
     <details class="pf-editor-collapsible" id="seccionInstrumento"<?= $instrumentoActual ? ' open' : '' ?>>
       <summary><strong>🧩 Instrumento interactivo</strong><span>Recorrido por páginas con preguntas, listas, condiciones e imagen de fondo</span></summary>
       <div class="p-3">
-        <p class="small text-muted mb-3">El estudiante responde paso a paso dentro de la lección y su avance se guarda solo. Las condiciones solo pueden apuntar a preguntas anteriores, y las variables {{nombre}} solo pueden usarse en páginas posteriores a la que las define.</p>
+        <p class="small text-muted mb-3"><?= $esSesion ? 'El participante' : 'El estudiante' ?> responde paso a paso dentro de la <?= $nombreElemento ?> y su avance se guarda solo. Las condiciones solo pueden apuntar a preguntas anteriores, y las variables {{nombre}} solo pueden usarse en páginas posteriores a la que las define.</p>
         <div id="instrumentoBuilder" data-endpoint-imagen="../../backend/leccion_instrumento_imagen.php" data-endpoint-narracion="../../backend/leccion_instrumento_narracion.php" data-csrf="<?= htmlspecialchars(csrf_token(), ENT_QUOTES) ?>" data-imagen-base="../../" data-activo="<?= $instrumentoActivoInicial ? '1' : '0' ?>"></div>
         <div id="instrumentoEstado" class="small text-muted mt-2"></div>
         <input type="hidden" name="instrumento_json" id="instrumentoJson" value="<?= htmlspecialchars($instrumentoJsonInicial, ENT_QUOTES) ?>">
@@ -410,6 +487,31 @@ include __DIR__ . '/_header.php';
      editable con data-audio-id, que content/leccion.php convierte en el
      reproductor real al mostrarse). -->
 <script src="../../assets/pf_editor.js?v=28"></script>
+<?php if ($esSesion): ?>
+<script>
+// Duración automática (fin − inicio; si el fin es menor, termina al día siguiente).
+(function () {
+  const ini = document.getElementById('sesionHoraInicio'), fin = document.getElementById('sesionHoraFin');
+  const dur = document.getElementById('duracionMin'), fecha = document.getElementById('sesionFecha');
+  const zona = document.getElementById('sesionZona'), resumen = document.getElementById('sesionResumen');
+  const min = (v) => { const p = (v || '').split(':'); return p.length === 2 ? (+p[0]) * 60 + (+p[1]) : null; };
+  function calcular() {
+    const a = min(ini.value), b = min(fin.value);
+    let texto = 'Cada participante verá la sesión convertida a su propia hora local.';
+    if (a !== null && b !== null) {
+      let d = b - a; if (d <= 0) d += 1440;
+      dur.value = d;
+      texto = 'Duración: ' + (d >= 60 ? Math.floor(d / 60) + ' h' + (d % 60 ? ' ' + (d % 60) + ' min' : '') : d + ' min')
+        + (b <= a ? ' (termina al día siguiente)' : '') + '. ' + texto;
+    }
+    if (!fecha.value || a === null) texto = 'Captura la fecha y la hora de inicio para que la sesión aparezca como «Próximo encuentro». ' + texto;
+    resumen.textContent = texto;
+  }
+  [ini, fin, fecha, zona].forEach((el) => el.addEventListener('input', calcular));
+  calcular();
+})();
+</script>
+<?php endif; ?>
 <link rel="stylesheet" href="../../assets/leccion_instrumento_html.css?v=2">
 <script src="../../assets/leccion_instrumento_admin.js?v=11"></script>
 <script>
@@ -435,7 +537,7 @@ include __DIR__ . '/_header.php';
   const editor = PfEditor.crear({
     contenedor: '#editorContenidoTexto',
     contexto: 'admin',
-    placeholder: 'Escribe el contenido de la lección — inserta imágenes, video, audio o archivos donde los necesites.',
+    placeholder: <?= json_encode('Escribe el contenido de la ' . $nombreElemento) ?> + ' — inserta imágenes, video, audio o archivos donde los necesites.',
     csrfToken: <?= json_encode(csrf_token()) ?>,
     endpointAudio: '../../backend/leccion_audio_embed_subir.php',
     endpointAdjunto: '../../backend/leccion_archivo_subir.php',

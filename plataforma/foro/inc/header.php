@@ -27,7 +27,7 @@ $usuarioForo = current_user();
        un visitante sin sesión que solo lee el foro). -->
   <script src="../assets/pf_imagenes_descargables.js?v=2"></script>
   <?php if (!empty($usaEditorEnriquecido)): ?>
-    <script src="../assets/pf_editor.js?v=27"></script>
+    <script src="../assets/pf_editor.js?v=28"></script>
   <?php endif; ?>
 </head>
 <body class="pf-body pf-forum-body<?= es_app_android() ? ' pf-app-shell' : '' ?>">

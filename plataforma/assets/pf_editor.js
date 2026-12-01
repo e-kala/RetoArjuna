@@ -1474,6 +1474,43 @@ window.PfEditor = (function () {
       restaurarPosicionCursor(raiz, destino);
       return obtenerRangoActual(raiz) !== null;
     }
+    // Elemento donde está el cursor / inicio de la selección (para reflejar su formato en la barra).
+    function elementoDeSeleccion() {
+      const seleccion = window.getSelection();
+      if (!seleccion || !seleccion.rangeCount) return null;
+      const rango = seleccion.getRangeAt(0);
+      const esControl = function (n) { return n && n.closest && n.closest('.pf-editor-drag-handle, .pf-colapsable-embed-eliminar, [contenteditable="false"]'); };
+      // Con texto seleccionado: el primer texto real de la selección (no los controles del editor, como el asa ⠿).
+      if (!rango.collapsed) {
+        const base = rango.commonAncestorContainer.nodeType === Node.TEXT_NODE ? rango.commonAncestorContainer.parentNode : rango.commonAncestorContainer;
+        const recorrido = document.createTreeWalker(base, NodeFilter.SHOW_TEXT);
+        let t;
+        while ((t = recorrido.nextNode())) {
+          if (t.textContent.trim() && rango.intersectsNode(t) && !esControl(t.parentElement)) return contieneNodo(raiz, t.parentElement) ? t.parentElement : null;
+        }
+      }
+      let nodo = rango.startContainer;
+      if (nodo.nodeType === Node.ELEMENT_NODE && nodo.childNodes[rango.startOffset]) nodo = nodo.childNodes[rango.startOffset];
+      let el = nodo.nodeType === Node.TEXT_NODE ? nodo.parentElement : nodo;
+      if (esControl(el)) el = el.parentElement && el.parentElement.closest('p,h1,h2,h3,h4,h5,h6,li,blockquote,summary,td,th,div');
+      return el && contieneNodo(raiz, el) ? el : null;
+    }
+    // Valores distintos de una propiedad calculada dentro de la selección (para mostrar «Mixto»).
+    function valoresEnSeleccion(propiedad) {
+      const seleccion = window.getSelection();
+      const valores = new Set();
+      if (!seleccion || !seleccion.rangeCount) return valores;
+      const rango = seleccion.getRangeAt(0);
+      if (rango.collapsed) return valores;
+      const recorrido = document.createTreeWalker(rango.commonAncestorContainer.nodeType === Node.TEXT_NODE ? rango.commonAncestorContainer.parentNode : rango.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+      let n, vistos = 0;
+      while ((n = recorrido.nextNode()) && vistos < 200) {
+        if (!n.textContent.trim() || !rango.intersectsNode(n) || (n.parentElement && n.parentElement.closest('.pf-editor-drag-handle, .pf-colapsable-embed-eliminar'))) continue;
+        vistos++;
+        valores.add(getComputedStyle(n.parentElement)[propiedad]);
+      }
+      return valores;
+    }
     function actualizarEstadoToolbar() {
       // Solo tiene sentido reflejar el formato si el foco/selección está
       // realmente dentro de ESTE editor — con varias instancias en la misma
@@ -1516,10 +1553,12 @@ window.PfEditor = (function () {
       const grupoBloque = agregarGrupo();
       const selectEncabezado = document.createElement('select');
       selectEncabezado.className = 'pf-editor-select';
-      [['p', 'Normal'], ['h2', 'Título 2'], ['h3', 'Título 3']].forEach(function (par) {
+      [['p', 'Normal'], ['h2', 'Título 2'], ['h3', 'Título 3'], ['h1', 'Título 1', true], ['h4', 'Título 4', true], ['li', 'Lista', true], ['otro', 'Otro bloque', true]].forEach(function (par) {
         const opt = document.createElement('option');
         opt.value = par[0];
         opt.textContent = par[1];
+        // Solo para mostrar el formato actual; no se ofrecen en la lista.
+        if (par[2]) { opt.hidden = true; opt.disabled = true; }
         selectEncabezado.appendChild(opt);
       });
       let posicionAntesDeEncabezado = null;
@@ -1538,10 +1577,14 @@ window.PfEditor = (function () {
       // parado, y puede quitar un título seleccionando "Normal" de vuelta.
       indicadoresEstado.push(function () {
         let valor = 'p';
-        try {
-          const bloque = (document.queryCommandValue('formatBlock') || '').toLowerCase();
-          if (bloque === 'h2' || bloque === 'h3') valor = bloque;
-        } catch (e) { /* no soportado */ }
+        const el = elementoDeSeleccion();
+        const bloque = el && el.closest('h1,h2,h3,h4,h5,h6,p,li,blockquote,summary,td,th,pre');
+        if (bloque && contieneNodo(raiz, bloque)) {
+          const tag = bloque.tagName.toLowerCase();
+          if (['p', 'h1', 'h2', 'h3', 'h4', 'li'].indexOf(tag) !== -1) valor = tag;
+          else if (tag === 'h5' || tag === 'h6') valor = 'h4';
+          else valor = 'otro';
+        }
         selectEncabezado.value = valor;
       });
 
@@ -1575,6 +1618,14 @@ window.PfEditor = (function () {
         selectTamano.value = '';
       });
       grupoBloque.appendChild(selectTamano);
+      selectTamano.title = 'Tamaño del texto seleccionado';
+      indicadoresEstado.push(function () {
+        const el = elementoDeSeleccion();
+        if (!el) return;
+        const valores = valoresEnSeleccion('fontSize');
+        opcionVacia.textContent = valores.size > 1 ? 'Mixto' : Math.round(parseFloat(getComputedStyle(el).fontSize) * 10) / 10 + ' px';
+        selectTamano.value = '';
+      });
 
       if (cap.familiasFuente) {
         const selectFuente = document.createElement('select');
@@ -1620,6 +1671,19 @@ window.PfEditor = (function () {
           selectFuente.value = '';
         });
         grupoBloque.appendChild(selectFuente);
+        const primeraFamilia = function (familias) { return String(familias || '').split(',')[0].replace(/["']/g, '').trim().toLowerCase(); };
+        indicadoresEstado.push(function () {
+          const el = elementoDeSeleccion();
+          if (!el) return;
+          const valores = valoresEnSeleccion('fontFamily');
+          const opcionActual = selectFuente.options[0];
+          if (valores.size > 1) { opcionActual.textContent = 'Mixta'; selectFuente.value = ''; return; }
+          const familia = primeraFamilia(getComputedStyle(el).fontFamily);
+          const coincide = fuentes.find(function (par) { return par[0] && par[0] !== 'inherit' && primeraFamilia(par[0]) === familia; });
+          const nombre = coincide ? coincide[1] : familia.replace(/\b\w/g, function (l) { return l.toUpperCase(); });
+          opcionActual.textContent = nombre || 'Fuente';
+          selectFuente.value = '';
+        });
       }
     }
 

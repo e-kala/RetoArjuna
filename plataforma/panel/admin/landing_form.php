@@ -64,6 +64,9 @@ $pageTitle=$id?'Editar landing dinámica':'Nueva landing';include __DIR__.'/_hea
    <div class="col-md-4 campo-dinamico"><label class="form-label">Curso, evento o producto</label><select class="form-select" name="item_id" id="itemId"><option value="">Seleccionar…</option></select></div>
    <div class="col-12 campo-html"><label class="form-label">Archivo HTML</label><input type="file" class="form-control" name="html_file" accept=".html,.htm"></div>
    <div class="col-12 form-check form-switch ms-2"><input type="checkbox" class="form-check-input" name="activo" id="activo" <?=(int)$landing['activo']===1?'checked':''?>><label class="form-check-label" for="activo">Publicada</label></div>
+   <?php if($id){$vinc=[];foreach(['cursos'=>'Curso','eventos'=>'Evento'] as $tbl=>$etq){$sv=$conn->prepare("SELECT titulo FROM $tbl WHERE landing_page_id=?");$sv->bind_param('i',$id);$sv->execute();foreach($sv->get_result()->fetch_all(MYSQLI_ASSOC) as $fv)$vinc[]=$etq.': '.$fv['titulo'];$sv->close();} if($vinc):?>
+   <div class="col-12"><div id="landingVinculosAviso" class="alert <?=(int)$landing['activo']===1?'alert-info':'alert-warning'?> py-2 px-3 mb-0 small"><i class="bi bi-signpost-split me-1"></i>Redirige aquí a quien no tiene acceso en: <strong><?=htmlspecialchars(implode(' · ',$vinc))?></strong>.<?php if((int)$landing['activo']!==1):?> <strong>Está en borrador, así que la redirección todavía no funciona:</strong> activa «Publicada» y guarda.<?php endif;?></div></div>
+   <?php endif;}?>
   </div></div></div>
 
   <div class="accordion-item campo-dinamico"><h2 class="accordion-header"><button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#lgLienzo"><i class="bi bi-layout-text-window-reverse me-2"></i> Editor visual</button></h2><div id="lgLienzo" class="accordion-collapse collapse show"><div class="accordion-body">

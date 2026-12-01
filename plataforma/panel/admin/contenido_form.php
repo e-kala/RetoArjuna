@@ -454,14 +454,19 @@ include __DIR__ . '/_header.php';
 
   <div class="col-12">
     <label class="form-label">Landing comercial (flujo de venta)</label>
-    <select class="form-select" name="landing_page_id">
+    <select class="form-select" name="landing_page_id" id="landingVinculadaSelect">
       <option value="">— Ninguna (mostrar esta página de venta normal) —</option>
       <?php foreach ($landingsDisponibles as $landing): ?>
-        <option value="<?= (int) $landing['id'] ?>" <?= (int) ($item['landing_page_id'] ?? 0) === (int) $landing['id'] ? 'selected' : '' ?>>
+        <option value="<?= (int) $landing['id'] ?>" data-borrador="<?= (int) $landing['activo'] === 1 ? '0' : '1' ?>" <?= (int) ($item['landing_page_id'] ?? 0) === (int) $landing['id'] ? 'selected' : '' ?>>
           <?= htmlspecialchars((string) ($landing['titulo_interno'] ?: $landing['titulo'])) ?> · público: <?= htmlspecialchars($landing['titulo']) ?> (<?= htmlspecialchars($landing['slug']) ?>) · <?= $landing['modo'] === 'dinamica' ? 'Dinámica' : 'HTML' ?> · <?= (int) $landing['activo'] === 1 ? 'Publicada' : 'Borrador' ?>
         </option>
       <?php endforeach; ?>
     </select>
+    <div id="landingBorradorAviso" class="alert alert-warning py-2 px-3 mt-2 mb-1 small d-none" role="alert">
+      <i class="bi bi-exclamation-triangle-fill me-1"></i><strong>Esta landing está en borrador:</strong> la redirección no funciona hasta que la publiques
+      (editor de la landing → interruptor «Publicada» → Guardar). Mientras tanto, los visitantes ven la página normal de este <?= $tipo ?>.
+    </div>
+    <script>(function(){var s=document.getElementById('landingVinculadaSelect'),a=document.getElementById('landingBorradorAviso');if(!s||!a)return;function r(){var o=s.options[s.selectedIndex];a.classList.toggle('d-none',!(o&&o.dataset.borrador==='1'))}s.addEventListener('change',r);r()})();</script>
     <p class="form-text mb-0">
       Si eliges una landing aquí, cualquier visitante que llegue a la página de este
       <?= $tipo ?> SIN acceso todavía (no comprado, ni incluido por membresía) se redirige

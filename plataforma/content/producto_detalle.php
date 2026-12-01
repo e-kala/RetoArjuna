@@ -68,8 +68,6 @@ if ($usuario && !$adquirido && !$agotado && ($_GET['auto'] ?? '') === '1') {
         <?php pf_compartir_boton(pf_compartir_ruta($conn, 'producto', (string) $producto['slug']), (string) $producto['nombre'], (string) $producto['slug']); ?>
       </div>
       <span class="badge mb-3" style="background:#f7931e;"><?= $producto['tipo'] === 'fisico' ? 'Físico' : 'Digital' ?></span>
-      <div class="pf-contenido-html"><?= (string) $producto['descripcion'] ?></div>
-
       <?php if ($adquirido): ?>
         <p class="h5 text-success mb-3">✔ Adquirido</p>
         <?php if ($producto['tipo'] === 'digital'): ?>
@@ -100,6 +98,7 @@ if ($usuario && !$adquirido && !$agotado && ($_GET['auto'] ?? '') === '1') {
           <a href="backend/pagos/checkout.php?producto_id=<?= $productoId ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn" style="background:#f7931e;color:#fff;"><?= $oferta['acceso_gratis_automatico'] ? 'Inscribirme gratis' : 'Comprar' ?></a>
         <?php endif; ?>
       <?php endif; ?>
+      <div class="pf-contenido-html mt-3"><?= (string) $producto['descripcion'] ?></div>
     </div>
   </div>
 </div>

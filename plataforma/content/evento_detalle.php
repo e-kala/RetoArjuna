@@ -283,6 +283,51 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
       👥 <?= $cupoRestante ?> de <?= (int) $evento['cupo_maximo'] ?> lugares disponibles
     </p>
   <?php endif; ?>
+  <div<?= $inscrito ? '' : ' class="card p-3 mt-3 mb-3" style="max-width:480px;"' ?> id="eventoCTA">
+    <?php if ($inscrito): ?>
+      <?php // Ya adquirido: ni tarjeta de precio ni aviso "ya estás inscrito" —
+      // el propio video/lecciones desbloqueadas más abajo ya son la señal de
+      // que el evento está adquirido. El <div> se conserva (en vez de
+      // quitarse del todo) para que pfLiberarContenidoEvento() siga
+      // encontrando el mismo id al reemplazar este bloque tras inscribirse
+      // sin recargar la página — que es justo lo que aprovecha el bloque de
+      // WhatsApp de abajo para aparecer también en el flujo de inscripción
+      // gratis/membresía (AJAX), no solo en la vuelta de Stripe (?pago=ok). ?>
+      <?php if (!empty($evento['whatsapp_grupo_url'])): ?>
+        <?php
+        // CHK05 — mismo criterio que curso_detalle.php: invitación visible
+        // apenas se confirma el acceso, junto al CTA normal, nunca lo
+        // bloquea. whatsapp_grupo_url vacío = este bloque no se renderiza.
+        ?>
+        <div class="card p-3 mb-3" style="max-width:480px;background:#fff3e0;border:1px solid #f7931e;">
+          <p class="mb-2"><?= htmlspecialchars($evento['whatsapp_grupo_texto'] ?: 'Únete al grupo de WhatsApp de este evento para no perderte nada.') ?></p>
+          <a href="<?= htmlspecialchars($evento['whatsapp_grupo_url']) ?>" target="_blank" rel="noopener" class="btn" style="background:#25D366;color:#fff;"><i class="bi bi-whatsapp"></i> Unirme al grupo de WhatsApp</a>
+        </div>
+      <?php endif; ?>
+    <?php elseif (!$esPasado && !$cupoDisponible): ?>
+      <p class="mb-0 text-muted">Ya no hay cupo disponible para este evento.</p>
+    <?php elseif (!$usuario): ?>
+      <p class="mb-2"><?= $esPasado ? 'Crea tu Cuenta Arjuna para acceder a la grabación de este evento — al terminar, quedas inscrito automáticamente.' : 'Crea tu Cuenta Arjuna para inscribirte — al terminar, quedas inscrito automáticamente, sin pasos extra.' ?></p>
+      <a href="?action=registro&volver=<?= $volverActualConAuto ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn" style="background:#f7931e;color:#fff;"><?= $esPasado && $evento['video_grabado_url'] ? 'Obtener acceso a todas las grabaciones y materiales →' : 'Inscribirme al evento →' ?></a>
+    <?php elseif ($puedeAccederGratis): ?>
+      <button id="btnInscribirse" class="btn" style="background:#f7931e;color:#fff;">
+        <?php if ($accesoGratisPorMembresia && $oferta['estado'] !== 'gratuito'): ?>
+          Acceder con mi membresía →
+        <?php elseif ($oferta['acceso_gratis_automatico'] && $oferta['estado'] === 'oferta'): ?>
+          Inscribirme gratis (<?= htmlspecialchars((string) $oferta['oferta_nombre']) ?>)
+        <?php elseif ($esPasado): ?>
+          Registrarme para ver la grabación
+        <?php elseif ($oferta['estado'] === 'gratuito'): ?>
+          Inscribirme gratis
+        <?php else: ?>
+          Inscribirme
+        <?php endif; ?>
+      </button>
+      <div id="inscribirMsg" class="form-text mt-2"></div>
+    <?php else: ?>
+      <a href="backend/pagos/checkout.php?evento_id=<?= $eventoId ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn" style="background:#f7931e;color:#fff;"><?= $esPasado && $evento['video_grabado_url'] ? 'Obtener acceso a todas las grabaciones y materiales →' : 'Inscribirme al evento →' ?></a>
+    <?php endif; ?>
+  </div>
     </div>
   </div>
 
@@ -379,52 +424,6 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
       <div id="calificarMsg" class="form-text mt-1"></div>
     </div>
   <?php endif; ?>
-
-  <div<?= $inscrito ? '' : ' class="card p-3" style="max-width:480px;"' ?> id="eventoCTA">
-    <?php if ($inscrito): ?>
-      <?php // Ya adquirido: ni tarjeta de precio ni aviso "ya estás inscrito" —
-      // el propio video/lecciones desbloqueadas más abajo ya son la señal de
-      // que el evento está adquirido. El <div> se conserva (en vez de
-      // quitarse del todo) para que pfLiberarContenidoEvento() siga
-      // encontrando el mismo id al reemplazar este bloque tras inscribirse
-      // sin recargar la página — que es justo lo que aprovecha el bloque de
-      // WhatsApp de abajo para aparecer también en el flujo de inscripción
-      // gratis/membresía (AJAX), no solo en la vuelta de Stripe (?pago=ok). ?>
-      <?php if (!empty($evento['whatsapp_grupo_url'])): ?>
-        <?php
-        // CHK05 — mismo criterio que curso_detalle.php: invitación visible
-        // apenas se confirma el acceso, junto al CTA normal, nunca lo
-        // bloquea. whatsapp_grupo_url vacío = este bloque no se renderiza.
-        ?>
-        <div class="card p-3 mb-3" style="max-width:480px;background:#fff3e0;border:1px solid #f7931e;">
-          <p class="mb-2"><?= htmlspecialchars($evento['whatsapp_grupo_texto'] ?: 'Únete al grupo de WhatsApp de este evento para no perderte nada.') ?></p>
-          <a href="<?= htmlspecialchars($evento['whatsapp_grupo_url']) ?>" target="_blank" rel="noopener" class="btn" style="background:#25D366;color:#fff;"><i class="bi bi-whatsapp"></i> Unirme al grupo de WhatsApp</a>
-        </div>
-      <?php endif; ?>
-    <?php elseif (!$esPasado && !$cupoDisponible): ?>
-      <p class="mb-0 text-muted">Ya no hay cupo disponible para este evento.</p>
-    <?php elseif (!$usuario): ?>
-      <p class="mb-2"><?= $esPasado ? 'Crea tu Cuenta Arjuna para acceder a la grabación de este evento — al terminar, quedas inscrito automáticamente.' : 'Crea tu Cuenta Arjuna para inscribirte — al terminar, quedas inscrito automáticamente, sin pasos extra.' ?></p>
-      <a href="?action=registro&volver=<?= $volverActualConAuto ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn" style="background:#f7931e;color:#fff;"><?= $esPasado && $evento['video_grabado_url'] ? 'Obtener acceso a todas las grabaciones y materiales →' : 'Inscribirme al evento →' ?></a>
-    <?php elseif ($puedeAccederGratis): ?>
-      <button id="btnInscribirse" class="btn" style="background:#f7931e;color:#fff;">
-        <?php if ($accesoGratisPorMembresia && $oferta['estado'] !== 'gratuito'): ?>
-          Acceder con mi membresía →
-        <?php elseif ($oferta['acceso_gratis_automatico'] && $oferta['estado'] === 'oferta'): ?>
-          Inscribirme gratis (<?= htmlspecialchars((string) $oferta['oferta_nombre']) ?>)
-        <?php elseif ($esPasado): ?>
-          Registrarme para ver la grabación
-        <?php elseif ($oferta['estado'] === 'gratuito'): ?>
-          Inscribirme gratis
-        <?php else: ?>
-          Inscribirme
-        <?php endif; ?>
-      </button>
-      <div id="inscribirMsg" class="form-text mt-2"></div>
-    <?php else: ?>
-      <a href="backend/pagos/checkout.php?evento_id=<?= $eventoId ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn" style="background:#f7931e;color:#fff;"><?= $esPasado && $evento['video_grabado_url'] ? 'Obtener acceso a todas las grabaciones y materiales →' : 'Inscribirme al evento →' ?></a>
-    <?php endif; ?>
-  </div>
 
   <div id="eventoContenido">
   <?php if ($lecciones): ?>

@@ -238,6 +238,9 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
     <h1 class="mb-0"><?= htmlspecialchars($evento['titulo']) ?></h1>
     <?php pf_contenido_like_boton($conn, 'evento', $eventoId, $usuario); ?>
     <?php pf_compartir_boton(pf_compartir_ruta($conn, 'evento', (string) $evento['slug'], $eventoId), (string) $evento['titulo'], (string) $evento['slug']); ?>
+    <?php if ($regaloConfig && $regaloOpciones): // el modal #modalRegalarEvento sigue más abajo ?>
+      <button type="button" class="btn btn-sm" style="background:#fff8ec;border:1px solid #f7931e;color:#a35b00;" data-bs-toggle="modal" data-bs-target="#modalRegalarEvento">🎁 Regalar este evento</button>
+    <?php endif; ?>
     <?php if ($esAdminEvento): ?>
       <a href="panel/admin/contenido_form.php?tipo=evento&id=<?= $eventoId ?>" class="btn btn-outline-secondary btn-sm"><i class="bi bi-pencil-square"></i> Editar</a>
     <?php endif; ?>
@@ -376,7 +379,6 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
       <?php endif; ?>
 
   <?php if ($regaloConfig && $regaloOpciones): ?>
-    <button type="button" class="btn btn-sm mb-3" style="background:#fff8ec;border:1px solid #f7931e;color:#a35b00;" data-bs-toggle="modal" data-bs-target="#modalRegalarEvento">🎁 Regalar este evento</button>
 
     <div class="modal fade" id="modalRegalarEvento" tabindex="-1" aria-hidden="true">
       <div class="modal-dialog">

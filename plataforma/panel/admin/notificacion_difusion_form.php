@@ -48,7 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($error === '' && $canalCorreo && ($mensajeCorreoHtml === '' || $mensajeCorreoHtml === '<p><br></p>')) {
         $error = 'Escribe el contenido del correo, o desmarca el canal de correo.';
     } else {
-        if ($enlace === '') $enlace = 'index.php';
+        if ($enlace === '') $enlace = 'panel/dashboard.php'; // index.php solo ya no es una página (redirige con aviso de error)
         $miId = (int) $_SESSION['usuario_perfil_id'];
         // El canal correo usa su propio contenido (HTML rico, con diseño) —
         // el "mensaje" corto sigue siendo lo que ven bandeja/push/WhatsApp.

@@ -21,6 +21,26 @@ if (($_GET['action'] ?? '') === 'quiz_dinamico' && es_peticion_ajax()) {
   ob_end_flush();
   exit;
 }
+// La portada vieja de la plataforma (index.php sin action, o con una action
+// que no existe) ya no se muestra: quien llega aquí viene de algún enlace o
+// respaldo roto. Se registra con un código (logs/errores.log) y se manda a
+// Mi Espacio (con sesión) o a la página principal (sin sesión), donde
+// content/footer.php muestra el aviso con el código para copiarlo.
+function pf_salir_de_inicio_viejo(): void
+{
+  $codigo = 'E-' . date('ymd') . '-' . strtoupper(substr(base_convert((string) random_int(46656, 1679615), 10, 36), 0, 4));
+  $usuarioAviso = current_user();
+  ra_registrar_error('Inicio viejo ' . $codigo . ': uri=' . ($_SERVER['REQUEST_URI'] ?? '')
+    . ' | origen=' . ($_SERVER['HTTP_REFERER'] ?? '(directo)')
+    . ' | usuario=' . ($usuarioAviso['id'] ?? 'anónimo')
+    . ' | agente=' . substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 120));
+  $destino = $usuarioAviso
+    ? BASE_URL . '/panel/dashboard.php'
+    : rtrim(dirname(BASE_URL), '/') . '/';
+  while (ob_get_level() > 0) ob_end_clean();
+  header('Location: ' . $destino . '?error_ref=' . urlencode($codigo), true, 302);
+  exit;
+}
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -41,7 +61,7 @@ if (($_GET['action'] ?? '') === 'quiz_dinamico' && es_peticion_ajax()) {
     <?php
     switch ($action) {
       case 'inicio':
-        include 'content/inicio.php';
+        pf_salir_de_inicio_viejo();
         break;
       case 'ingreso':
         include 'content/ingreso.php';
@@ -119,6 +139,7 @@ if (($_GET['action'] ?? '') === 'quiz_dinamico' && es_peticion_ajax()) {
         include 'content/grupo_unirse.php';
         break;
       default:
+        pf_salir_de_inicio_viejo();
     }
 
     include 'content/footer.php';

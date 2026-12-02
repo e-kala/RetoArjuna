@@ -92,7 +92,9 @@ function seo_datos_pagina(mysqli $conn): array
                         $partes[] = (string) ($bloque['titulo'] ?? ''); $partes[] = (string) ($bloque['contenido'] ?? '');
                     }
                     $resumen = seo_resumen(implode(' ', $partes));
-                } elseif ($resumen === '') {
+                }
+                // Editor visual v2: modo «dinamica» pero el contenido vive en contenido_html.
+                if ($resumen === '') {
                     $resumen = seo_resumen((string) $fila['contenido_html']);
                 }
                 if ($resumen !== '') $datos['descripcion'] = $resumen;
@@ -114,25 +116,35 @@ function seo_datos_pagina(mysqli $conn): array
                 // para que el link que de verdad se comparte para vender
                 // (sin ?ver=1, que es el que redirige aquí) muestre su imagen
                 // real en WhatsApp en vez del banner genérico del sitio.
-                // cursos.landing_page_id es UNIQUE en la práctica (una
-                // landing por producto), así que un LEFT JOIN+COALESCE basta.
-                if (($fila['modo'] ?? 'html') === 'html') {
-                $stmtImgLanding = $conn->prepare(
-                    "SELECT COALESCE(
-                        (SELECT imagen_portada FROM cursos WHERE ? = 'curso' AND id = ? AND activo = 1 LIMIT 1),
-                        (SELECT imagen_portada FROM eventos WHERE ? = 'evento' AND id = ? AND activo = 1 LIMIT 1),
-                        (SELECT imagen FROM productos WHERE ? = 'producto' AND id = ? AND activo = 1 LIMIT 1),
-                        (SELECT imagen_portada FROM cursos WHERE landing_page_id = ? AND activo = 1 LIMIT 1),
-                        (SELECT imagen_portada FROM eventos WHERE landing_page_id = ? AND activo = 1 LIMIT 1)
-                    ) AS imagen"
-                );
-                $tipoItem=(string)($fila['item_tipo']??''); $itemId=(int)($fila['item_id']??0);
-                $stmtImgLanding->bind_param('sisisiii', $tipoItem,$itemId,$tipoItem,$itemId,$tipoItem,$itemId,$fila['id'],$fila['id']);
-                $stmtImgLanding->execute();
-                $imagenLanding = $stmtImgLanding->get_result()->fetch_assoc()['imagen'] ?? null;
-                $stmtImgLanding->close();
-                if (empty($fila['seo_imagen']) && !empty($imagenLanding)) {
-                    $datos['imagen'] = seo_url_absoluta((string) $imagenLanding);
+                // Aplica a cualquier modo: las landings hechas con el editor
+                // visual se guardan como «dinamica» y antes se quedaban con el
+                // banner genérico al compartirse.
+                if (empty($fila['seo_imagen'])) {
+                $tipoItem = (string) ($fila['item_tipo'] ?? ''); $itemId = (int) ($fila['item_id'] ?? 0); $landingId = (int) $fila['id'];
+                $candidatos = [
+                    ['curso', "SELECT id, imagen_portada imagen FROM cursos WHERE id = ? AND activo = 1 LIMIT 1", $tipoItem === 'curso' ? $itemId : 0],
+                    ['evento', "SELECT id, imagen_portada imagen FROM eventos WHERE id = ? AND activo = 1 LIMIT 1", $tipoItem === 'evento' ? $itemId : 0],
+                    ['producto', "SELECT id, imagen FROM productos WHERE id = ? AND activo = 1 LIMIT 1", $tipoItem === 'producto' ? $itemId : 0],
+                    ['curso', "SELECT id, imagen_portada imagen FROM cursos WHERE landing_page_id = ? AND activo = 1 AND imagen_portada <> '' LIMIT 1", $landingId],
+                    ['evento', "SELECT id, imagen_portada imagen FROM eventos WHERE landing_page_id = ? AND activo = 1 AND imagen_portada <> '' LIMIT 1", $landingId],
+                ];
+                foreach ($candidatos as [$tipoImg, $sqlImg, $valor]) {
+                    if ($valor < 1) continue;
+                    $stmtImgLanding = $conn->prepare($sqlImg);
+                    $stmtImgLanding->bind_param('i', $valor);
+                    $stmtImgLanding->execute();
+                    $filaImg = $stmtImgLanding->get_result()->fetch_assoc();
+                    $stmtImgLanding->close();
+                    $imagenLanding = trim((string) ($filaImg['imagen'] ?? ''));
+                    if ($imagenLanding === '') continue;
+                    if (preg_match('~^(https?:)?//~i', $imagenLanding)) {
+                        $datos['imagen'] = seo_url_absoluta($imagenLanding);
+                    } else {
+                        // JPEG 1200×630 cacheado: WhatsApp descarta portadas PNG pesadas.
+                        $datos['imagen'] = SITE_URL . '/backend/og_imagen.php?tipo=' . $tipoImg . '&id=' . (int) $filaImg['id'] . '&v=' . substr(sha1($imagenLanding), 0, 10);
+                        $datos['imagen_optimizada'] = true;
+                    }
+                    break;
                 }
                 }
             }

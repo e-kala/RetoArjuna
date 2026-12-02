@@ -179,13 +179,28 @@ include __DIR__ . '/_header.php';
 
   <div class="col-12">
     <label class="form-label">Aplica a (deja todo sin marcar = cupón global, aplica a cualquier cosa)</label>
-    <div class="row">
+    <?php $tiposAlcance = ['curso' => '🎓 Cursos', 'evento' => '📅 Eventos', 'producto' => '🛍️ Productos', 'membresia' => '⭐ Membresías']; ?>
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-2" id="alcanceHerramientas">
+      <input type="search" class="form-control form-control-sm" id="alcanceBuscar" style="max-width:280px" placeholder="Buscar curso, evento o producto…" autocomplete="off">
+      <div class="btn-group btn-group-sm flex-wrap" role="group" aria-label="Filtrar por tipo">
+        <button type="button" class="btn btn-dark" data-alcance-filtro="">Todos</button>
+        <?php foreach ($tiposAlcance as $t => $etq): ?>
+          <button type="button" class="btn btn-outline-secondary" data-alcance-filtro="<?= $t ?>"><?= $etq ?></button>
+        <?php endforeach; ?>
+        <button type="button" class="btn btn-outline-secondary" data-alcance-filtro="marcados">✔ Seleccionados</button>
+      </div>
+      <button type="button" class="btn btn-sm btn-outline-primary" id="alcanceMarcarVisibles">Marcar visibles</button>
+      <button type="button" class="btn btn-sm btn-outline-danger" id="alcanceQuitarTodo">Quitar todo</button>
+      <span class="small text-muted ms-auto" id="alcanceContador"></span>
+    </div>
+    <div class="row border rounded mx-0 py-2" id="alcanceLista" style="max-height:320px;overflow-y:auto;">
       <?php foreach ($opciones as $op): ?>
-        <div class="col-md-4 form-check">
+        <div class="col-md-4 form-check pf-alcance-op" data-tipo="<?= htmlspecialchars(strtok($op['valor'], ':')) ?>">
           <input type="checkbox" class="form-check-input" name="alcance[]" id="alcance_<?= htmlspecialchars($op['valor']) ?>" value="<?= htmlspecialchars($op['valor']) ?>" <?= in_array($op['valor'], $alcanceActual, true) ? 'checked' : '' ?>>
           <label class="form-check-label" for="alcance_<?= htmlspecialchars($op['valor']) ?>"><?= htmlspecialchars($op['texto']) ?></label>
         </div>
       <?php endforeach; ?>
+      <p class="text-muted small mb-0 d-none" id="alcanceVacio">Nada coincide con la búsqueda.</p>
     </div>
   </div>
 
@@ -223,6 +238,45 @@ include __DIR__ . '/_header.php';
   <div class="col-12"><button class="btn btn-success">Guardar</button></div>
 </form>
 <script>
+  // «Aplica a»: búsqueda + filtro por tipo para elegir rápido entre muchos cursos/eventos/productos.
+  (function () {
+    var buscar = document.getElementById('alcanceBuscar'), contador = document.getElementById('alcanceContador'),
+        vacio = document.getElementById('alcanceVacio'), filtro = '',
+        ops = Array.prototype.slice.call(document.querySelectorAll('.pf-alcance-op'));
+    function norm(v) { return v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); }
+    function aplicar() {
+      var q = norm(buscar.value), visibles = 0;
+      ops.forEach(function (op) {
+        var marcado = op.querySelector('input').checked;
+        var ok = (!filtro || (filtro === 'marcados' ? marcado : op.dataset.tipo === filtro)) && (!q || norm(op.textContent).includes(q));
+        op.classList.toggle('d-none', !ok); if (ok) visibles++;
+      });
+      vacio.classList.toggle('d-none', visibles > 0);
+      contar();
+    }
+    function contar() {
+      var n = ops.filter(function (op) { return op.querySelector('input').checked; }).length;
+      contador.textContent = n ? n + ' seleccionado' + (n === 1 ? '' : 's') : 'Ninguno seleccionado (cupón global)';
+    }
+    document.querySelectorAll('[data-alcance-filtro]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        filtro = b.dataset.alcanceFiltro;
+        document.querySelectorAll('[data-alcance-filtro]').forEach(function (x) { x.className = 'btn ' + (x === b ? 'btn-dark' : 'btn-outline-secondary'); });
+        aplicar();
+      });
+    });
+    document.getElementById('alcanceMarcarVisibles').addEventListener('click', function () {
+      ops.forEach(function (op) { if (!op.classList.contains('d-none')) op.querySelector('input').checked = true; }); aplicar();
+    });
+    document.getElementById('alcanceQuitarTodo').addEventListener('click', function () {
+      ops.forEach(function (op) { op.querySelector('input').checked = false; }); aplicar();
+    });
+    buscar.addEventListener('input', aplicar);
+    // Enter en el buscador no debe enviar el formulario.
+    buscar.addEventListener('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });
+    document.getElementById('alcanceLista').addEventListener('change', contar);
+    aplicar();
+  })();
   document.getElementById('codigo').addEventListener('blur', function () { this.value = this.value.toUpperCase().trim(); });
   document.getElementById('tipo_descuento').addEventListener('change', function () {
     document.getElementById('label_valor').textContent = this.value === 'monto' ? 'Monto (MXN)' : 'Porcentaje';

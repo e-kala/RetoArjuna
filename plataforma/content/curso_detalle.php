@@ -244,29 +244,8 @@ $respuestasCurso = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : [];
 
       <div class="pf-course-badges">
         <span class="badge pf-course-badge-neutral"><?= htmlspecialchars(ucfirst($curso['nivel'])) ?></span>
-    <?php if ($oferta['estado'] === 'acceso'): ?>
-        <span class="badge bg-success">Ya tienes acceso</span>
-    <?php elseif ($oferta['estado'] === 'incluido_membresia'): ?>
-      <span class="badge pf-badge-incluido"><img src="<?= htmlspecialchars(BASE_URL) ?>/img/logo-membresia-camino-arjuna-icono.png" class="pf-icono-membresia" alt=""> Incluido en tu membresía</span>
-    <?php elseif ($oferta['estado'] === 'gratuito'): ?>
-      <span class="badge" style="background:#f7931e;">Gratuito</span>
-    <?php elseif ($oferta['estado'] === 'oferta'): ?>
-      <span class="badge text-decoration-line-through bg-secondary">$<?= number_format($oferta['precio_regular'], 2) ?></span>
-      <span class="badge" style="background:#f7931e;"><?= $oferta['precio_final'] > 0 ? '$' . number_format($oferta['precio_final'], 2) . ' MXN' : 'Gratis' ?></span>
-      <?php if (in_array($oferta['oferta_tipo'], ['descuento_miembro', 'combinado'], true)): ?>
-        <span class="badge pf-badge-precio-miembro"><img src="<?= htmlspecialchars(BASE_URL) ?>/img/logo-membresia-camino-arjuna-icono.png" class="pf-icono-membresia" alt=""> Precio especial con membresía</span>
-      <?php else: ?>
-        <span class="badge bg-secondary"><?= htmlspecialchars((string) $oferta['oferta_nombre']) ?></span>
-      <?php endif; ?>
-    <?php else: ?>
-      <span class="badge" style="background:#f7931e;">$<?= number_format((float) $curso['precio'], 2) ?> MXN</span>
-      <?php if ($usuario && (int) $curso['incluido_membresia'] === 1): ?>
-        <span class="badge pf-badge-incluido"><img src="<?= htmlspecialchars(BASE_URL) ?>/img/logo-membresia-camino-arjuna-icono.png" class="pf-icono-membresia" alt=""> Incluido con membresía</span>
-      <?php endif; ?>
-    <?php endif; ?>
-    <?php if ($usuario && !$esMiembro && (float) ($curso['descuento_miembro_pct'] ?? 0) > 0): ?>
-      <span class="badge pf-badge-descuento-miembro"><img src="<?= htmlspecialchars(BASE_URL) ?>/img/logo-membresia-camino-arjuna-icono.png" class="pf-icono-membresia" alt=""> Descuento con membresía <?= number_format((float) $curso['descuento_miembro_pct'], 0) ?>%</span>
-    <?php endif; ?>
+    <?php // Acceso, membresía, precio, oferta/cupón y descuento ya no se muestran aquí (pedido 2026-12-02):
+          // el origen del acceso se ve en panel/admin/compradores.php y en Mi Espacio (backend/acceso_origen.php). ?>
       </div>
 
       <div class="pf-course-facts" aria-label="Información del curso">

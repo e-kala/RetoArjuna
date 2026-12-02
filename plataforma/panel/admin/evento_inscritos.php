@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__ . '/../../backend/auth.php';
 require_once __DIR__ . '/../../backend/certificados.php';
-require_once __DIR__ . '/../../backend/evento_acceso_origen.php';
+require_once __DIR__ . '/../../backend/acceso_origen.php';
 require_once __DIR__ . '/_filtro_tipo_usuario.php';
 require_role('admin');
 requerir_csrf_form();
@@ -78,7 +78,7 @@ include __DIR__ . '/_header.php';
         <td><a href="../../index.php?action=perfil_publico&usuario=<?= (int) $i['usuario_id'] ?>" target="_blank"><?= htmlspecialchars((string) $i['username_cache']) ?></a></td>
         <td><?= htmlspecialchars((string) $i['email_cache']) ?></td>
         <td><?= htmlspecialchars(date('d/m/Y', strtotime($i['created_at']))) ?></td>
-        <td><?= evento_acceso_origen_html(evento_acceso_origen($conn, $evento, $i, (int) $i['usuario_id'])) ?></td>
+        <td><?= acceso_origen_html(acceso_origen($conn, 'evento', $evento, $i, (int) $i['usuario_id'])) ?></td>
         <td data-ajax-estado><?= htmlspecialchars($i['estado']) ?></td>
         <td>
           <?php if ($i['codigo_reconocimiento']): ?>

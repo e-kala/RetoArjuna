@@ -3,7 +3,7 @@
 // eventos dentro de "Mi aprendizaje". Al ser su propia pestaña ya no se
 // limita a 3, muestra el historial completo de inscripciones.
 require_once __DIR__ . '/../../backend/grupos.php';
-require_once __DIR__ . '/../../backend/evento_acceso_origen.php';
+require_once __DIR__ . '/../../backend/acceso_origen.php';
 $usuarioPerfilId = (int) $_SESSION['usuario_perfil_id'];
 grupos_asegurar_esquema($conn);
 // A diferencia de cursos, "Accesar gratis con mi membresía" en un evento SÍ
@@ -80,7 +80,7 @@ $stmt->close();
             <?= $asistioMisEventos ? 'Asististe' : 'Inscrito' ?>
           </span>
           <?php // Cómo obtuviste el acceso (membresía, cupón, regalo, pago…) — antes vivía en la página del evento. ?>
-          <span class="mb-2 d-inline-block"><?= evento_acceso_origen_html(evento_acceso_origen($conn, $ev, (int) $ev['por_inscripcion'] === 1 ? $ev : null, $usuarioPerfilId)) ?></span>
+          <span class="mb-2 d-inline-block"><?= acceso_origen_html(acceso_origen($conn, 'evento', $ev, (int) $ev['por_inscripcion'] === 1 ? $ev : null, $usuarioPerfilId)) ?></span>
           <?php if ($esPasadoMisEventos && !$asistioMisEventos && $totalLeccionesMisEventos > 0): ?>
             <div class="progress mb-1" style="height:6px;">
               <div class="progress-bar" style="width:<?= $porcentajeMisEventos ?>%;background:#F6C500;"></div>

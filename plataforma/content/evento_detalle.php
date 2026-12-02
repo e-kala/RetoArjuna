@@ -254,7 +254,7 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
     <?php endif; ?>
     <?php // Membresía, precio, cupón/promoción y descuento ya no se muestran aquí (pedido 2026-12-02):
           // el origen del acceso se ve en panel/admin/evento_inscritos.php y en Mi Espacio → Mis eventos
-          // (backend/evento_acceso_origen.php). El precio sigue en el checkout. ?>
+          // (backend/acceso_origen.php). El precio sigue en el checkout. ?>
   </div>
   <?php if ($resumenCalificacion['total'] > 0): ?>
     <p class="text-muted mb-2">

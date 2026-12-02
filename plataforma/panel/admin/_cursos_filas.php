@@ -11,6 +11,7 @@ foreach ($cursos as $c): ?>
     <td data-ajax-estado><?= (int) $c['activo'] === 1 ? 'Publicado' : 'Oculto' ?></td>
     <td class="d-flex gap-2 flex-wrap">
       <a href="contenido_form.php?tipo=curso&id=<?= (int) $c['id'] ?>" class="btn btn-sm btn-outline-primary">Editar</a>
+      <a href="compradores.php?clase=curso&id=<?= (int) $c['id'] ?>" class="btn btn-sm btn-outline-secondary"><i class="bi bi-people"></i> Inscritos</a>
       <?php
       // Disponible SIEMPRE, tenga o no landing vinculada todavía — quien
       // arma la landing (a veces alguien externo, con ayuda de IA) necesita

@@ -13,6 +13,7 @@ foreach ($productos as $p): ?>
     <td data-ajax-estado><?= (int) $p['activo'] === 1 ? 'Publicado' : 'Oculto' ?></td>
     <td class="d-flex gap-2">
       <a href="producto_form.php?id=<?= (int) $p['id'] ?>" class="btn btn-sm btn-outline-primary">Editar</a>
+      <a href="compradores.php?clase=producto&id=<?= (int) $p['id'] ?>" class="btn btn-sm btn-outline-secondary"><i class="bi bi-people"></i> Compradores</a>
       <form method="post" class="d-inline-flex align-items-center" data-ajax="toggle">
         <?= csrf_field() ?>
         <input type="hidden" name="id" value="<?= (int) $p['id'] ?>">

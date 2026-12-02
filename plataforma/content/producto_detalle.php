@@ -85,7 +85,7 @@ if ($usuario && !$adquirido && !$agotado && ($_GET['auto'] ?? '') === '1') {
           <p class="h4">Gratis</p>
         <?php elseif ($oferta['estado'] === 'oferta'): ?>
           <p class="h5 text-decoration-line-through text-muted mb-0">$<?= number_format($oferta['precio_regular'], 2) ?> MXN</p>
-          <p class="h4"><?= $oferta['precio_final'] > 0 ? '$' . number_format($oferta['precio_final'], 2) . ' MXN' : 'Gratis' ?> <span class="badge bg-secondary"><?= htmlspecialchars((string) $oferta['oferta_nombre']) ?></span></p>
+          <p class="h4"><?= $oferta['precio_final'] > 0 ? '$' . number_format($oferta['precio_final'], 2) . ' MXN' : 'Gratis' ?></p><?php // sin badge de oferta/cupón (pedido 2026-12-02): el origen se ve en Mis compras y en panel/admin/compradores.php ?>
         <?php else: ?>
           <p class="h4">$<?= number_format((float) $producto['precio'], 2) ?> MXN</p>
         <?php endif; ?>

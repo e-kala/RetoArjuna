@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../../backend/acceso_origen.php';
 $usuarioPerfilId = (int) $_SESSION['usuario_perfil_id'];
 
 $stmt = $conn->prepare(
@@ -49,7 +50,9 @@ $tipoLabel = ['curso' => 'Curso', 'evento' => 'Evento', 'producto' => 'Producto'
             <tr>
                 <td><?= htmlspecialchars($c['item_titulo']) ?></td>
                 <td><?= $tipoLabel[$c['item_tipo']] ?? htmlspecialchars($c['item_tipo']) ?></td>
-                <td>$<?= number_format((float) $c['monto'], 2) ?> MXN<?= (int) $c['cantidad'] > 1 ? ' (x' . (int) $c['cantidad'] . ')' : '' ?></td>
+                <td>$<?= number_format((float) $c['monto'], 2) ?> MXN<?= (int) $c['cantidad'] > 1 ? ' (x' . (int) $c['cantidad'] . ')' : '' ?>
+                    <?php // Cupón / promoción / regalo con que se obtuvo (el monto ya está a la izquierda, se omite su badge). ?>
+                    <div><?= acceso_origen_html(array_slice(acceso_origen_de_pago($conn, $c), 0, -1)) ?></div></td>
                 <td><?= htmlspecialchars($c['metodo_pago']) ?></td>
                 <td>
                     <span class="badge <?= $estadoBadge[$c['estado']] ?? 'bg-secondary' ?>"><?= htmlspecialchars($c['estado']) ?></span>

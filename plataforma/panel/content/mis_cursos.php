@@ -5,6 +5,7 @@
 // pie, porque es el lugar más natural para descubrir el siguiente curso.
 require_once __DIR__ . '/../../backend/certificados.php';
 require_once __DIR__ . '/../../backend/grupos.php';
+require_once __DIR__ . '/../../backend/acceso_origen.php';
 $usuarioPerfilId = (int) $_SESSION['usuario_perfil_id'];
 grupos_asegurar_esquema($conn);
 emitir_certificados_pendientes_usuario($usuarioPerfilId);
@@ -17,7 +18,8 @@ $esMiembro = usuario_tiene_membresia_activa($usuarioPerfilId);
 // debe reflejar eso, no solo lo que tiene inscripción/pago explícito.
 $filtroMembresiaCursos = $esMiembro ? ' OR c.incluido_membresia = 1' : '';
 $stmt = $conn->prepare(
-    "SELECT c.id, c.titulo, c.slug, c.imagen_portada, c.incluido_membresia,
+    "SELECT c.id, c.titulo, c.slug, c.imagen_portada, c.incluido_membresia, c.gratuito,
+            MAX(ci.id) AS ci_id, MAX(p.id) AS pago_id, MAX(gac.id) AS gac_id, MAX(ci.regalo_id) AS regalo_id, MAX(ci.metodo) AS metodo,
             (SELECT COUNT(*) FROM lecciones WHERE curso_id = c.id) AS total_lecciones,
             (SELECT COUNT(*) FROM progreso WHERE curso_id = c.id AND usuario_id = ? AND completado = 1) AS completadas,
             (SELECT COUNT(*) FROM progreso WHERE curso_id = c.id AND usuario_id = ?) AS registros_progreso,
@@ -75,9 +77,8 @@ usort($contenidoExplorable, fn($a, $b) => strtotime($b['fecha']) <=> strtotime($
         <div class="card h-100 border-0 shadow-sm pf-card-clicable" data-href="../index.php?action=curso&slug=<?= urlencode($curso['slug']) ?>&ver=1" style="cursor:pointer;">
           <img src="<?= htmlspecialchars($curso['imagen_portada'] ? BASE_URL . '/' . $curso['imagen_portada'] : BASE_URL . '/../banner.png') ?>" class="card-img-top" style="height:140px;object-fit:cover;" alt="">
           <div class="card-body d-flex flex-column">
-            <?php if ($accesoPorMembresiaMisCursos): ?>
-              <span class="badge rounded-pill pf-badge-incluido align-self-start mb-2 d-inline-flex align-items-center gap-1"><img src="<?= htmlspecialchars(BASE_URL) ?>/img/logo-membresia-camino-arjuna-icono.png" class="pf-icono-membresia" alt=""> Incluido con tu membresía</span>
-            <?php endif; ?>
+            <?php // Cómo obtuviste el acceso (antes vivía en la página del curso). Solo por grupo = sin inscripción ni pago. ?>
+            <span class="align-self-start mb-2"><?= acceso_origen_html(acceso_origen($conn, 'curso', $curso, (!$curso['ci_id'] && !$curso['pago_id'] && $curso['gac_id']) ? null : $curso, $usuarioPerfilId)) ?></span>
             <h3 class="h6 fw-bold"><?= htmlspecialchars($curso['titulo']) ?></h3>
             <div class="progress mb-2" style="height:6px;">
               <div class="progress-bar" style="width:<?= $porcentaje ?>%;background:#F6C500;"></div>

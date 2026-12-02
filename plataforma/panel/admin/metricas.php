@@ -131,7 +131,7 @@ include __DIR__ . '/_header.php';
   </div>
 </div>
 <nav class="ra-indice d-flex flex-wrap gap-3 small mb-3">
-  <a href="#resumen">Resumen</a><a href="#landings">Ventas por landing</a><a href="#fuentes">Redes</a><a href="#cursos">Avance en cursos</a><a href="#constancia">Constancia</a><a href="#proceso">Mi Proceso</a><a href="#trafico">Tráfico web</a>
+  <a href="#resumen">Resumen</a><a href="#landings">Ventas por landing</a><a href="#fuentes">Redes</a><a href="#cursos">Avance en cursos</a><a href="#constancia">Constancia</a><a href="#proceso">Mi Proceso</a><a href="#me-gusta">Me gusta</a><a href="#trafico">Tráfico web</a>
 </nav>
 
 <?php if ($matomo['error'] === 'no_configurado'): ?>
@@ -295,6 +295,8 @@ include __DIR__ . '/_header.php';
     <?php endforeach; ?>
   </div>
 </section>
+
+<?php include __DIR__ . '/_metricas_me_gusta.php'; ?>
 
 <!-- Tráfico web -->
 <section id="trafico" class="card p-3 mb-4">

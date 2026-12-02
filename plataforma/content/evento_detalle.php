@@ -155,6 +155,16 @@ $stmt->bind_param('i', $eventoId);
 $stmt->execute();
 $lecciones = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmt->close();
+// Encabezado «9 Sesiones»: cuenta todas las sesiones del evento (también las
+// que siguen en borrador), igual que «Sesión x de N» en content/leccion.php.
+$totalSesionesEvento = count($lecciones);
+if (!$esGrabacionesEvento && !$esAdminEvento) {
+    $stmt = $conn->prepare('SELECT COUNT(*) FROM lecciones WHERE evento_id = ?');
+    $stmt->bind_param('i', $eventoId);
+    $stmt->execute();
+    $totalSesionesEvento = max($totalSesionesEvento, (int) $stmt->get_result()->fetch_row()[0]);
+    $stmt->close();
+}
 
 // Mismo checkmark de progreso que ya tiene curso_detalle.php — ver
 // backend/progreso_back.php (extendido para aceptar lecciones de evento).
@@ -427,7 +437,7 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
 
   <div id="eventoContenido">
   <?php if ($lecciones): ?>
-    <h2 class="h5 mt-4"><?= $esGrabacionesEvento ? 'Grabaciones' : 'Contenido' ?></h2>
+    <h2 class="h5 mt-4"><?= $esGrabacionesEvento ? 'Grabaciones' : $totalSesionesEvento . ($totalSesionesEvento === 1 ? ' Sesión' : ' Sesiones') ?></h2>
     <div class="list-group mb-4">
       <?php foreach ($lecciones as $leccion): ?>
         <?php $desbloqueada = $tieneAccesoLecciones || (int) $leccion['vista_previa'] === 1; ?>

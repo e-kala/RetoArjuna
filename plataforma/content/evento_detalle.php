@@ -252,27 +252,9 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
     <?php if ($esPasado): ?>
       <span class="badge pf-badge-grabado">Grabado</span>
     <?php endif; ?>
-    <?php if ($usuario && $soloMiembros): ?>
-      <span class="badge" style="background:#6f42c1;"><img src="<?= htmlspecialchars(BASE_URL) ?>/img/logo-membresia-camino-arjuna-icono.png" class="pf-icono-membresia" alt=""> Exclusivo para miembros</span>
-    <?php elseif ($usuario && $incluidoMembresia && !$inscrito): ?>
-      <span class="badge pf-badge-incluido"><img src="<?= htmlspecialchars(BASE_URL) ?>/img/logo-membresia-camino-arjuna-icono.png" class="pf-icono-membresia" alt=""> Incluido con Membresía</span>
-    <?php endif; ?>
-    <?php if (!$inscrito && !$accesoGratisPorMembresia && !$soloMiembros): ?>
-      <?php if ($oferta['estado'] === 'oferta'): ?>
-        <span class="badge text-decoration-line-through bg-secondary">$<?= number_format($oferta['precio_regular'], 2) ?></span>
-        <span class="badge" style="background:#f7931e;"><?= $oferta['precio_final'] > 0 ? '$' . number_format($oferta['precio_final'], 2) . ' MXN' : 'Gratis' ?></span>
-        <?php if (in_array($oferta['oferta_tipo'], ['descuento_miembro', 'combinado'], true)): ?>
-          <span class="badge pf-badge-precio-miembro"><img src="<?= htmlspecialchars(BASE_URL) ?>/img/logo-membresia-camino-arjuna-icono.png" class="pf-icono-membresia" alt=""> Precio especial con membresía</span>
-        <?php else: ?>
-          <span class="badge bg-secondary"><?= htmlspecialchars((string) $oferta['oferta_nombre']) ?></span>
-        <?php endif; ?>
-      <?php else: ?>
-        <span class="badge" style="background:#f7931e;"><?= $oferta['estado'] === 'gratuito' ? 'Gratuito' : '$' . number_format((float) $evento['precio'], 2) . ' MXN' ?></span>
-      <?php endif; ?>
-    <?php endif; ?>
-    <?php if ($usuario && !$esMiembro && (float) ($evento['descuento_miembro_pct'] ?? 0) > 0): ?>
-      <span class="badge pf-badge-descuento-miembro"><img src="<?= htmlspecialchars(BASE_URL) ?>/img/logo-membresia-camino-arjuna-icono.png" class="pf-icono-membresia" alt=""> Descuento con membresía <?= number_format((float) $evento['descuento_miembro_pct'], 0) ?>%</span>
-    <?php endif; ?>
+    <?php // Membresía, precio, cupón/promoción y descuento ya no se muestran aquí (pedido 2026-12-02):
+          // el origen del acceso se ve en panel/admin/evento_inscritos.php y en Mi Espacio → Mis eventos
+          // (backend/evento_acceso_origen.php). El precio sigue en el checkout. ?>
   </div>
   <?php if ($resumenCalificacion['total'] > 0): ?>
     <p class="text-muted mb-2">

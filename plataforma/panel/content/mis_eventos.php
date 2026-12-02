@@ -3,6 +3,7 @@
 // eventos dentro de "Mi aprendizaje". Al ser su propia pestaña ya no se
 // limita a 3, muestra el historial completo de inscripciones.
 require_once __DIR__ . '/../../backend/grupos.php';
+require_once __DIR__ . '/../../backend/evento_acceso_origen.php';
 $usuarioPerfilId = (int) $_SESSION['usuario_perfil_id'];
 grupos_asegurar_esquema($conn);
 // A diferencia de cursos, "Accesar gratis con mi membresía" en un evento SÍ
@@ -15,7 +16,7 @@ $esMiembroMisEventos = usuario_tiene_membresia_activa($usuarioPerfilId);
 // Base en eventos (no en evento_inscripciones) para poder incluir también un
 // evento con acceso solo por grupo, que nunca tiene fila de inscripción real.
 $stmt = $conn->prepare(
-    "SELECT e.id, e.titulo, e.slug, e.tipo, e.ubicacion, e.fecha_inicio, e.video_grabado_url, e.incluido_membresia, e.solo_miembros, ei.estado,
+    "SELECT e.id, e.titulo, e.slug, e.tipo, e.ubicacion, e.fecha_inicio, e.video_grabado_url, e.incluido_membresia, e.solo_miembros, e.gratuito, ei.estado, ei.regalo_id, ei.metodo, 1 AS por_inscripcion,
             cert.codigo AS codigo_reconocimiento,
             (SELECT COUNT(*) FROM lecciones WHERE evento_id = e.id AND estado_publicacion = 'publicado') AS total_lecciones,
             (SELECT COUNT(*) FROM progreso WHERE evento_id = e.id AND usuario_id = ? AND completado = 1) AS lecciones_completadas
@@ -23,7 +24,7 @@ $stmt = $conn->prepare(
      JOIN evento_inscripciones ei ON ei.evento_id = e.id AND ei.usuario_id = ? AND ei.estado <> 'cancelado'
      LEFT JOIN certificados cert ON cert.evento_id = e.id AND cert.usuario_id = ?
      UNION
-     SELECT e.id, e.titulo, e.slug, e.tipo, e.ubicacion, e.fecha_inicio, e.video_grabado_url, e.incluido_membresia, e.solo_miembros, NULL AS estado,
+     SELECT e.id, e.titulo, e.slug, e.tipo, e.ubicacion, e.fecha_inicio, e.video_grabado_url, e.incluido_membresia, e.solo_miembros, e.gratuito, NULL AS estado, NULL AS regalo_id, NULL AS metodo, 0 AS por_inscripcion,
             cert.codigo AS codigo_reconocimiento,
             (SELECT COUNT(*) FROM lecciones WHERE evento_id = e.id AND estado_publicacion = 'publicado') AS total_lecciones,
             (SELECT COUNT(*) FROM progreso WHERE evento_id = e.id AND usuario_id = ? AND completado = 1) AS lecciones_completadas
@@ -78,9 +79,8 @@ $stmt->close();
           <span class="badge rounded-pill mb-2" style="background:<?= $asistioMisEventos ? '#e6f4ea' : '#e6f0fb' ?>;color:<?= $asistioMisEventos ? '#1e7d3c' : '#1c5fa8' ?>;">
             <?= $asistioMisEventos ? 'Asististe' : 'Inscrito' ?>
           </span>
-          <?php if ($accesoPorMembresiaMisEventos): ?>
-            <span class="badge rounded-pill pf-badge-incluido mb-2 d-inline-flex align-items-center gap-1"><img src="<?= htmlspecialchars(BASE_URL) ?>/img/logo-membresia-camino-arjuna-icono.png" class="pf-icono-membresia" alt=""> Incluido con tu membresía</span>
-          <?php endif; ?>
+          <?php // Cómo obtuviste el acceso (membresía, cupón, regalo, pago…) — antes vivía en la página del evento. ?>
+          <span class="mb-2 d-inline-block"><?= evento_acceso_origen_html(evento_acceso_origen($conn, $ev, (int) $ev['por_inscripcion'] === 1 ? $ev : null, $usuarioPerfilId)) ?></span>
           <?php if ($esPasadoMisEventos && !$asistioMisEventos && $totalLeccionesMisEventos > 0): ?>
             <div class="progress mb-1" style="height:6px;">
               <div class="progress-bar" style="width:<?= $porcentajeMisEventos ?>%;background:#F6C500;"></div>

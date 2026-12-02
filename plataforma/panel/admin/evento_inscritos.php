@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../../backend/auth.php';
 require_once __DIR__ . '/../../backend/certificados.php';
+require_once __DIR__ . '/../../backend/evento_acceso_origen.php';
 require_once __DIR__ . '/_filtro_tipo_usuario.php';
 require_role('admin');
 requerir_csrf_form();
@@ -54,7 +55,7 @@ $filtroTipoUsuarioSql = pf_filtro_tipo_usuario_sql($tipoUsuario, 'u');
 $condicionTipoUsuario = $filtroTipoUsuarioSql ? " AND {$filtroTipoUsuarioSql}" : '';
 
 $inscritos = $conn->query(
-    "SELECT ei.id, ei.usuario_id, ei.estado, ei.created_at, u.username_cache, u.email_cache,
+    "SELECT ei.id, ei.usuario_id, ei.estado, ei.created_at, ei.regalo_id, ei.metodo, u.username_cache, u.email_cache,
             cert.codigo AS codigo_reconocimiento
      FROM evento_inscripciones ei
      JOIN usuarios_perfil u ON u.id = ei.usuario_id
@@ -70,13 +71,14 @@ include __DIR__ . '/_header.php';
 <?= pf_filtro_tipo_usuario_botones($tipoUsuario, 'evento_inscritos.php', 'evento_id=' . $eventoId) ?>
 <div class="table-responsive">
 <table class="table table-bordered bg-white">
-  <thead><tr><th>Usuario</th><th>Correo</th><th>Inscrito</th><th>Estado</th><th>Reconocimiento</th><th>Acciones</th></tr></thead>
+  <thead><tr><th>Usuario</th><th>Correo</th><th>Inscrito</th><th>Acceso</th><th>Estado</th><th>Reconocimiento</th><th>Acciones</th></tr></thead>
   <tbody>
     <?php foreach ($inscritos as $i): ?>
       <tr>
         <td><a href="../../index.php?action=perfil_publico&usuario=<?= (int) $i['usuario_id'] ?>" target="_blank"><?= htmlspecialchars((string) $i['username_cache']) ?></a></td>
         <td><?= htmlspecialchars((string) $i['email_cache']) ?></td>
         <td><?= htmlspecialchars(date('d/m/Y', strtotime($i['created_at']))) ?></td>
+        <td><?= evento_acceso_origen_html(evento_acceso_origen($conn, $evento, $i, (int) $i['usuario_id'])) ?></td>
         <td data-ajax-estado><?= htmlspecialchars($i['estado']) ?></td>
         <td>
           <?php if ($i['codigo_reconocimiento']): ?>
@@ -97,7 +99,7 @@ include __DIR__ . '/_header.php';
       </tr>
     <?php endforeach; ?>
     <?php if (!$inscritos): ?>
-      <tr><td colspan="6" class="text-muted">Aún no hay inscritos.</td></tr>
+      <tr><td colspan="7" class="text-muted">Aún no hay inscritos.</td></tr>
     <?php endif; ?>
   </tbody>
 </table>

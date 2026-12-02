@@ -324,3 +324,56 @@ function regalo_aceptar_descuento(array $regalo, int $usuarioId): array
 
     return ['success' => true];
 }
+
+/**
+ * Aviso «Puedes regalar…» (MVP 2026-12-02, solo pruebas): notifica a cada
+ * persona que HOY puede generar al menos un enlace de regalo de este
+ * curso/evento (tiene acceso + alguna opción con puede_generar). El enlace
+ * abre la página con &tour=regalo, que lanza el recorrido de driver.js
+ * (content/_tour_regalo.php). Usa el tipo 'aviso_admin' (no requiere cambiar
+ * el enum de notificaciones) y no repite el aviso a quien ya lo tiene.
+ * Con $enviar = false solo cuenta (para mostrar el número en el admin).
+ */
+function regalo_avisar_elegibles(array $config, bool $enviar = false): array
+{
+    global $conn;
+    $esCurso = $config['curso_id'] !== null;
+    $itemId = (int) ($esCurso ? $config['curso_id'] : $config['evento_id']);
+    $stmt = $conn->prepare($esCurso ? 'SELECT titulo, slug FROM cursos WHERE id = ?' : 'SELECT titulo, slug FROM eventos WHERE id = ?');
+    $stmt->bind_param('i', $itemId);
+    $stmt->execute();
+    $item = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if (!$item) {
+        return ['elegibles' => 0, 'ya_avisados' => 0, 'enviados' => 0, 'enlace' => ''];
+    }
+
+    $enlace = 'index.php?action=' . ($esCurso ? 'curso' : 'evento') . '&slug=' . rawurlencode((string) $item['slug']) . '&tour=regalo';
+    $stmt = $conn->prepare("SELECT DISTINCT usuario_id FROM notificaciones WHERE tipo = 'aviso_admin' AND enlace = ?");
+    $stmt->bind_param('s', $enlace);
+    $stmt->execute();
+    $yaAvisados = array_flip(array_map('intval', array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'usuario_id')));
+    $stmt->close();
+
+    $elegibles = [];
+    foreach ($conn->query('SELECT id FROM usuarios_perfil')->fetch_all(MYSQLI_ASSOC) as $u) {
+        $uid = (int) $u['id'];
+        $tiene = $esCurso ? usuario_tiene_acceso_curso($uid, $itemId) : usuario_esta_inscrito_evento($uid, $itemId);
+        if (!$tiene) continue;
+        foreach (regalo_opciones_usuario($config, $uid) as $op) {
+            if ($op['estado']['puede_generar']) { $elegibles[] = $uid; break; }
+        }
+    }
+
+    $pendientes = array_values(array_filter($elegibles, fn($uid) => !isset($yaAvisados[$uid])));
+    $enviados = 0;
+    if ($enviar) {
+        $titulo = '🎁 Puedes regalar «' . mb_substr((string) $item['titulo'], 0, 150) . '»';
+        $mensaje = 'Comparte este ' . ($esCurso ? 'curso' : 'evento') . ' con alguien especial. Te mostramos paso a paso cómo hacerlo.';
+        foreach ($pendientes as $uid) {
+            notificacion_crear($uid, 'aviso_admin', $titulo, $mensaje, $enlace);
+            $enviados++;
+        }
+    }
+    return ['elegibles' => count($elegibles), 'ya_avisados' => count($elegibles) - count($pendientes), 'enviados' => $enviados, 'enlace' => $enlace, 'titulo' => (string) $item['titulo']];
+}

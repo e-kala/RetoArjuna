@@ -341,7 +341,7 @@ $respuestasCurso = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : [];
       <?php endif; ?>
 
   <?php if ($regaloConfig && $regaloOpciones): ?>
-    <div class="card p-3 mb-3" style="max-width:480px;background:#fff8ec;border-color:#f7931e;">
+    <div id="btnRegalar" class="card p-3 mb-3" style="max-width:480px;background:#fff8ec;border-color:#f7931e;">
       <h2 class="h6 mb-2">🎁 Regalar este curso</h2>
       <?php $hayOpcionDisponible = false; ?>
       <?php foreach ($regaloOpciones as $op): ?>
@@ -664,3 +664,5 @@ $respuestasCurso = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : [];
     });
   })();
 </script>
+
+<?php if (is_file(__DIR__ . '/_tour_regalo.php')) include __DIR__ . '/_tour_regalo.php'; // recorrido «Cómo regalar» (MVP, solo pruebas) ?>

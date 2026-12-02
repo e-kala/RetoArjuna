@@ -22,6 +22,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'revoc
     exit;
 }
 
+// Aviso «Puedes regalar…» con recorrido guiado (MVP, ver regalo_avisar_elegibles()).
+$avisoMsg = null;
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'avisar') {
+    $cfgId = (int) ($_POST['config_id'] ?? 0);
+    $fila = $conn->query("SELECT curso_id, evento_id FROM regalo_configuracion WHERE id = {$cfgId}")->fetch_assoc();
+    $cfg = $fila ? regalo_configuracion_publica($fila['curso_id'] !== null ? (int) $fila['curso_id'] : null, $fila['evento_id'] !== null ? (int) $fila['evento_id'] : null) : null;
+    if ($cfg) {
+        $r = regalo_avisar_elegibles($cfg, true);
+        $avisoMsg = $r['enviados'] > 0 ? "Aviso enviado a {$r['enviados']} persona(s)." : 'No había nadie nuevo a quien avisar.';
+    }
+}
+$avisoConfigs = [];
+foreach ($conn->query('SELECT curso_id, evento_id FROM regalo_configuracion ORDER BY id DESC')->fetch_all(MYSQLI_ASSOC) as $fila) {
+    $cfg = regalo_configuracion_publica($fila['curso_id'] !== null ? (int) $fila['curso_id'] : null, $fila['evento_id'] !== null ? (int) $fila['evento_id'] : null);
+    if ($cfg) {
+        $avisoConfigs[] = ['config' => $cfg, 'estado' => regalo_avisar_elegibles($cfg)];
+    }
+}
+
 $tipoUsuario = pf_tipo_usuario_actual();
 // Filtra por quien REGALA (uda) — es el usuario "dueño" de la fila; quien
 // recibe (urec) puede o no tener cuenta todavía (el regalo puede seguir
@@ -59,6 +78,32 @@ include __DIR__ . '/_header.php';
   Cada fila es un enlace de regalo generado por un usuario. Configura qué cursos/eventos se pueden regalar desde
   su propio formulario de edición (sección "Prestaciones y regalos").
 </p>
+<div class="card p-3 mb-4" style="background:#fff8ec;border-color:#f7931e;">
+  <h2 class="h6 mb-1">📣 Avisar a quienes pueden regalar <span class="badge bg-secondary">MVP</span></h2>
+  <p class="text-muted small mb-2">Envía una notificación a cada persona que hoy puede generar un regalo de ese curso o evento. Al abrirla, verá un recorrido paso a paso de cómo regalar. A quien ya se le avisó no se le repite.</p>
+  <?php if ($avisoMsg): ?><div class="alert alert-success py-2 small"><?= htmlspecialchars($avisoMsg) ?></div><?php endif; ?>
+  <?php if (!$avisoConfigs): ?>
+    <p class="small mb-0">Ningún curso o evento tiene regalos activos. Actívalos en su formulario de edición (sección «Prestaciones y regalos»).</p>
+  <?php else: ?>
+    <ul class="list-group">
+      <?php foreach ($avisoConfigs as $a): $e = $a['estado']; $pend = $e['elegibles'] - $e['ya_avisados']; ?>
+        <li class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2">
+          <span class="small">
+            <span class="badge" style="background:<?= $a['config']['curso_id'] !== null ? '#0d6efd' : '#6f42c1' ?>;color:#fff;"><?= $a['config']['curso_id'] !== null ? 'Curso' : 'Evento' ?></span>
+            <a href="../../<?= htmlspecialchars($e['enlace']) ?>" target="_blank" title="Ver el recorrido"><?= htmlspecialchars($e['titulo'] ?? '') ?></a>
+            — <?= (int) $e['elegibles'] ?> pueden regalar · <?= (int) $e['ya_avisados'] ?> ya avisados
+          </span>
+          <form method="post" class="m-0">
+            <?= csrf_field() ?>
+            <input type="hidden" name="accion" value="avisar">
+            <input type="hidden" name="config_id" value="<?= (int) $a['config']['id'] ?>">
+            <button class="btn btn-sm" style="background:#f7931e;color:#fff;" <?= $pend > 0 ? '' : 'disabled' ?>>Enviar aviso<?= $pend > 0 ? " ({$pend})" : '' ?></button>
+          </form>
+        </li>
+      <?php endforeach; ?>
+    </ul>
+  <?php endif; ?>
+</div>
 <?= pf_filtro_tipo_usuario_botones($tipoUsuario, 'regalos.php') ?>
 <div class="table-responsive">
 <table class="table table-bordered bg-white">

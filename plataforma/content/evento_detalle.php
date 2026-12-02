@@ -239,7 +239,7 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
     <?php pf_contenido_like_boton($conn, 'evento', $eventoId, $usuario); ?>
     <?php pf_compartir_boton(pf_compartir_ruta($conn, 'evento', (string) $evento['slug'], $eventoId), (string) $evento['titulo'], (string) $evento['slug']); ?>
     <?php if ($regaloConfig && $regaloOpciones): // el modal #modalRegalarEvento sigue más abajo ?>
-      <button type="button" class="btn btn-sm" style="background:#fff8ec;border:1px solid #f7931e;color:#a35b00;" data-bs-toggle="modal" data-bs-target="#modalRegalarEvento">🎁 Regalar este evento</button>
+      <button type="button" id="btnRegalar" class="btn btn-sm" style="background:#fff8ec;border:1px solid #f7931e;color:#a35b00;" data-bs-toggle="modal" data-bs-target="#modalRegalarEvento">🎁 Regalar este evento</button>
     <?php endif; ?>
     <?php if ($esAdminEvento): ?>
       <a href="panel/admin/contenido_form.php?tipo=evento&id=<?= $eventoId ?>" class="btn btn-outline-secondary btn-sm"><i class="bi bi-pencil-square"></i> Editar</a>
@@ -721,3 +721,5 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
     });
   })();
 </script>
+
+<?php if (is_file(__DIR__ . '/_tour_regalo.php')) include __DIR__ . '/_tour_regalo.php'; // recorrido «Cómo regalar» (MVP, solo pruebas) ?>

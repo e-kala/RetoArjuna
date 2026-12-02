@@ -14,7 +14,12 @@ function seo_url_absoluta(string $ruta): string
 
 function seo_resumen(string $html, int $limite = 190): string
 {
-    $texto = trim(preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+    // Espacio entre bloques (si no, «Reto Arjuna</h2><p>Un encuentro» se pega)
+    // y sin variables de plantilla como [hora_inicio] o [compartir].
+    $html = preg_replace('~<(br|/p|/h[1-6]|/div|/li|/span|/b|/strong|/section|/article)\b[^>]*>~i', '$0 ', $html);
+    $texto = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    $texto = preg_replace('/\[[a-z_]+(?::[^\]]*)?\]/iu', '', $texto);
+    $texto = trim(preg_replace('/\s+/u', ' ', $texto));
     return mb_strimwidth($texto, 0, $limite, '…', 'UTF-8');
 }
 
@@ -122,11 +127,11 @@ function seo_datos_pagina(mysqli $conn): array
                 if (empty($fila['seo_imagen'])) {
                 $tipoItem = (string) ($fila['item_tipo'] ?? ''); $itemId = (int) ($fila['item_id'] ?? 0); $landingId = (int) $fila['id'];
                 $candidatos = [
-                    ['curso', "SELECT id, imagen_portada imagen FROM cursos WHERE id = ? AND activo = 1 LIMIT 1", $tipoItem === 'curso' ? $itemId : 0],
-                    ['evento', "SELECT id, imagen_portada imagen FROM eventos WHERE id = ? AND activo = 1 LIMIT 1", $tipoItem === 'evento' ? $itemId : 0],
-                    ['producto', "SELECT id, imagen FROM productos WHERE id = ? AND activo = 1 LIMIT 1", $tipoItem === 'producto' ? $itemId : 0],
-                    ['curso', "SELECT id, imagen_portada imagen FROM cursos WHERE landing_page_id = ? AND activo = 1 AND imagen_portada <> '' LIMIT 1", $landingId],
-                    ['evento', "SELECT id, imagen_portada imagen FROM eventos WHERE landing_page_id = ? AND activo = 1 AND imagen_portada <> '' LIMIT 1", $landingId],
+                    ['curso', "SELECT id, imagen_portada imagen, descripcion FROM cursos WHERE id = ? AND activo = 1 LIMIT 1", $tipoItem === 'curso' ? $itemId : 0],
+                    ['evento', "SELECT id, imagen_portada imagen, descripcion FROM eventos WHERE id = ? AND activo = 1 LIMIT 1", $tipoItem === 'evento' ? $itemId : 0],
+                    ['producto', "SELECT id, imagen, descripcion FROM productos WHERE id = ? AND activo = 1 LIMIT 1", $tipoItem === 'producto' ? $itemId : 0],
+                    ['curso', "SELECT id, imagen_portada imagen, descripcion FROM cursos WHERE landing_page_id = ? AND activo = 1 AND imagen_portada <> '' LIMIT 1", $landingId],
+                    ['evento', "SELECT id, imagen_portada imagen, descripcion FROM eventos WHERE landing_page_id = ? AND activo = 1 AND imagen_portada <> '' LIMIT 1", $landingId],
                 ];
                 foreach ($candidatos as [$tipoImg, $sqlImg, $valor]) {
                     if ($valor < 1) continue;
@@ -137,6 +142,12 @@ function seo_datos_pagina(mysqli $conn): array
                     $stmtImgLanding->close();
                     $imagenLanding = trim((string) ($filaImg['imagen'] ?? ''));
                     if ($imagenLanding === '') continue;
+                    // Sin descripción propia de la landing, la del curso/evento
+                    // es más legible que el texto de la página (avisos, contadores…).
+                    if (trim((string) ($fila['seo_descripcion'] ?? '')) === '') {
+                        $resumenItem = seo_resumen((string) ($filaImg['descripcion'] ?? ''));
+                        if ($resumenItem !== '') $datos['descripcion'] = $resumenItem;
+                    }
                     if (preg_match('~^(https?:)?//~i', $imagenLanding)) {
                         $datos['imagen'] = seo_url_absoluta($imagenLanding);
                     } else {

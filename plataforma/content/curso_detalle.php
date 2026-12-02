@@ -74,7 +74,9 @@ $oferta = resolver_oferta($conn, 'curso', $ofertaItem, $usuario, $codigoCupon);
 // sin pasar por la landing de venta (ej. el cliente revisando cómo se ve
 // antes de aprobar la landing, o compartiendo el detalle real en vez del
 // discurso de ventas) — ver panel/admin/cursos.php, botón "Enlace directo".
+// Tampoco si un cupón/promoción ya lo deja en $0 (ver evento_detalle.php).
 if (!$esAdminCurso && $curso['landing_page_id'] && !in_array($oferta['estado'], ['acceso', 'incluido_membresia'], true)
+    && empty($oferta['acceso_gratis_automatico'])
     && !($usuario && ($_GET['auto'] ?? '') === '1') && ($_GET['ver'] ?? '') !== '1') {
     $stmtLanding = $conn->prepare('SELECT slug FROM landing_pages WHERE id = ? AND activo = 1');
     $stmtLanding->bind_param('i', $curso['landing_page_id']);

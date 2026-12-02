@@ -61,7 +61,7 @@ if ($item['gratuito'] || in_array($item['estado'], ['incluido_membresia', 'exclu
 // extendido para aceptar cupón) — checkout.php solo maneja el caso de
 // producto, que no tiene ese botón todavía (ver más abajo).
 if ($item['acceso_gratis_automatico'] && $item['tipo'] !== 'producto') {
-    header('Location: ' . BASE_URL . '/index.php?action=' . $item['tipo'] . '&slug=' . urlencode($item['slug']));
+    header('Location: ' . BASE_URL . '/index.php?action=' . $item['tipo'] . '&slug=' . urlencode($item['slug']) . '&ver=1');
     exit;
 }
 

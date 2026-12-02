@@ -84,7 +84,11 @@ $puedeAccederGratis = $oferta['estado'] === 'gratuito' || $oferta['estado'] === 
 // evento exclusivo de miembros sigue oculto a quien no lo sea aunque use
 // este enlace.
 $esAdminParaLanding = $usuario && $usuario['rol'] === 'admin';
+// Tampoco si un cupón/promoción ya lo deja en $0 (acceso_gratis_automatico):
+// aquí está el «Inscribirme gratis»; mandarlo a la landing formaba un ciclo
+// landing → checkout → aquí → landing y el botón parecía no hacer nada.
 if (!$esAdminParaLanding && $evento['landing_page_id'] && !in_array($oferta['estado'], ['acceso', 'incluido_membresia', 'exclusivo_bloqueado'], true)
+    && empty($oferta['acceso_gratis_automatico'])
     && !($usuario && ($_GET['auto'] ?? '') === '1') && ($_GET['ver'] ?? '') !== '1') {
     $stmtLanding = $conn->prepare('SELECT slug FROM landing_pages WHERE id = ? AND activo = 1');
     $stmtLanding->bind_param('i', $evento['landing_page_id']);

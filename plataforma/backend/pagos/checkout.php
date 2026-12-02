@@ -42,8 +42,18 @@ if (isset($_GET['cupon'])) {
 }
 
 $item = resolver_item_pago($conn, $_GET, $usuarioPerfilId, $codigoCupon);
-if (!$item || !$item['activo'] || $item['gratuito'] || in_array($item['estado'], ['incluido_membresia', 'exclusivo_bloqueado'], true)) {
+if (!$item || !$item['activo']) {
     header('Location: ' . BASE_URL . '/index.php');
+    exit;
+}
+// Nada que cobrar (gratis, incluido en la membresía de quien entra, o solo
+// para miembros): a la página del curso/evento, que ya muestra «Inscribirme»
+// o el aviso de membresía. Antes caía en el inicio — p. ej. un miembro que
+// pulsaba «Quiero participar» en la landing del Reto terminaba en index.php.
+// &ver=1 evita que un curso/evento gratuito con landing rebote otra vez a la
+// landing (landing → checkout → detalle → landing); no abre ningún acceso.
+if ($item['gratuito'] || in_array($item['estado'], ['incluido_membresia', 'exclusivo_bloqueado'], true)) {
+    header('Location: ' . BASE_URL . '/index.php?action=' . urlencode((string) $item['tipo']) . '&slug=' . urlencode((string) $item['slug']) . ($item['tipo'] !== 'producto' ? '&ver=1' : ''));
     exit;
 }
 // Curso/evento que quedó en $0 por cupón/promoción se resuelve en su propia

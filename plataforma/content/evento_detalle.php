@@ -221,7 +221,8 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
     <div class="alert alert-warning">Estás viendo este evento como oculto — no aparece en el catálogo ni pueden verlo los alumnos.</div>
   <?php endif; ?>
   <div class="row">
-    <div class="col-md-6 mb-3" id="eventoMedia">
+    <div class="col-md-6 mb-3">
+    <div id="eventoMedia" class="pf-evento-media-fija">
       <?php if ($esPasado && $evento['video_grabado_url'] && $tieneAccesoLecciones): ?>
         <div class="ratio ratio-16x9 rounded overflow-hidden">
           <iframe src="<?= htmlspecialchars($evento['video_grabado_url']) ?>" allowfullscreen></iframe>
@@ -230,6 +231,8 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
         <img src="<?= htmlspecialchars($evento['imagen_portada'] ?: BASE_URL . '/../banner.png') ?>" class="img-fluid rounded" alt="">
       <?php endif; ?>
     </div>
+    </div>
+    <style>@media (min-width:768px){.pf-evento-media-fija{position:sticky;top:110px}}</style>
     <div class="col-md-6">
   <div class="d-flex align-items-center flex-wrap gap-2">
     <h1 class="mb-0"><?= htmlspecialchars($evento['titulo']) ?></h1>
@@ -342,10 +345,9 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
       <a href="backend/pagos/checkout.php?evento_id=<?= $eventoId ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn" style="background:#f7931e;color:#fff;"><?= $esPasado && $evento['video_grabado_url'] ? 'Obtener acceso a todas las grabaciones y materiales →' : 'Inscribirme al evento →' ?></a>
     <?php endif; ?>
   </div>
-    </div>
-  </div>
 
-  <ul class="nav nav-tabs pf-detalle-tabs mb-3">
+  <?php // Descripción, preguntas y sesiones van en la columna derecha, junto a la imagen (pedido 2026-12-02). ?>
+  <ul class="nav nav-tabs pf-detalle-tabs mb-3 mt-3">
     <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-descripcion" type="button">Descripción</button></li>
     <?php if (!empty($evento['contenido'])): ?><li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-contenido" type="button">Contenido</button></li><?php endif; ?>
     <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-preguntas" type="button">Preguntas y respuestas <?php if ($respuestasEvento): ?><span class="badge bg-secondary"><?= count($respuestasEvento) ?></span><?php endif; ?></button></li>
@@ -470,6 +472,8 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
     </div>
   <?php endif; ?>
   </div>
+    </div><!-- /col derecha -->
+  </div><!-- /row -->
 </div>
 
 <?php if ($usuario && !$inscrito && ($esPasado || $cupoDisponible) && $puedeAccederGratis): ?>

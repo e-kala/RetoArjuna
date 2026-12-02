@@ -52,14 +52,11 @@ $stmtEventosPasados->execute();
 $eventosPasados = $stmtEventosPasados->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmtEventosPasados->close();
 
-// "Todos" = un solo orden cronológico, de más antiguo (izquierda) a más
-// próximo/nuevo (derecha) — pedido explícito del usuario. Se re-ordena aparte
-// de $eventosPasados/$eventos (que conservan su propio orden, útil para sus
-// pestañas individuales: pasados más recientes primero, próximos más
-// cercanos primero) — un merge simple no bastaría porque esos dos arreglos
-// vienen en direcciones opuestas.
-$eventosTodos = array_merge($eventosPasados, $eventos);
-usort($eventosTodos, fn($a, $b) => strtotime($a['fecha_inicio']) <=> strtotime($b['fecha_inicio']));
+// "Todos": primero lo que viene (el más cercano primero) y después los
+// pasados del más reciente al más antiguo — pedido del usuario (2026-12-02),
+// reemplaza el orden anterior de más antiguo a más nuevo. $eventos y
+// $eventosPasados ya vienen en esos órdenes.
+$eventosTodos = array_merge($eventos, $eventosPasados);
 
 // El catalogo muestra personas unicas a las que les gusto el evento o al
 // menos una de sus lecciones. Varios corazones de la misma persona dentro
@@ -108,7 +105,11 @@ function pf_evento_card(mysqli $conn, array $evento, bool $esPasado, ?array $usu
     // quien ya tiene acceso va directo al contenido.
     $hrefEvento = '?action=evento&amp;slug=' . urlencode($evento['slug']) . ($tieneAcceso ? '&amp;ver=1' : '');
     ?>
-    <div class="col pf-item-buscable" data-busqueda="<?=htmlspecialchars($evento['titulo'].' '.strip_tags((string)$evento['descripcion']).' '.$evento['ubicacion'],ENT_QUOTES)?>" style="max-width:360px;">
+    <?php
+    // Filtros del catálogo (ver #filtrosEventos): modalidad, precio y «solo los míos».
+    $precioFiltro = (int) $evento['gratuito'] === 1 ? 'gratis' : (($incluidoMembresia || $soloMiembros) ? 'membresia' : 'pago');
+    ?>
+    <div class="col pf-item-buscable" data-modalidad="<?= $evento['tipo'] === 'online' ? 'online' : 'presencial' ?>" data-precio="<?= $precioFiltro ?>" data-mio="<?= $tieneAcceso ? '1' : '0' ?>" data-busqueda="<?=htmlspecialchars($evento['titulo'].' '.strip_tags((string)$evento['descripcion']).' '.$evento['ubicacion'],ENT_QUOTES)?>" style="max-width:360px;">
       <div class="card h-100 border-0 shadow-sm pf-card-clicable" style="cursor:pointer;" data-href="?action=evento&slug=<?= urlencode($evento['slug']) ?><?= $tieneAcceso ? '&ver=1' : '' ?>">
         <div class="position-relative">
           <img src="<?= htmlspecialchars($evento['imagen_portada'] ?: BASE_URL . '/../banner.png') ?>" class="card-img-top" style="height:160px;object-fit:cover;" alt="">
@@ -206,6 +207,27 @@ function pf_evento_card(mysqli $conn, array $evento, bool $esPasado, ?array $usu
     </div>
     <?php $buscadorId='buscarEventos'; $buscadorPlaceholder='Buscar eventos por título, descripción o lugar…'; include __DIR__.'/_catalogo_buscador.php'; ?>
 
+    <div id="filtrosEventos" class="d-flex flex-wrap justify-content-center align-items-center gap-2 mb-4">
+      <select class="form-select form-select-sm w-auto" id="filtroModalidad" aria-label="Modalidad">
+        <option value="">Todas las modalidades</option>
+        <option value="online">💻 En línea</option>
+        <option value="presencial">📍 Presencial</option>
+      </select>
+      <select class="form-select form-select-sm w-auto" id="filtroPrecio" aria-label="Precio">
+        <option value="">Cualquier precio</option>
+        <option value="gratis">🎉 Gratis</option>
+        <option value="membresia">Incluidos con membresía</option>
+        <option value="pago">De pago</option>
+      </select>
+      <?php if ($usuarioEventosCatalogo): ?>
+      <div class="form-check form-switch mb-0 ms-1">
+        <input class="form-check-input" type="checkbox" role="switch" id="filtroMios">
+        <label class="form-check-label small" for="filtroMios">Solo mis eventos</label>
+      </div>
+      <?php endif; ?>
+      <button type="button" class="btn btn-sm btn-link text-secondary d-none" id="filtrosEventosLimpiar">Quitar filtros</button>
+    </div>
+
     <ul class="nav nav-pills justify-content-center gap-2 mb-4">
       <li class="nav-item">
         <button class="nav-link <?= $tabActiva === 'pasados' ? 'active' : '' ?>" data-bs-toggle="pill" data-bs-target="#tab-pasados" type="button">Pasados / grabados</button>
@@ -257,3 +279,42 @@ function pf_evento_card(mysqli $conn, array $evento, bool $esPasado, ?array $usu
     </div>
   </div>
 </section>
+<script>
+(function () {
+  // Filtros del catálogo: se combinan con el buscador (_catalogo_buscador.php)
+  // y quedan en la URL (?modalidad=&precio=&mios=1) para poder compartirlos.
+  var modalidad = document.getElementById('filtroModalidad'), precio = document.getElementById('filtroPrecio'),
+      mios = document.getElementById('filtroMios'), limpiar = document.getElementById('filtrosEventosLimpiar');
+  var params = new URLSearchParams(location.search);
+  if (params.get('modalidad')) modalidad.value = params.get('modalidad');
+  if (params.get('precio')) precio.value = params.get('precio');
+  if (mios && params.get('mios') === '1') mios.checked = true;
+  window.pfCatalogoFiltro = function (el) {
+    return (!modalidad.value || el.dataset.modalidad === modalidad.value)
+      && (!precio.value || el.dataset.precio === precio.value)
+      && (!mios || !mios.checked || el.dataset.mio === '1');
+  };
+  function aplicar() {
+    var activos = !!(modalidad.value || precio.value || (mios && mios.checked));
+    limpiar.classList.toggle('d-none', !activos);
+    try {
+      var u = new URL(location.href);
+      ['modalidad', 'precio'].forEach(function (k) { var v = k === 'modalidad' ? modalidad.value : precio.value; v ? u.searchParams.set(k, v) : u.searchParams.delete(k); });
+      mios && mios.checked ? u.searchParams.set('mios', '1') : u.searchParams.delete('mios');
+      history.replaceState(null, '', u);
+    } catch (e) {}
+    if (window.pfCatalogoRefrescar) window.pfCatalogoRefrescar();
+    // Aviso por pestaña cuando los filtros la dejan vacía.
+    document.querySelectorAll('#tab-pasados, #tab-todos, #tab-proximos').forEach(function (pane) {
+      var fila = pane.querySelector('.row'), aviso = pane.querySelector('.pf-filtro-vacio');
+      var hay = fila.querySelectorAll('.pf-item-buscable').length, visibles = fila.querySelectorAll('.pf-item-buscable:not(.d-none)').length;
+      if (!aviso) { aviso = document.createElement('p'); aviso.className = 'pf-filtro-vacio text-muted text-center d-none'; aviso.textContent = 'Ningún evento coincide con estos filtros.'; pane.appendChild(aviso); }
+      aviso.classList.toggle('d-none', !(hay > 0 && visibles === 0));
+    });
+  }
+  [modalidad, precio, mios].forEach(function (c) { if (c) c.addEventListener('change', aplicar); });
+  limpiar.addEventListener('click', function () { modalidad.value = ''; precio.value = ''; if (mios) mios.checked = false; aplicar(); });
+  document.getElementById('buscarEventos').addEventListener('input', aplicar);
+  aplicar();
+})();
+</script>

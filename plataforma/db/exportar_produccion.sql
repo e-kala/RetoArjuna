@@ -2651,3 +2651,33 @@ CREATE TABLE IF NOT EXISTS `leccion_instrumento_estado` (
   CONSTRAINT `fk_lie_instrumento` FOREIGN KEY (`instrumento_id`) REFERENCES `leccion_instrumentos` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_lie_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Kit de promotor (backend/kit_promotor.php, 2026-12-02)
+CREATE TABLE IF NOT EXISTS `kit_promotor_mensajes` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `evento_id` int(10) unsigned NOT NULL,
+  `nombre` varchar(120) NOT NULL,
+  `cuerpo` text NOT NULL,
+  `orden` smallint(6) NOT NULL DEFAULT 0,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_kit_mensajes_evento` (`evento_id`,`orden`),
+  CONSTRAINT `fk_kit_mensajes_evento` FOREIGN KEY (`evento_id`) REFERENCES `eventos` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+
+CREATE TABLE IF NOT EXISTS `kit_promotor_archivos` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `evento_id` int(10) unsigned NOT NULL,
+  `clase` enum('imagen','documento') NOT NULL,
+  `titulo` varchar(160) NOT NULL DEFAULT '',
+  `ruta` varchar(255) NOT NULL,
+  `orden` smallint(6) NOT NULL DEFAULT 0,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_kit_archivos_evento` (`evento_id`,`clase`,`orden`),
+  CONSTRAINT `fk_kit_archivos_evento` FOREIGN KEY (`evento_id`) REFERENCES `eventos` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+

@@ -8,6 +8,15 @@
 if (($_GET['tour'] ?? '') !== 'regalo') {
     return;
 }
+// Ahora es el tutorial editable «regalo» (Admin → Tutoriales, motor en
+// content/_tutoriales.php). Este código queda solo como respaldo si ese
+// tutorial no existe o está desactivado.
+if (is_file(__DIR__ . '/../backend/tutoriales.php')) {
+    require_once __DIR__ . '/../backend/tutoriales.php';
+    tutoriales_asegurar_esquema($conn);
+    $tutRegalo = tutorial_por_slug($conn, 'regalo');
+    if ($tutRegalo && (int) $tutRegalo['activo']) return;
+}
 $tourPuedeRegalar = !empty($regaloConfig) && !empty($regaloOpciones);
 $tourPuedeGenerar = $tourPuedeRegalar && (bool) array_filter($regaloOpciones, fn($op) => $op['estado']['puede_generar']);
 ?>

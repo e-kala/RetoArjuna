@@ -5,7 +5,8 @@
 // lugares. Los formularios y endpoints auxiliares no son secciones propias.
 function ra_admin_herramientas(): array
 {
-    return [
+    // Solo las que existen en este servidor (algunas viven solo en pruebas).
+    return array_values(array_filter([
         ['href' => 'cursos.php', 'icono' => 'bi-book', 'titulo' => 'Cursos', 'texto' => 'Lecciones, materiales y evaluaciones'],
         ['href' => 'eventos.php', 'icono' => 'bi-calendar-event', 'titulo' => 'Eventos', 'texto' => 'Encuentros en línea y presenciales'],
         ['href' => 'rutas.php', 'icono' => 'bi-signpost-split', 'titulo' => 'Rutas de aprendizaje', 'texto' => 'Recorridos ordenados de cursos y eventos'],
@@ -27,6 +28,7 @@ function ra_admin_herramientas(): array
         ['href' => 'promociones.php', 'icono' => 'bi-percent', 'titulo' => 'Promociones / preventa', 'texto' => 'Descuentos temporales y preventas'],
         ['href' => 'cupones.php', 'icono' => 'bi-tag', 'titulo' => 'Cupones', 'texto' => 'Códigos de descuento internos'],
         ['href' => 'regalos.php', 'icono' => 'bi-gift', 'titulo' => 'Regalos', 'texto' => 'Quién regala, quién recibe y qué'],
+        ['href' => 'tutoriales.php', 'icono' => 'bi-signpost-2', 'titulo' => 'Tutoriales', 'texto' => 'Recorridos guiados para los usuarios'],
         ['href' => 'navbar_links.php', 'icono' => 'bi-list', 'titulo' => 'Navbar', 'texto' => 'Links del menú y pie de página'],
         ['href' => 'landing_pages.php', 'icono' => 'bi-file-earmark-code', 'titulo' => 'Landing pages', 'texto' => 'Landings HTML y dinámicas de venta'],
         ['href' => 'imagenes.php', 'icono' => 'bi-images', 'titulo' => 'Biblioteca de imágenes', 'texto' => 'Organiza imágenes por carpetas y etiquetas'],
@@ -35,7 +37,7 @@ function ra_admin_herramientas(): array
         ['href' => 'email_plantillas.php', 'icono' => 'bi-file-earmark-text', 'titulo' => 'Plantillas de correo', 'texto' => 'Personaliza los correos automáticos'],
         ['href' => 'metricas.php', 'icono' => 'bi-graph-up-arrow', 'titulo' => 'Métricas', 'texto' => 'Ventas por landing, avance, constancia y tráfico web'],
         ['href' => 'reportes.php', 'icono' => 'bi-bar-chart', 'titulo' => 'Reportes', 'texto' => 'Panorama general de la plataforma'],
-    ];
+    ], fn($herramienta) => is_file(__DIR__ . '/' . $herramienta['href'])));
 }
 
 // ---------------------------------------------------------------------

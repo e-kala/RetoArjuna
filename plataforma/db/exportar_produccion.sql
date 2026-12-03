@@ -2717,6 +2717,51 @@ CREATE TABLE IF NOT EXISTS `kit_promotor_docs` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 ;
 
+-- Tutoriales guiados (backend/tutoriales.php, 2026-12-03). Los tutoriales iniciales
+-- (regalo, promueve-y-gana) los crea tutoriales_sembrar() al primer uso.
+CREATE TABLE IF NOT EXISTS `tutoriales` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `slug` varchar(80) NOT NULL,
+  `titulo` varchar(160) NOT NULL,
+  `descripcion` varchar(500) NOT NULL DEFAULT '',
+  `pagina` varchar(255) NOT NULL DEFAULT '',
+  `audiencia` varchar(20) NOT NULL DEFAULT 'todos',
+  `auto` tinyint(1) NOT NULL DEFAULT 0,
+  `activo` tinyint(1) NOT NULL DEFAULT 1,
+  `aviso_titulo` varchar(160) NOT NULL DEFAULT '',
+  `aviso_mensaje` varchar(300) NOT NULL DEFAULT '',
+  `mensaje_sin_pasos` varchar(300) NOT NULL DEFAULT '',
+  `updated_by` int(10) unsigned DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_tutorial_slug` (`slug`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+CREATE TABLE IF NOT EXISTS `tutorial_pasos` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `tutorial_id` int(10) unsigned NOT NULL,
+  `orden` smallint(6) NOT NULL DEFAULT 0,
+  `selector` varchar(255) NOT NULL DEFAULT '',
+  `titulo` varchar(160) NOT NULL DEFAULT '',
+  `descripcion` text DEFAULT NULL,
+  `lado` varchar(10) NOT NULL DEFAULT '',
+  `abrir` varchar(255) NOT NULL DEFAULT '',
+  PRIMARY KEY (`id`),
+  KEY `idx_tutorial_pasos` (`tutorial_id`,`orden`),
+  CONSTRAINT `fk_tutorial_pasos` FOREIGN KEY (`tutorial_id`) REFERENCES `tutoriales` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+CREATE TABLE IF NOT EXISTS `tutorial_vistos` (
+  `tutorial_id` int(10) unsigned NOT NULL,
+  `usuario_id` int(10) unsigned NOT NULL,
+  `completado` tinyint(1) NOT NULL DEFAULT 0,
+  `visto_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`tutorial_id`,`usuario_id`),
+  CONSTRAINT `fk_tutorial_vistos` FOREIGN KEY (`tutorial_id`) REFERENCES `tutoriales` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+
 -- Ver como cuenta de prueba: bitácora (backend/ver_como.php, 2026-12-03)
 CREATE TABLE IF NOT EXISTS `admin_ver_como_log` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,

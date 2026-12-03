@@ -68,3 +68,4 @@ $errorRefFooter = preg_match('/^E-\d{6}-[A-Z0-9]{4}$/', (string) ($_GET['error_r
     <p class="pf-footer-copy">&copy; <?= date('Y') ?> Academia Arjuna · arjuna.mx</p>
   </div>
 </footer>
+<?php if (is_file(__DIR__ . '/_tutoriales.php')) include __DIR__ . '/_tutoriales.php'; // tutoriales guiados (Admin → Tutoriales) ?>

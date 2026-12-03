@@ -227,10 +227,13 @@ function comisiones_regla_validar_post(array $post): string
 function comisiones_regla_guardar_post(mysqli $conn, string $tipo, int $itemId, array $post): void
 {
     if(!in_array($tipo,['curso','evento','producto','membresia'],true)||$itemId<=0||!array_key_exists('com_presente',$post))return;
-    $activo=isset($post['com_especifica'])?1:0;$excluir=isset($post['com_excluir'])?1:0;
+    // La elegibilidad (excluir) solo cambia si el formulario la trae explícitamente;
+    // el panel «Editar regla» ya no la incluye y no debe re-incluir ni excluir nada.
+    $previa=comisiones_regla($conn,$tipo,$itemId);
+    $activo=isset($post['com_especifica'])?1:0;$excluir=array_key_exists('com_excluir',$post)?1:(int)($previa['excluir']??0);
     $pct=trim((string)($post['com_pct']??''));$pct=$pct===''?null:min(100,max(0,(float)$pct));
     $d=str_replace('T',' ',trim((string)($post['com_desde']??'')))?:null;$h=str_replace('T',' ',trim((string)($post['com_hasta']??'')))?:null;
-    if(!$activo&&!$excluir&&!comisiones_regla($conn,$tipo,$itemId))return;
+    if(!$activo&&!$excluir&&!$previa)return;
     $s=$conn->prepare('INSERT INTO comision_reglas(tipo,item_id,activo,excluir,porcentaje,vigencia_desde,vigencia_hasta) VALUES(?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE activo=VALUES(activo),excluir=VALUES(excluir),porcentaje=VALUES(porcentaje),vigencia_desde=VALUES(vigencia_desde),vigencia_hasta=VALUES(vigencia_hasta)');
     $s->bind_param('siiidss',$tipo,$itemId,$activo,$excluir,$pct,$d,$h);$s->execute();$s->close();
 }

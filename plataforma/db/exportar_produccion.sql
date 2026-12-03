@@ -2688,6 +2688,17 @@ CREATE TABLE IF NOT EXISTS `kit_promotor_archivos` (
 ;
 
 
+-- Kit de promotor: volante editado por el admin (backend/kit_promotor.php, 2026-12-03)
+CREATE TABLE IF NOT EXISTS `kit_promotor_volantes` (
+  `tipo` enum('curso','evento','producto') NOT NULL,
+  `item_id` int(10) unsigned NOT NULL,
+  `datos` mediumtext NOT NULL,
+  `updated_by` int(10) unsigned DEFAULT NULL,
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`tipo`,`item_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+
 -- Ver como cuenta de prueba: bitácora (backend/ver_como.php, 2026-12-03)
 CREATE TABLE IF NOT EXISTS `admin_ver_como_log` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,

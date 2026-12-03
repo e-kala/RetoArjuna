@@ -7,6 +7,10 @@ $s=$conn->prepare('SELECT * FROM comision_retiros WHERE promotor_id=? ORDER BY i
 $contenidos=$conn->query("SELECT 'curso' tipo,id,titulo nombre,slug FROM cursos WHERE activo=1 AND gratuito=0 UNION ALL SELECT 'evento',id,titulo,slug FROM eventos WHERE activo=1 AND gratuito=0 UNION ALL SELECT 'producto',id,nombre,slug FROM productos WHERE activo=1 AND precio>0 UNION ALL SELECT 'membresia',id,nombre,'' FROM membresias WHERE activo=1 AND precio>0 ORDER BY tipo,nombre")->fetch_all(MYSQLI_ASSOC);
 // % real por contenido (específica vigente > general); fuera los que no generan comisión.
 $contenidos=array_values(array_filter(array_map(function($c)use($conn){$c['pct']=comisiones_porcentaje($conn,$c['tipo'],(int)$c['id']);return $c;},$contenidos),fn($c)=>$c['pct']!==null&&$c['pct']>0));
+// Mismo filtro que el Kit de promotor (publicado, elegible, con precio, comisión > 0, no terminado):
+// cursos/eventos/productos salen de kit_promotor_items(); la membresía conserva su cálculo.
+if(is_file(__DIR__.'/../../backend/kit_promotor.php')){require_once __DIR__.'/../../backend/kit_promotor.php';kit_promotor_asegurar_esquema($conn);
+ $contenidos=array_merge(array_map(fn($it)=>['tipo'=>$it['_tipo'],'id'=>(int)$it['id'],'nombre'=>$it['titulo'],'slug'=>(string)$it['slug'],'pct'=>$it['comision_pct']],kit_promotor_items($conn)),array_values(array_filter($contenidos,fn($c)=>$c['tipo']==='membresia')));}
 $base=rtrim(SITE_URL,'/').'/index.php?ref='.urlencode($promotor['codigo']);$flash=$_SESSION['comision_flash']??'';$flashError=(bool)($_SESSION['comision_flash_error']??false);unset($_SESSION['comision_flash'],$_SESSION['comision_flash_error']);
 ?>
 <?php if($flash):?><div class="alert <?=$flashError?'alert-danger':'alert-success'?>"><?=htmlspecialchars($flash)?></div><?php endif;?>

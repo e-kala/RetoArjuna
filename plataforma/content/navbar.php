@@ -13,6 +13,8 @@ $navPrefijo = $navPrefijo ?? '';
 $navActivoContiene = $navActivoContiene ?? '';
 $usuarioNav = current_user();
 $esAdminNav = $usuarioNav && $usuarioNav['rol'] === 'admin';
+// «Ver como cuenta de prueba» en el menú de perfil (solo admins y solo donde existe la herramienta).
+$verComoDisponibleNav = $esAdminNav && is_file(__DIR__ . '/../panel/admin/ver_como.php');
 // Indicador de membresía activa sobre el avatar (badge con el ícono de
 // Camino Arjuna) — informativo únicamente, no es un enlace: el usuario ya
 // tiene "Mi membresía" en el menú si quiere gestionarla.
@@ -176,6 +178,7 @@ if ($usuarioNav) {
             <?php if ($esAdminNav): ?>
               <a href="<?= htmlspecialchars(BASE_URL) ?>/panel/index.php"><i class="bi bi-speedometer2"></i> Panel admin</a>
               <a href="<?= htmlspecialchars(BASE_URL) ?>/panel/dashboard.php"><i class="bi bi-mortarboard"></i> Mi espacio</a>
+              <?php if ($verComoDisponibleNav): ?><a href="<?= htmlspecialchars(BASE_URL) ?>/panel/admin/ver_como.php"><i class="bi bi-person-bounding-box"></i> Ver como cuenta de prueba</a><?php endif; ?>
             <?php else: ?>
               <a href="<?= htmlspecialchars(BASE_URL) ?>/panel/dashboard.php"><i class="bi bi-mortarboard"></i> Mi espacio</a>
             <?php endif; ?>
@@ -258,6 +261,7 @@ if ($usuarioNav) {
                 <?php if ($noLeidasNav > 0): ?><b><?= $noLeidasNav > 9 ? '9+' : $noLeidasNav ?></b><?php endif; ?>
               </a>
               <?php if ($esAdminNav): ?><a href="<?= htmlspecialchars(BASE_URL) ?>/panel/index.php"><i class="bi bi-speedometer2"></i><span>Administrar</span></a><?php endif; ?>
+              <?php if ($verComoDisponibleNav): ?><a href="<?= htmlspecialchars(BASE_URL) ?>/panel/admin/ver_como.php"><i class="bi bi-person-bounding-box"></i><span>Ver como cuenta de prueba</span></a><?php endif; ?>
             </div>
           </div>
         </section>

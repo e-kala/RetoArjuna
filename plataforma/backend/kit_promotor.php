@@ -53,6 +53,15 @@ function kit_promotor_asegurar_esquema(mysqli $conn): void
         $conn->query("ALTER TABLE {$tabla} ADD KEY IF NOT EXISTS idx_kit_{$corto}_item (tipo, item_id)");
         $conn->query("UPDATE {$tabla} SET tipo = 'evento', item_id = evento_id WHERE item_id IS NULL AND evento_id IS NOT NULL");
     }
+    // Volante editado por el admin (si no hay fila, el volante sale automático de la landing).
+    $conn->query("CREATE TABLE IF NOT EXISTS kit_promotor_volantes (
+        tipo ENUM('curso','evento','producto') NOT NULL,
+        item_id INT UNSIGNED NOT NULL,
+        datos MEDIUMTEXT NOT NULL,
+        updated_by INT UNSIGNED NULL,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (tipo, item_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 }
 
 /** Fila normalizada de un curso/evento/producto (sin filtrar elegibilidad), o null. */
@@ -391,3 +400,94 @@ function kit_promotor_landing(mysqli $conn, array $ev, array $vars): array
     if ($salida['imagen'] === '') $salida['imagen'] = (string) ($ev['imagen_portada'] ?? '');
     return $salida;
 }
+
+// ---------------------------------------------------------------------
+// Volante (PDF imprimible) editable por el admin. Sin edición, sale
+// automático de la landing (kit_promotor_landing()); con edición, cada campo
+// guardado reemplaza al automático. Los textos aceptan las mismas variables
+// que los mensajes ({titulo}, {precio}, {fechas}…), así no se desactualizan.
+// El QR y «Te invita» siempre son del promotor que lo descarga.
+// ---------------------------------------------------------------------
+
+/** Contenido automático del volante (lo que se ve sin edición del admin). */
+function kit_promotor_volante_auto(mysqli $conn, array $it, array $vars): array
+{
+    $tipo = $it['_tipo'];
+    $info = kit_promotor_landing($conn, $it, $vars);
+    $textos = kit_promotor_piezas_textos($tipo, $vars);
+    $datos = match ($tipo) {
+        'curso' => array_values(array_filter(['📚 ' . $vars['{lecciones}'], $vars['{duracion}'] ? '⏱ ' . $vars['{duracion}'] : '', '🎯 ' . $vars['{nivel}'], '💻 ' . $vars['{modalidad}']])),
+        'producto' => ['🛍 ' . $vars['{formato}'], '💲 ' . $vars['{precio}']],
+        default => array_values(array_filter(['📅 ' . $vars['{fechas}'] . ' · ' . $vars['{dias}'], '⏰ ' . $vars['{hora}'] . ' (centro de México)', '📍 ' . $vars['{modalidad}'], $vars['{sesiones}'] !== '' ? '🧭 ' . $vars['{sesiones}'] : ''])),
+    };
+    return [
+        'chip' => $textos['chip'], 'titular' => $info['titular'], 'subtitulo' => $info['subtitulo'],
+        'datos' => $datos, 'puntos' => $info['puntos'], 'secciones' => $info['secciones'],
+        'imagen' => $info['imagen'], 'llamado' => $tipo === 'producto' ? 'Escanea y pídelo' : 'Escanea e inscríbete',
+        'invita' => true,
+    ];
+}
+
+/** Edición guardada por el admin (array de campos) o null. */
+function kit_promotor_volante_guardado(mysqli $conn, string $tipo, int $id): ?array
+{
+    $s = $conn->prepare('SELECT datos FROM kit_promotor_volantes WHERE tipo = ? AND item_id = ?');
+    $s->bind_param('si', $tipo, $id); $s->execute(); $f = $s->get_result()->fetch_assoc(); $s->close();
+    $d = $f ? json_decode((string) $f['datos'], true) : null;
+    return is_array($d) ? $d : null;
+}
+
+/** Imágenes que el admin puede elegir para la portada del volante: ['' => automática] + portada + imágenes del kit. */
+function kit_promotor_volante_imagenes(mysqli $conn, array $it): array
+{
+    $op = ['' => 'Automática (landing o portada)'];
+    if (!empty($it['imagen_portada'])) $op[(string) $it['imagen_portada']] = 'Portada del ' . mb_strtolower(KIT_PROMOTOR_TIPOS[$it['_tipo']]);
+    foreach (kit_promotor_archivos($conn, $it['_tipo'], (int) $it['id'], 'imagen') as $a) $op[(string) $a['ruta']] = 'Imagen del kit: ' . ($a['titulo'] !== '' ? $a['titulo'] : basename((string) $a['ruta']));
+    $op['ninguna'] = 'Sin imagen (fondo oscuro)';
+    return $op;
+}
+
+/** Normaliza lo que llega del editor (POST) a los campos guardables. */
+function kit_promotor_volante_desde_post(array $post, array $imagenesPermitidas): array
+{
+    $txt = static fn($k, $max) => trim(mb_substr(str_replace(["\r", "\n"], ' ', (string) ($post[$k] ?? '')), 0, $max));
+    $lineas = static function ($k, $maxN, $maxLen) use ($post) {
+        $out = [];
+        foreach (preg_split('/\R/u', (string) ($post[$k] ?? '')) as $l) { $l = trim(mb_substr($l, 0, $maxLen)); if ($l !== '') $out[] = $l; }
+        return array_slice($out, 0, $maxN);
+    };
+    $secciones = [];
+    foreach ((array) ($post['sec_titulo'] ?? []) as $i => $t) {
+        $t = trim(mb_substr((string) $t, 0, 80)); $x = trim(mb_substr((string) ($post['sec_texto'][$i] ?? ''), 0, 400));
+        if ($t !== '' || $x !== '') $secciones[] = ['titulo' => $t, 'texto' => $x];
+    }
+    $img = (string) ($post['imagen'] ?? '');
+    return [
+        'chip' => $txt('chip', 40), 'titular' => $txt('titular', 140), 'subtitulo' => $txt('subtitulo', 400),
+        'datos' => $lineas('datos', 6, 90), 'puntos' => $lineas('puntos', 8, 160), 'secciones' => array_slice($secciones, 0, 4),
+        'imagen' => array_key_exists($img, $imagenesPermitidas) ? $img : '',
+        'llamado' => $txt('llamado', 40), 'invita' => !empty($post['invita']),
+    ];
+}
+
+/**
+ * Contenido final del volante: el automático con la edición del admin encima
+ * (campo vacío en la edición = se usa el automático, salvo listas e imagen).
+ * Con $edicion = null se usa la guardada.
+ */
+function kit_promotor_volante(mysqli $conn, array $it, array $vars, ?array $edicion = null): array
+{
+    $v = kit_promotor_volante_auto($conn, $it, $vars);
+    $e = $edicion ?? kit_promotor_volante_guardado($conn, $it['_tipo'], (int) $it['id']);
+    $v['editado'] = (bool) $e;
+    if (!$e) return $v;
+    $r = static fn($t) => kit_promotor_render((string) $t, $vars);
+    foreach (['chip', 'titular', 'subtitulo', 'llamado'] as $k) if (trim((string) ($e[$k] ?? '')) !== '') $v[$k] = $r($e[$k]);
+    foreach (['datos', 'puntos'] as $k) if (isset($e[$k]) && is_array($e[$k])) $v[$k] = array_values(array_filter(array_map($r, $e[$k]), fn($x) => trim($x) !== ''));
+    if (isset($e['secciones']) && is_array($e['secciones'])) $v['secciones'] = array_map(fn($s) => ['titulo' => $r($s['titulo'] ?? ''), 'texto' => $r($s['texto'] ?? '')], $e['secciones']);
+    if (($e['imagen'] ?? '') === 'ninguna') $v['imagen'] = '';
+    elseif (($e['imagen'] ?? '') !== '') $v['imagen'] = (string) $e['imagen'];
+    if (array_key_exists('invita', $e)) $v['invita'] = (bool) $e['invita'];
+    return $v;
+}
+

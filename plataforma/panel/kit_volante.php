@@ -1,6 +1,6 @@
 <?php
-// Volante del Kit de promotor, generado en automático con la información de
-// la landing del evento (kit_promotor_landing()) y un QR del ENLACE PERSONAL
+// Volante del Kit de promotor: automático desde la landing (kit_promotor_landing())
+// o con la edición del admin (kit_promotor_volante()), y un QR del ENLACE PERSONAL
 // de comisiones de quien lo descarga. Página imprimible: el botón abre el
 // diálogo del navegador → «Guardar como PDF» (mismo criterio que
 // backend/leccion_instrumento_pdf.php: texto nítido, sin librerías en el servidor).
@@ -13,27 +13,34 @@ $usuarioId = (int) $_SESSION['usuario_perfil_id'];
 $promotor = comisiones_obtener_o_crear_promotor($conn, $usuarioId);
 if (isset($_GET['evento'])) { $tipo = 'evento'; $eventoId = (int) $_GET['evento']; } // enlaces viejos
 else { $tipo = array_key_exists($_GET['tipo'] ?? '', KIT_PROMOTOR_TIPOS) ? $_GET['tipo'] : 'evento'; $eventoId = (int) ($_GET['id'] ?? 0); }
-$evento = kit_promotor_item($conn, $tipo, $eventoId); // el contenido, sea curso, evento o producto
-if (($promotor['estado'] ?? '') !== 'activo' || !$evento) {
-    http_response_code(404);
-    exit('Este volante ya no está disponible (el contenido terminó, se ocultó, ya no da comisión o tu cuenta de promotor está bloqueada).');
+// Vista previa del editor del admin (panel/admin/kit_promotor.php): POST con los
+// campos sin guardar; se pinta aunque el contenido no sea elegible todavía.
+$esPrevia = $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['previa']) && (current_user()['rol'] ?? '') === 'admin';
+if ($esPrevia) {
+    requerir_csrf_form();
+    $evento = kit_promotor_fila($conn, $tipo, $eventoId);
+    if (!$evento) { http_response_code(404); exit('Contenido no encontrado.'); }
+} else {
+    $evento = kit_promotor_item($conn, $tipo, $eventoId); // el contenido, sea curso, evento o producto
+    if (($promotor['estado'] ?? '') !== 'activo' || !$evento) {
+        http_response_code(404);
+        exit('Este volante ya no está disponible (el contenido terminó, se ocultó, ya no da comisión o tu cuenta de promotor está bloqueada).');
+    }
 }
 
 $enlace = kit_promotor_enlace($evento, (string) $promotor['codigo']);
 $vars = kit_promotor_variables($conn, $evento, $enlace);
-$info = kit_promotor_landing($conn, $evento, $vars);
+$edicion = $esPrevia ? kit_promotor_volante_desde_post($_POST, kit_promotor_volante_imagenes($conn, $evento)) : null;
+$vol = kit_promotor_volante($conn, $evento, $vars, $edicion);
 $h = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 $urlImg = static fn(string $r) => $r === '' ? '' : (preg_match('#^https?://#', $r) ? $r : rtrim(BASE_URL, '/') . '/' . ltrim($r, '/'));
-$imagen = $urlImg($info['imagen']);
-$nombrePromotor = (string) (current_user()['username'] ?? '');
+$imagen = $urlImg($vol['imagen']);
+$nombrePromotor = $vol['invita'] ? (string) (current_user()['username'] ?? '') : '';
 $enlaceCorto = preg_replace('#^https?://(www\.)?#', '', $enlace);
-$textos = kit_promotor_piezas_textos($tipo, $vars);
-$datos = match ($tipo) {
-    'curso' => array_filter(['📚 ' . $vars['{lecciones}'], $vars['{duracion}'] ? '⏱ ' . $vars['{duracion}'] : '', '🎯 ' . $vars['{nivel}'], '💻 ' . $vars['{modalidad}']]),
-    'producto' => ['🛍 ' . $vars['{formato}'], '💲 ' . $vars['{precio}']],
-    default => array_filter(['📅 ' . $vars['{fechas}'] . ' · ' . $vars['{dias}'], '⏰ ' . $vars['{hora}'] . ' (centro de México)', '📍 ' . $vars['{modalidad}'], $vars['{sesiones}'] !== '' ? '🧭 ' . $vars['{sesiones}'] : '']),
-};
-$llamado = $tipo === 'producto' ? 'Escanea y pídelo' : 'Escanea e inscríbete';
+$info = ['titular' => $vol['titular'], 'subtitulo' => $vol['subtitulo'], 'puntos' => $vol['puntos'], 'secciones' => $vol['secciones']];
+$textos = ['chip' => $vol['chip']];
+$datos = $vol['datos'];
+$llamado = $vol['llamado'];
 ?><!doctype html>
 <html lang="es">
 <head>
@@ -80,10 +87,10 @@ $llamado = $tipo === 'producto' ? 'Escanea y pídelo' : 'Escanea e inscríbete';
 </style>
 </head>
 <body>
-<div class="acciones">
+<?php if (!$esPrevia): ?><div class="acciones">
   <button type="button" class="btn-pdf" onclick="window.print()">⬇ Guardar como PDF / Imprimir</button>
   <a class="btn-volver" href="dashboard.php?action=comisiones&amp;kit_tipo=<?= $tipo ?>&amp;kit=<?= $eventoId ?>">← Volver al kit</a>
-</div>
+</div><?php endif; ?>
 <article class="hoja">
   <div class="portada" style="<?= $imagen ? 'background-image:url(\'' . $h($imagen) . '\')' : 'background:linear-gradient(135deg,#171717,#5a4300)' ?>"><span class="chip"><?= $h($textos['chip']) ?></span></div>
   <div class="cuerpo">

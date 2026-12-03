@@ -67,7 +67,7 @@ foreach ($crFilas as $f) {
 ?>
 <div class="accordion-item" id="reglas"><h2 class="accordion-header"><button class="accordion-button<?= $crAbierta ? '' : ' collapsed' ?>" data-bs-toggle="collapse" data-bs-target="#reg">Comisiones específicas por contenido <span class="badge bg-warning text-dark ms-2">Todos los contenidos</span><?php if ($crConEspecifica): ?> <span class="badge bg-success ms-1"><?= $crConEspecifica ?> con específica</span><?php endif; ?><?php if ($crHuerfanas): ?> <span class="badge bg-secondary ms-1"><?= $crHuerfanas ?> de contenido eliminado</span><?php endif; ?></button></h2>
 <div id="reg" class="accordion-collapse collapse<?= $crAbierta ? ' show' : '' ?>"><div class="accordion-body">
-  <p class="small text-muted">La regla vive aquí: porcentaje, vigencia y «Sin comisión». En la edición de cada curso, evento o producto solo queda el switch «Elegible para promotores». La específica tiene prioridad sobre la general mientras esté vigente.</p>
+  <p class="small text-muted">La regla vive aquí: activar, porcentaje y vigencia. La participación de cada contenido se decide con «Elegible para promotores» (arriba, en «Contenidos para promotores», o en la edición de cada curso, evento o producto). La específica tiene prioridad sobre la general mientras esté vigente.</p>
   <div class="row g-3">
     <div class="col-xl-8">
       <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
@@ -84,7 +84,7 @@ foreach ($crFilas as $f) {
         <span class="small text-muted ms-auto" id="crContador"></span>
       </div>
       <div class="table-responsive" style="max-height:640px;overflow:auto;"><table class="table table-sm align-middle small mb-0">
-        <thead class="sticky-top bg-white"><tr><th>Contenido</th><th>Estado</th><th>% ahora</th><th>Vigencia</th><th class="text-center" title="Activar o pausar la comisión específica">Específica</th><th></th></tr></thead>
+        <thead class="sticky-top bg-white"><tr><th>Contenido</th><th>Estado</th><th>% ahora</th><th>Vigencia</th><th class="text-center" title="Activar o pausar la comisión específica">Activa</th><th></th></tr></thead>
         <tbody>
           <?php foreach ($crFilas as $f): [$et, $ebg, $efg] = $crEstados[$f['estado']]; $r = $f['regla']; ?>
             <tr class="pf-cr-fila" data-clave="<?= $crH($f['clave']) ?>" data-tipo="<?= $f['tipo'] ?>" data-estado="<?= $f['estado'] ?>" data-publicado="<?= $f['estado'] === 'eliminado' ? 1 : $f['publicado'] ?>" data-buscar="<?= $crH(mb_strtolower($f['nombre'])) ?>">
@@ -126,7 +126,7 @@ foreach ($crFilas as $f) {
     <div class="col-xl-4">
       <div class="border rounded-3 p-3" style="position:sticky;top:1rem;background:#fffdf7;">
         <h3 class="h6 fw-bold mb-1">Editar regla específica</h3>
-        <p class="small text-muted mb-3" id="crAyuda">Elige «Editar regla» en cualquier fila. Aquí se concentran porcentaje, vigencia y exclusión.</p>
+        <p class="small text-muted mb-3" id="crAyuda">Elige «Editar regla» en cualquier fila. Aquí se concentran porcentaje y vigencia.</p>
         <form method="post" class="row g-2" id="formComisionEspecifica">
           <?= csrf_field() ?><input type="hidden" name="accion" value="regla">
           <div class="col-12">
@@ -183,13 +183,12 @@ foreach ($crFilas as $f) {
     var d = DATOS[clave];
     sel.value = d ? clave : '';
     f.querySelector('[name=com_especifica]').checked = !!(d && d.activo);
-    f.querySelector('[name=com_excluir]').checked = !!(d && d.excluir);
     f.querySelector('[name=com_pct]').value = d ? d.pct : '';
     f.querySelector('[name=com_desde]').value = d ? d.desde : '';
     f.querySelector('[name=com_hasta]').value = d ? d.hasta : '';
     document.getElementById('crEstadoActual').textContent = d ? d.estado : '—';
     document.getElementById('crAhora').textContent = d ? d.ahora : '—';
-    document.getElementById('crAyuda').textContent = d ? d.tipo + ' · ' + d.nombre : 'Elige «Editar regla» en cualquier fila. Aquí se concentran porcentaje, vigencia y exclusión.';
+    document.getElementById('crAyuda').textContent = d ? d.tipo + ' · ' + d.nombre : 'Elige «Editar regla» en cualquier fila. Aquí se concentran porcentaje y vigencia.';
     var q = document.getElementById('crQuitar'); q.disabled = !(d && d.regla_id && (d.pct !== '' || d.activo || d.desde || d.hasta));
     document.getElementById('crQuitarId').value = d ? d.regla_id : '';
     document.querySelectorAll('.pf-cr-fila').forEach(function (tr) { tr.classList.toggle('table-warning', tr.dataset.clave === clave); });

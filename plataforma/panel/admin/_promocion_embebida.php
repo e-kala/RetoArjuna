@@ -11,7 +11,6 @@ $comItemId = !empty($id) ? (int) $id : 0;
 $comInfo = $comItemId ? comisiones_estado_item($conn, $promocionTipoItem, $comItemId, $comCfg) : null;
 $comElegible = $comInfo ? $comInfo['elegible'] : true;
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['com_elegible_presente'])) $comElegible = isset($_POST['com_elegible']); // volvió con error
-$comPctTxt = static fn($v) => $v === null ? '0%' : rtrim(rtrim(number_format((float) $v, 2), '0'), '.') . '%';
 $pe = $promocionEmbebida;
 $promoCamposDeshabilitados = empty($pe['activo']);
 $precioRegularOferta = (float) ($promocionPrecioRegular ?? 0);
@@ -59,28 +58,17 @@ if (!empty($pe['id']) || !empty($pe['valor'])) {
     </div>
   </div>
   <div class="p-3 pt-0" id="comisionEspecifica">
-    <?php
-    $comAhora = '';
-    if (!$comInfo) $comAhora = 'Se calcula al guardar.';
-    elseif ($comInfo['estado'] === 'gratis') $comAhora = 'Gratis / sin precio';
-    elseif ($comInfo['estado'] === 'excluido') $comAhora = 'No genera comisión (excluido)';
-    elseif ($comInfo['estado'] === 'programada') $comAhora = $comPctTxt($comInfo['pct']) . ' · cambia a ' . $comPctTxt($comInfo['pct_futuro']) . ' el ' . date('d/m/Y H:i', strtotime((string) $comInfo['regla']['vigencia_desde']));
-    elseif ($comInfo['estado'] === 'vigente') $comAhora = $comPctTxt($comInfo['pct']) . ' · Específica';
-    elseif ($comInfo['estado'] === 'sin_comision') $comAhora = '0% · la comisión general está apagada';
-    else $comAhora = $comPctTxt($comInfo['pct']) . ' · General';
-    $comGestionar = 'comisiones.php' . ($comItemId ? '?regla=' . urlencode($promocionTipoItem . ':' . $comItemId) : '') . '#reg';
-    ?>
+    <?php $comGratis = $comInfo && $comInfo['estado'] === 'gratis'; ?>
     <div class="border rounded-3 p-3 d-flex flex-wrap align-items-center gap-3" style="background:#fffbf0;border-color:#f3dca8 !important;">
       <div class="flex-grow-1" style="min-width:240px;">
-        <strong>Elegible para promotores</strong>
-        <div class="small text-muted">Control maestro del contenido. Al activarlo, aparece en Mi espacio → Promueve y gana y puede generar comisión según la regla central.</div>
-        <div class="small border-top mt-2 pt-2 d-flex flex-wrap gap-3 align-items-center">
-          <span>Comisión aplicable ahora: <strong><?= htmlspecialchars($comAhora) ?></strong></span>
-          <a href="<?= htmlspecialchars($comGestionar) ?>" target="_blank" class="fw-semibold">Gestionar porcentaje en Comisiones ↗</a>
-        </div>
+        <label class="fw-semibold mb-0" for="comElegible">Elegible para promotores</label>
+        <div class="small text-muted">Si está activo, este contenido aparece en Promueve y gana y puede generar comisión según la configuración de Programa de comisiones.</div>
       </div>
-      <?php if ($comInfo && $comInfo['estado'] === 'gratis'): ?>
-        <span class="text-muted small" title="Lo gratuito nunca genera comisión"><i class="bi bi-lock"></i> No elegible</span>
+      <?php if ($comGratis): ?>
+        <div class="d-flex align-items-center gap-2 text-muted small">
+          <i class="bi bi-lock-fill"></i> Gratis / sin precio
+          <div class="form-check form-switch mb-0 fs-4"><input class="form-check-input" type="checkbox" role="switch" id="comElegible" disabled aria-label="Elegible para promotores (bloqueado: gratis o sin precio)"></div>
+        </div>
       <?php else: ?>
         <div class="form-check form-switch mb-0 fs-4">
           <input type="hidden" name="com_elegible_presente" value="1">
@@ -88,7 +76,7 @@ if (!empty($pe['id']) || !empty($pe['valor'])) {
         </div>
       <?php endif; ?>
     </div>
-    <div class="form-text">La regla específica, la vigencia y «Sin comisión» se administran en Admin → Comisiones.</div>
+    <div class="form-text"><i class="bi bi-info-circle"></i> La comisión y sus fechas se administran en <a href="<?= htmlspecialchars('comisiones.php' . ($comItemId ? '?regla=' . urlencode($promocionTipoItem . ':' . $comItemId) : '') . '#reg') ?>" target="_blank">Programa de comisiones</a>.</div>
   </div>
 </details>
 <script>

@@ -1,5 +1,6 @@
 <?php
-// Campos de «Comisión específica» (porcentaje, vigencia, «Sin comisión»).
+// Campos de «Comisión específica» (activar, porcentaje y vigencia). La
+// exclusión NO va aquí: es «Elegible para promotores» (comisiones_set_excluir()).
 // Solo se usan en el panel «Editar regla» de panel/admin/comisiones.php
 // (_comisiones_reglas_seccion.php): el formulario de cada contenido ya solo
 // muestra el switch «Elegible para promotores». Se guardan con
@@ -29,9 +30,5 @@ $comGeneral = rtrim(rtrim(number_format((float) $comCfg['porcentaje_default'], 2
 <div class="<?= $comCol ?>">
   <label class="form-label" for="<?= $comP ?>Hasta">Vigente hasta <span class="text-muted small">(opcional)</span></label>
   <input type="datetime-local" class="form-control" name="com_hasta" id="<?= $comP ?>Hasta" value="<?= $comFecha($comR['vigencia_hasta'] ?? null) ?>" data-com-campo>
-</div>
-<div class="col-12 form-check ms-2">
-  <input type="checkbox" class="form-check-input" name="com_excluir" id="<?= $comP ?>Excluir" <?= $comR && (int) $comR['excluir'] === 1 ? 'checked' : '' ?>>
-  <label class="form-check-label small" for="<?= $comP ?>Excluir">Sin comisión: este contenido no genera comisión para nadie (ignora la general y la específica)</label>
 </div>
 <div class="col-12 form-text mt-0">Fuera de la vigencia, o con el switch apagado, se aplica la comisión general (si está activa en Comisiones).</div>

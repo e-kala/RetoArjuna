@@ -42,6 +42,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $s->execute();
             $s->close();
             $msg = 'Mensaje guardado.';
+        } elseif ($accion === 'guardar_volante') {
+            $datosVol = kit_promotor_volante_desde_post($_POST, kit_promotor_volante_imagenes($conn, $item));
+            $json = json_encode($datosVol, JSON_UNESCAPED_UNICODE);
+            $adminId = (int) $_SESSION['usuario_perfil_id'];
+            $s = $conn->prepare('INSERT INTO kit_promotor_volantes (tipo, item_id, datos, updated_by) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE datos = VALUES(datos), updated_by = VALUES(updated_by)');
+            $s->bind_param('sisi', $kitTipo, $itemId, $json, $adminId);
+            $s->execute();
+            $s->close();
+            $msg = 'Volante guardado: los promotores ya lo descargan con estos cambios (y su propio QR).';
+        } elseif ($accion === 'restaurar_volante') {
+            $s = $conn->prepare('DELETE FROM kit_promotor_volantes WHERE tipo = ? AND item_id = ?');
+            $s->bind_param('si', $kitTipo, $itemId);
+            $s->execute();
+            $s->close();
+            $msg = 'Volante restaurado: vuelve a armarse solo con la landing.';
         } elseif ($accion === 'eliminar_mensaje') {
             $id = (int) ($_POST['id'] ?? 0);
             $s = $conn->prepare('DELETE FROM kit_promotor_mensajes WHERE id = ? AND tipo = ? AND item_id = ?');
@@ -113,6 +128,12 @@ $motivos = [
     'terminado' => 'ya terminó',
     'sin_comision' => 'no genera comisión ahora (programa o comisión general apagados, sin comisión específica vigente)',
 ];
+$volImagenes = kit_promotor_volante_imagenes($conn, $item);
+$volGuardado = kit_promotor_volante_guardado($conn, $kitTipo, $itemId);
+$volAuto = kit_promotor_volante_auto($conn, $item, $vars);
+// Lo que muestra el editor: lo guardado (con sus variables sin reemplazar) o el automático.
+$volForm = $volGuardado ?: ['chip' => $volAuto['chip'], 'titular' => $volAuto['titular'], 'subtitulo' => $volAuto['subtitulo'], 'datos' => $volAuto['datos'],
+    'puntos' => $volAuto['puntos'], 'secciones' => $volAuto['secciones'], 'imagen' => '', 'llamado' => $volAuto['llamado'], 'invita' => true];
 $variablesTipo = ['evento' => '{fechas} {dias} {sesiones} {hora} {modalidad}', 'curso' => '{lecciones} {nivel} {duracion}', 'producto' => '{formato}'][$kitTipo];
 
 $pageTitle = 'Kit de promotor · ' . $item['titulo'];
@@ -178,6 +199,63 @@ include __DIR__ . '/_header.php';
     </form>
   </details>
 </section>
+
+<section id="volante" class="card p-3 mb-4">
+  <h2 class="h5 mb-1">📄 Volante (PDF)</h2>
+  <p class="text-muted small mb-2">
+    <?= $volGuardado ? '<span class="badge bg-primary">Editado</span>' : '<span class="badge bg-secondary">Automático desde la landing</span>' ?>
+    Cada promotor lo descarga en PDF con <strong>su propio QR</strong> y su nombre. Los textos aceptan variables como <code>{titulo}</code> <code>{precio}</code> <?php foreach (explode(' ', $variablesTipo) as $v): ?><code><?= $v ?></code> <?php endforeach; ?>(se actualizan solas). Un campo vacío usa el texto automático.
+  </p>
+  <div class="row g-3">
+    <div class="col-lg-5">
+      <form method="post" id="volForm" class="row g-2">
+        <?= csrf_field() ?><input type="hidden" name="accion" value="guardar_volante"><input type="hidden" name="volver" value="volante">
+        <div class="col-8"><label class="form-label small fw-semibold mb-0" for="volTitular">Titular</label><input class="form-control form-control-sm" id="volTitular" name="titular" maxlength="140" value="<?= $h($volForm['titular'] ?? '') ?>" placeholder="<?= $h($volAuto['titular']) ?>"></div>
+        <div class="col-4"><label class="form-label small fw-semibold mb-0" for="volChip">Etiqueta</label><input class="form-control form-control-sm" id="volChip" name="chip" maxlength="40" value="<?= $h($volForm['chip'] ?? '') ?>" placeholder="<?= $h($volAuto['chip']) ?>"></div>
+        <div class="col-12"><label class="form-label small fw-semibold mb-0" for="volSub">Subtítulo</label><textarea class="form-control form-control-sm" id="volSub" name="subtitulo" rows="2" maxlength="400" placeholder="<?= $h($volAuto['subtitulo']) ?>"><?= $h($volForm['subtitulo'] ?? '') ?></textarea></div>
+        <div class="col-md-6"><label class="form-label small fw-semibold mb-0" for="volDatos">Datos <span class="fw-normal text-muted">(uno por línea, máx. 6)</span></label><textarea class="form-control form-control-sm" id="volDatos" name="datos" rows="4"><?= $h(implode("\n", (array) ($volForm['datos'] ?? []))) ?></textarea></div>
+        <div class="col-md-6"><label class="form-label small fw-semibold mb-0" for="volPuntos">Puntos <span class="fw-normal text-muted">(uno por línea, máx. 8)</span></label><textarea class="form-control form-control-sm" id="volPuntos" name="puntos" rows="4"><?= $h(implode("\n", (array) ($volForm['puntos'] ?? []))) ?></textarea></div>
+        <div class="col-12"><span class="form-label small fw-semibold d-block mb-0">Secciones <span class="fw-normal text-muted">(hasta 4; deja vacías las que no uses)</span></span></div>
+        <?php $volSecs = array_pad(array_values((array) ($volForm['secciones'] ?? [])), 4, ['titulo' => '', 'texto' => '']); foreach (array_slice($volSecs, 0, 4) as $i => $sec): ?>
+          <div class="col-md-6"><input class="form-control form-control-sm mb-1" name="sec_titulo[]" maxlength="80" value="<?= $h($sec['titulo'] ?? '') ?>" placeholder="Título <?= $i + 1 ?>" aria-label="Título de la sección <?= $i + 1 ?>"><textarea class="form-control form-control-sm" name="sec_texto[]" rows="2" maxlength="400" placeholder="Texto" aria-label="Texto de la sección <?= $i + 1 ?>"><?= $h($sec['texto'] ?? '') ?></textarea></div>
+        <?php endforeach; ?>
+        <div class="col-md-6"><label class="form-label small fw-semibold mb-0" for="volImagen">Imagen de portada</label><select class="form-select form-select-sm" id="volImagen" name="imagen"><?php foreach ($volImagenes as $val => $txt): ?><option value="<?= $h($val) ?>" <?= (string) ($volForm['imagen'] ?? '') === (string) $val ? 'selected' : '' ?>><?= $h($txt) ?></option><?php endforeach; ?></select><div class="form-text">Sube más en «Imágenes», abajo.</div></div>
+        <div class="col-md-6"><label class="form-label small fw-semibold mb-0" for="volLlamado">Llamado junto al QR</label><input class="form-control form-control-sm" id="volLlamado" name="llamado" maxlength="40" value="<?= $h($volForm['llamado'] ?? '') ?>" placeholder="<?= $h($volAuto['llamado']) ?>"></div>
+        <div class="col-12 form-check ms-2"><input class="form-check-input" type="checkbox" name="invita" id="volInvita" value="1" <?= !empty($volForm['invita']) ? 'checked' : '' ?>><label class="form-check-label small" for="volInvita">Mostrar «Te invita: (nombre del promotor)»</label></div>
+        <div class="col-12 d-flex flex-wrap gap-2 mt-2">
+          <button class="btn btn-sm btn-primary">Guardar volante</button>
+          <?php if ($volGuardado): ?><button type="submit" class="btn btn-sm btn-outline-secondary" name="accion" value="restaurar_volante" formnovalidate onclick="return confirm('¿Descartar la edición? El volante vuelve a armarse solo con la landing.')">Restaurar desde la landing</button><?php endif; ?>
+          <span class="small text-muted align-self-center" id="volEstado"></span>
+        </div>
+      </form>
+    </div>
+    <div class="col-lg-7">
+      <div class="small text-muted mb-1">Vista previa (con tu QR de ejemplo) · se actualiza mientras escribes</div>
+      <div id="volMarco" class="border rounded overflow-hidden bg-light" style="position:relative;">
+        <iframe name="volPrevia" id="volPrevia" title="Vista previa del volante" style="width:816px;height:1056px;border:0;transform-origin:0 0;display:block;background:#fff;"></iframe>
+      </div>
+    </div>
+  </div>
+</section>
+<script>
+(function () {
+  var f = document.getElementById('volForm'), marco = document.getElementById('volMarco'), ifr = document.getElementById('volPrevia');
+  if (!f) return;
+  var PREVIA = <?= json_encode('../kit_volante.php?tipo=' . $kitTipo . '&id=' . $itemId . '&previa=1', JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+  function escalar() { var k = Math.min(1, marco.clientWidth / 816); ifr.style.transform = 'scale(' + k + ')'; marco.style.height = Math.round(1056 * k) + 'px'; }
+  function previa() {
+    var a = f.action, t = f.target, acc = f.querySelector('[name=accion]').value;
+    f.action = PREVIA; f.target = 'volPrevia'; f.querySelector('[name=accion]').value = 'previa';
+    f.submit();
+    f.action = a; f.target = t; f.querySelector('[name=accion]').value = acc;
+    document.getElementById('volEstado').textContent = 'Vista previa actualizada · sin guardar';
+  }
+  var tmr; f.addEventListener('input', function () { clearTimeout(tmr); tmr = setTimeout(previa, 700); });
+  f.addEventListener('change', function () { clearTimeout(tmr); tmr = setTimeout(previa, 200); });
+  window.addEventListener('resize', escalar); escalar(); previa();
+  document.getElementById('volEstado').textContent = '';
+})();
+</script>
 
 <?php foreach (['imagen' => ['imagenes', '🖼️ Imágenes', $imagenes, 'image/jpeg,image/png,image/webp,image/gif', 'JPG, PNG, WEBP o GIF, hasta 5 MB. La portada y las piezas con QR (historia, post, volante) se generan solas.'], 'documento' => ['documentos', '📄 Documentos', $documentos, '.pdf,.zip,.epub,.mp3,.mp4', 'PDF, ZIP, EPUB, MP3 o MP4, hasta 100 MB (p. ej. temario, presentación).']] as $clase => [$ancla, $tituloSec, $lista, $accept, $ayuda]): ?>
 <section id="<?= $ancla ?>" class="card p-3 mb-4">

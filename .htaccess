@@ -41,6 +41,18 @@ RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^\.well-known/ - [R=404,L]
 </IfModule>
 
+# SEO: una sola dirección pública. www.arjuna.mx y el dominio anterior
+# (retoarjuna.org, si su DNS vuelve a apuntar a este hosting) redirigen 301
+# a https://arjuna.mx conservando la ruta, para que Google pase la
+# relevancia al dominio nuevo. /sitemap.xml lo genera plataforma/sitemap.php.
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteCond %{HTTP_HOST} ^www\.arjuna\.mx$ [NC,OR]
+RewriteCond %{HTTP_HOST} (^|\.)retoarjuna\.(org|com|mx)$ [NC]
+RewriteRule ^(.*)$ https://arjuna.mx/$1 [R=301,L]
+RewriteRule ^sitemap\.xml$ plataforma/sitemap.php [L]
+</IfModule>
+
 # BEGIN WordPress
 <IfModule mod_rewrite.c>
 RewriteEngine On

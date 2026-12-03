@@ -5,6 +5,14 @@
 require_once __DIR__ . '/plataforma/backend/auth.php';
 require_once __DIR__ . '/plataforma/backend/seo.php';
 
+// La regla de WordPress del .htaccess manda aquí cualquier ruta inexistente
+// (/lo-que-sea): se responde 404 real (sin indexar) en vez de duplicar la
+// portada con 200, que Google marca como «soft 404» y contenido duplicado.
+$rutaPedida = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
+$baseRaiz = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/')), '/');
+$esRutaInexistente = !in_array(rtrim($rutaPedida, '/'), [$baseRaiz, $baseRaiz . '/index.php'], true);
+if ($esRutaInexistente) http_response_code(404);
+
 $usuario = current_user();
 $plataformaUrl = BASE_URL; // .../plataforma
 $esMiembro = $usuario ? usuario_tiene_membresia_activa($usuario['id']) : false;
@@ -29,11 +37,14 @@ $productosDestacados = $conn->query(
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <?php seo_render_meta([
-    'titulo' => 'Reto Arjuna — claridad para avanzar',
-    'descripcion' => 'Aprendizaje, práctica y acompañamiento para comprender lo que estás viviendo y dar un siguiente paso posible.',
+    'titulo' => 'Academia Arjuna · Reto Arjuna | Bhagavad Gita y Sri Krishna',
+    'descripcion' => 'Academia Arjuna (antes retoarjuna.org): cursos, eventos en vivo y comunidad para aplicar la sabiduría de la Bhagavad Gita y las enseñanzas de Sri Krishna a tu vida diaria.',
     'imagen' => seo_url_absoluta('/plataforma/digital-creative/img/banner.jpg'),
-    'url' => seo_url_absoluta('/'),
+    'url' => seo_raiz() . '/',
+    'canonica' => seo_raiz() . '/',
+    'indexable' => !$esRutaInexistente,
     'tipo' => 'website',
+    'jsonld' => $esRutaInexistente ? [] : [seo_jsonld_sitio()],
   ]); ?>
   <link rel="icon" href="plataforma/digital-creative/img/favicon.ico">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>

@@ -29,7 +29,7 @@ function seo_datos_pagina(mysqli $conn): array
         'titulo' => 'Reto Arjuna — claridad, práctica y acompañamiento',
         'descripcion' => 'Cursos, eventos y una comunidad para transformar claridad en pasos posibles.',
         'imagen' => seo_url_absoluta('/banner.png'),
-        'url' => seo_url_absoluta((string) ($_SERVER['REQUEST_URI'] ?? BASE_URL . '/')),
+        'url' => seo_url_canonica(),
         'tipo' => 'website',
     ];
     $action = (string) ($_GET['action'] ?? 'inicio');
@@ -67,6 +67,9 @@ function seo_datos_pagina(mysqli $conn): array
                 $datos['imagen_optimizada'] = true;
             }
             $datos['tipo'] = $action === 'producto' ? 'product' : 'article';
+            $datos['url'] = seo_url_canonica();
+            $ld = seo_jsonld_item($conn, $action, (int) $fila['id'], $datos);
+            if ($ld) $datos['jsonld'] = [$ld];
         }
     } elseif ($action === 'landing') {
         if ($slug === 'membresia-camino-arjuna') {
@@ -164,13 +167,149 @@ function seo_datos_pagina(mysqli $conn): array
     return $datos;
 }
 
+// --- Buscadores (Google/Bing) -------------------------------------------
+// La marca pública es «Academia Arjuna» en arjuna.mx (antes retoarjuna.org).
+// alternateName hace que buscar «Reto Arjuna» o «Arjuna» lleve a este sitio.
+const SEO_MARCA = 'Academia Arjuna';
+const SEO_MARCA_ALTERNAS = ['Reto Arjuna', 'Arjuna', 'arjuna.mx'];
+
+// Origen público (https://arjuna.mx, https://pruebas.arjuna.mx o el local).
+function seo_origen(): string
+{
+    return rtrim(preg_replace('~' . preg_quote(BASE_URL, '~') . '$~', '', SITE_URL), '/');
+}
+
+// Portada pública (raíz del sitio, donde vive el index.php de la home).
+function seo_raiz(): string
+{
+    return seo_origen() . preg_replace('~/plataforma$~', '', BASE_URL);
+}
+
+// URL canónica: sin parámetros de rastreo ni de sesión (ref de promotor,
+// utm_*, fbclid…), que de otro modo Google indexa como páginas duplicadas.
+// Solo se conservan los que cambian el contenido: action y slug.
+function seo_url_canonica(): string
+{
+    $ruta = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
+    // Misma forma que los enlaces del sitio y el sitemap: …/plataforma/index.php?action=…
+    if (str_ends_with($ruta, '/')) $ruta .= 'index.php';
+    $q = [];
+    foreach (['action', 'slug'] as $k) {
+        $v = trim((string) ($_GET[$k] ?? ''));
+        if ($v !== '') $q[$k] = $v;
+    }
+    if (($q['action'] ?? '') === 'inicio' && count($q) === 1) $q = [];
+    return seo_origen() . $ruta . ($q ? '?' . http_build_query($q) : '');
+}
+
+// Pantallas que no deben aparecer en buscadores (formularios de cuenta,
+// enlaces de un solo uso, lecciones que piden sesión).
+function seo_es_indexable(): bool
+{
+    $action = (string) ($_GET['action'] ?? 'inicio');
+    $privadas = ['ingreso', 'registro', 'olvide_contrasena', 'restablecer_contrasena', 'email_verificado',
+        'grupo_unirse', 'regalo', 'leccion', 'quiz_dinamico', 'actividades', 'perfil_publico'];
+    return !in_array($action, $privadas, true);
+}
+
+// Datos estructurados de la organización y el sitio (solo en la portada).
+function seo_jsonld_sitio(): array
+{
+    $origen = seo_raiz();
+    return [
+        '@context' => 'https://schema.org',
+        '@graph' => [
+            [
+                '@type' => 'EducationalOrganization',
+                '@id' => $origen . '/#organizacion',
+                'name' => SEO_MARCA,
+                'alternateName' => SEO_MARCA_ALTERNAS,
+                'url' => $origen . '/',
+                'logo' => $origen . '/plataforma/digital-creative/img/logo.png',
+                'description' => 'Cursos, eventos en vivo y comunidad para aplicar la sabiduría de la Bhagavad Gita y las enseñanzas de Sri Krishna a la vida diaria.',
+                'knowsAbout' => ['Bhagavad Gita', 'Sri Krishna', 'Arjuna', 'Espiritualidad', 'Meditación', 'Desarrollo personal'],
+                'inLanguage' => 'es-MX',
+                'parentOrganization' => [
+                    '@type' => 'Organization',
+                    'name' => 'Krishna West México',
+                    'url' => 'https://www.krishnawest.com/',
+                    'sameAs' => [
+                        'https://www.facebook.com/KrsnaWestMexico/',
+                        'https://www.youtube.com/@krishnawestmexico',
+                        'https://www.tiktok.com/@krishnaenmexico/',
+                    ],
+                ],
+            ],
+            [
+                '@type' => 'WebSite',
+                '@id' => $origen . '/#sitio',
+                'name' => SEO_MARCA,
+                'alternateName' => SEO_MARCA_ALTERNAS,
+                'url' => $origen . '/',
+                'inLanguage' => 'es-MX',
+                'publisher' => ['@id' => $origen . '/#organizacion'],
+            ],
+        ],
+    ];
+}
+
+// Datos estructurados de un curso o evento (resultados enriquecidos).
+function seo_jsonld_item(mysqli $conn, string $tipo, int $id, array $datos): ?array
+{
+    $origen = seo_raiz();
+    $proveedor = ['@type' => 'EducationalOrganization', 'name' => SEO_MARCA, 'url' => $origen . '/'];
+    if ($tipo === 'curso') {
+        $st = $conn->prepare('SELECT titulo, precio, gratuito, duracion_horas FROM cursos WHERE id = ?');
+        $st->bind_param('i', $id); $st->execute(); $f = $st->get_result()->fetch_assoc(); $st->close();
+        if (!$f) return null;
+        $precio = (int) $f['gratuito'] === 1 ? 0 : (float) $f['precio'];
+        return [
+            '@context' => 'https://schema.org', '@type' => 'Course',
+            'name' => trim((string) $f['titulo']), 'description' => $datos['descripcion'],
+            'url' => $datos['url'], 'image' => $datos['imagen'], 'inLanguage' => 'es-MX', 'provider' => $proveedor,
+            'offers' => ['@type' => 'Offer', 'category' => $precio > 0 ? 'Paid' : 'Free', 'price' => $precio, 'priceCurrency' => 'MXN'],
+            'hasCourseInstance' => ['@type' => 'CourseInstance', 'courseMode' => 'Online']
+                + ((float) $f['duracion_horas'] > 0 ? ['courseWorkload' => 'PT' . max(1, (int) round((float) $f['duracion_horas'])) . 'H'] : []),
+        ];
+    }
+    if ($tipo === 'evento') {
+        $st = $conn->prepare('SELECT titulo, tipo, ubicacion, fecha_inicio, fecha_fin, precio, gratuito FROM eventos WHERE id = ?');
+        $st->bind_param('i', $id); $st->execute(); $f = $st->get_result()->fetch_assoc(); $st->close();
+        if (!$f || empty($f['fecha_inicio'])) return null;
+        $fecha = static fn ($v) => $v ? (new DateTime((string) $v))->format(DATE_ATOM) : null;
+        $enLinea = !in_array(mb_strtolower((string) $f['tipo']), ['presencial'], true);
+        $precio = (int) $f['gratuito'] === 1 ? 0 : (float) $f['precio'];
+        $ld = [
+            '@context' => 'https://schema.org', '@type' => 'Event',
+            'name' => trim((string) $f['titulo']), 'description' => $datos['descripcion'],
+            'url' => $datos['url'], 'image' => $datos['imagen'],
+            'startDate' => $fecha($f['fecha_inicio']), 'endDate' => $fecha($f['fecha_fin'] ?: $f['fecha_inicio']),
+            'eventStatus' => 'https://schema.org/EventScheduled',
+            'eventAttendanceMode' => $enLinea ? 'https://schema.org/OnlineEventAttendanceMode' : 'https://schema.org/OfflineEventAttendanceMode',
+            'location' => $enLinea
+                ? ['@type' => 'VirtualLocation', 'url' => $datos['url']]
+                : ['@type' => 'Place', 'name' => trim((string) $f['ubicacion']) ?: SEO_MARCA, 'address' => trim((string) $f['ubicacion']) ?: 'México'],
+            'organizer' => $proveedor,
+            'offers' => ['@type' => 'Offer', 'url' => $datos['url'], 'price' => $precio, 'priceCurrency' => 'MXN', 'availability' => 'https://schema.org/InStock'],
+        ];
+        return $ld;
+    }
+    return null;
+}
+
 function seo_render_meta(array $datos): void
 {
     $e = static fn ($valor) => htmlspecialchars((string) $valor, ENT_QUOTES, 'UTF-8');
     echo '<title>' . $e($datos['titulo']) . '</title>' . "\n";
     echo '<meta name="description" content="' . $e($datos['descripcion']) . '">' . "\n";
+    $indexable = $datos['indexable'] ?? seo_es_indexable();
+    if (!$indexable) {
+        echo '<meta name="robots" content="noindex, follow">' . "\n";
+    } else {
+        echo '<link rel="canonical" href="' . $e($datos['canonica'] ?? seo_url_canonica()) . '">' . "\n";
+    }
     echo '<meta property="og:locale" content="es_MX">' . "\n";
-    echo '<meta property="og:site_name" content="Reto Arjuna">' . "\n";
+    echo '<meta property="og:site_name" content="' . SEO_MARCA . '">' . "\n";
     echo '<meta property="og:type" content="' . $e($datos['tipo'] ?? 'website') . '">' . "\n";
     echo '<meta property="og:title" content="' . $e($datos['titulo']) . '">' . "\n";
     echo '<meta property="og:description" content="' . $e($datos['descripcion']) . '">' . "\n";
@@ -187,4 +326,7 @@ function seo_render_meta(array $datos): void
     echo '<meta name="twitter:title" content="' . $e($datos['titulo']) . '">' . "\n";
     echo '<meta name="twitter:description" content="' . $e($datos['descripcion']) . '">' . "\n";
     echo '<meta name="twitter:image" content="' . $e($datos['imagen']) . '">' . "\n";
+    foreach ($datos['jsonld'] ?? [] as $ld) {
+        echo '<script type="application/ld+json">' . json_encode($ld, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) . '</script>' . "\n";
+    }
 }

@@ -2,3 +2,5 @@ User-agent: *
 Allow: /
 Disallow: /plataforma/panel/
 Disallow: /plataforma/backend/pagos/
+
+Sitemap: https://arjuna.mx/sitemap.xml

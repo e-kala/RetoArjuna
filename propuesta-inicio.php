@@ -9,9 +9,9 @@ $usuario = current_user();
 $plataformaUrl = BASE_URL;
 $h = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 $registro = $plataformaUrl . '/index.php?action=registro';
-$videoWeb = 'plataforma/assets/video/arjuna-presentacion-720.mp4';
-$videoHd = 'plataforma/assets/video/arjuna-presentacion-1080.mp4';
-$videoPoster = 'plataforma/assets/video/arjuna-presentacion-poster.jpg';
+$videoWeb = 'plataforma/assets/video/arjuna-presentacion-720.mp4?v=2';
+$videoHd = 'plataforma/assets/video/arjuna-presentacion-1080.mp4?v=2';
+$videoPoster = 'plataforma/assets/video/arjuna-presentacion-poster.jpg?v=2';
 $faq = [
     ['¿Qué es Academia Arjuna?', 'Es una plataforma en español con cursos, eventos en vivo y comunidad para aplicar la sabiduría de la Bhagavad Gita a la vida diaria: decisiones, trabajo, relaciones y propósito. Antes la conocías como Reto Arjuna (retoarjuna.org).'],
     ['¿Necesito saber algo de la Bhagavad Gita o de filosofía?', 'No. Todo empieza desde cero y en lenguaje cotidiano. Si ya la conoces, encontrarás cursos y encuentros para profundizar.'],
@@ -86,7 +86,7 @@ $faq = [
           </div>
         </div>
         <div class="col-lg-6">
-          <img src="plataforma/img/ArjunaPortada2.jpeg" class="img-fluid rounded-4 shadow" width="1408" height="768" alt="Krishna acompaña a una persona de hoy en su camino, como acompañó a Arjuna" fetchpriority="high">
+          <img src="plataforma/assets/img/inicio/camino-luz.jpg" class="img-fluid rounded-4 shadow" width="1672" height="941" alt="Una persona camina por un sendero de luz hacia la flecha de Arjuna" fetchpriority="high">
         </div>
       </div>
     </div>
@@ -214,7 +214,7 @@ $faq = [
           <p class="small text-muted mb-0">Academia Arjuna es un proyecto de <a href="https://www.krishnawest.com/" target="_blank" rel="noopener">Krishna West México</a>.</p>
         </div>
         <div class="col-lg-6 order-lg-1">
-          <img src="plataforma/img/ArjunaPortada.jpeg" loading="lazy" class="img-fluid rounded-4 shadow" width="1280" height="698" alt="Arjuna con su arco frente a una ciudad moderna">
+          <img src="plataforma/assets/img/inicio/caos-a-claridad.jpg" loading="lazy" class="img-fluid rounded-4 shadow" width="1448" height="1086" alt="Pensamientos enredados que se ordenan en una flecha de luz">
         </div>
       </div>
     </div>
@@ -288,8 +288,8 @@ $faq = [
   <!-- 10. Cierre -->
   <section class="py-5">
     <div class="container">
-      <div class="p-5 rounded-4 text-center text-white" style="background:#1a1a1a;">
-        <img src="plataforma/img/arco2.png" width="72" height="72" alt="" class="mb-3">
+      <div class="p-5 rounded-4 text-center text-white" style="background:#000;">
+        <img src="plataforma/assets/img/instrumento_logo_arjuna.png" width="177" height="74" alt="Arjuna" class="mb-3">
         <h2 class="fw-bold text-white">Tu siguiente paso empieza hoy</h2>
         <p class="mb-4" style="opacity:.75;">Crea tu cuenta gratis y elige tu primera práctica.</p>
         <a class="btn btn-lg fw-bold" style="background:#f7931e;color:#1d1d1d;" href="<?= $h($registro) ?>">Empezar gratis</a>

@@ -14,9 +14,6 @@ function promocion_embebida_cargar(mysqli $conn, string $tipo, int $itemId): arr
 
 function promocion_embebida_validar(array $post, string $tipo): string
 {
-    // Comisión específica (mismo bloque «Promoción pública o preventa»).
-    require_once __DIR__ . '/../../backend/comisiones.php';
-    if (($errorComision = comisiones_regla_validar_post($post)) !== '') return $errorComision;
     if (!isset($post['promo_activa'])) return '';
     $nombre = trim((string) ($post['promo_nombre'] ?? ''));
     $valor = (float) ($post['promo_valor'] ?? 0);
@@ -33,7 +30,8 @@ function promocion_embebida_validar(array $post, string $tipo): string
 function promocion_embebida_guardar(mysqli $conn, string $tipo, int $itemId, array $post, int $promoId = 0): void
 {
     require_once __DIR__ . '/../../backend/comisiones.php';
-    comisiones_regla_guardar_post($conn, $tipo, $itemId, $post);
+    // Único control de comisiones del formulario: «Elegible para promotores».
+    if (isset($post['com_elegible_presente']) && $itemId > 0) comisiones_set_excluir($conn, $tipo, $itemId, !isset($post['com_elegible']));
     $activa=isset($post['promo_activa'])?1:0;
     if (!$activa && !$promoId) return;
     $col = ['curso'=>'curso_id','evento'=>'evento_id','producto'=>'producto_id'][$tipo];

@@ -162,6 +162,56 @@ function comisiones_set_excluir(mysqli $conn, string $tipo, int $itemId, bool $e
     if(!$excluir){$s=$conn->prepare('DELETE FROM comision_reglas WHERE tipo=? AND item_id=? AND excluir=0 AND activo=0 AND porcentaje IS NULL AND vigencia_desde IS NULL AND vigencia_hasta IS NULL');$s->bind_param('si',$tipo,$itemId);$s->execute();$s->close();}
 }
 
+/**
+ * Estado central de un contenido en el Programa de comisiones (tabla de
+ * Admin → Comisiones y switch «Elegible» de cada formulario). Devuelve:
+ *  estado: 'gratis' | 'excluido' | 'vigente' | 'programada' | 'vencida' | 'general' | 'sin_comision'
+ *  pct: % que paga AHORA (null = no paga) — mismo resultado que comisiones_porcentaje()
+ *  pct_futuro: % de una específica programada (para mostrar «10% → 15%»)
+ *  regla: fila de comision_reglas o null; elegible: bool (no excluido)
+ */
+function comisiones_estado_item(mysqli $conn, string $tipo, int $itemId, ?array $cfg = null): array
+{
+    $cfg = $cfg ?? comisiones_config($conn);
+    $r = comisiones_regla($conn, $tipo, $itemId);
+    $est = comisiones_regla_estado($r);
+    $general = (int) ($cfg['general_activa'] ?? 1) ? (float) $cfg['porcentaje_default'] : null;
+    $out = ['regla' => $r, 'elegible' => $est !== 'excluido', 'pct' => null, 'pct_futuro' => null];
+    if (comisiones_item_gratuito($conn, $tipo, $itemId)) return $out + ['estado' => 'gratis'];
+    if ($est === 'excluido') return $out + ['estado' => 'excluido'];
+    $especifica = $r && $r['porcentaje'] !== null ? (float) $r['porcentaje'] : (float) $cfg['porcentaje_default'];
+    if ($est === 'vigente') { $out['pct'] = $especifica; return $out + ['estado' => 'vigente']; }
+    $out['pct'] = $general;
+    if ($est === 'programada') { $out['pct_futuro'] = $especifica; return $out + ['estado' => 'programada']; }
+    if ($est === 'vencida') return $out + ['estado' => $general === null ? 'sin_comision' : 'vencida'];
+    return $out + ['estado' => $general === null ? 'sin_comision' : 'general'];
+}
+
+/**
+ * «Quitar» una regla específica: borra % y vigencia, pero NO cambia la
+ * elegibilidad (si el contenido estaba excluido, sigue excluido). Si el
+ * contenido ya no existe o no queda nada guardado, borra la fila.
+ */
+function comisiones_regla_quitar(mysqli $conn, int $reglaId): void
+{
+    $s = $conn->prepare('SELECT * FROM comision_reglas WHERE id=?'); $s->bind_param('i', $reglaId); $s->execute(); $r = $s->get_result()->fetch_assoc(); $s->close();
+    if (!$r) return;
+    if ((int) $r['excluir'] && comisiones_item_existe($conn, $r['tipo'], (int) $r['item_id'])) {
+        $s = $conn->prepare('UPDATE comision_reglas SET activo=0, porcentaje=NULL, vigencia_desde=NULL, vigencia_hasta=NULL WHERE id=?');
+    } else {
+        $s = $conn->prepare('DELETE FROM comision_reglas WHERE id=?');
+    }
+    $s->bind_param('i', $reglaId); $s->execute(); $s->close();
+}
+
+function comisiones_item_existe(mysqli $conn, string $tipo, int $itemId): bool
+{
+    $tabla = ['curso' => 'cursos', 'evento' => 'eventos', 'producto' => 'productos', 'membresia' => 'membresias'][$tipo] ?? null;
+    if (!$tabla) return false;
+    $s = $conn->prepare("SELECT 1 FROM {$tabla} WHERE id=?"); $s->bind_param('i', $itemId); $s->execute(); $ok = (bool) $s->get_result()->fetch_row(); $s->close();
+    return $ok;
+}
+
 /** Valida los campos com_* (bloque de comisión específica); '' si todo bien. */
 function comisiones_regla_validar_post(array $post): string
 {

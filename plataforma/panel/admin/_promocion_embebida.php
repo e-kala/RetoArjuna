@@ -1,17 +1,17 @@
 <?php
 // Bloque reutilizable dentro de curso/evento/producto. Espera:
 // $promocionEmbebida (array), $promocionTipoItem (string).
-// Incluye también la «Comisión específica para promotores» (campos en
-// _comision_especifica_campos.php; se guarda desde promocion_embebida_guardar()).
+// Incluye también el switch «Elegible para promotores»: el ÚNICO control de
+// comisiones en el formulario del contenido. Escribe comision_reglas.excluir
+// (el mismo campo que Admin → Comisiones → «Contenidos para promotores»).
+// Porcentaje, vigencia y reglas específicas viven solo en Admin → Comisiones.
 require_once __DIR__ . '/../../backend/comisiones.php';
 $comCfg = comisiones_config($conn);
-$comRegla = !empty($id) ? comisiones_regla($conn, $promocionTipoItem, (int) $id) : null;
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['com_presente'])) { // volvió con error: conservar lo escrito
-    $comRegla = ['activo' => isset($_POST['com_especifica']) ? 1 : 0, 'excluir' => isset($_POST['com_excluir']) ? 1 : 0,
-        'porcentaje' => trim((string) ($_POST['com_pct'] ?? '')) === '' ? null : (float) $_POST['com_pct'],
-        'vigencia_desde' => str_replace('T', ' ', (string) ($_POST['com_desde'] ?? '')) ?: null, 'vigencia_hasta' => str_replace('T', ' ', (string) ($_POST['com_hasta'] ?? '')) ?: null];
-}
-$comEstado = comisiones_regla_estado($comRegla);
+$comItemId = !empty($id) ? (int) $id : 0;
+$comInfo = $comItemId ? comisiones_estado_item($conn, $promocionTipoItem, $comItemId, $comCfg) : null;
+$comElegible = $comInfo ? $comInfo['elegible'] : true;
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['com_elegible_presente'])) $comElegible = isset($_POST['com_elegible']); // volvió con error
+$comPctTxt = static fn($v) => $v === null ? '0%' : rtrim(rtrim(number_format((float) $v, 2), '0'), '.') . '%';
 $pe = $promocionEmbebida;
 $promoCamposDeshabilitados = empty($pe['activo']);
 $precioRegularOferta = (float) ($promocionPrecioRegular ?? 0);
@@ -22,7 +22,7 @@ if (!empty($pe['id']) || !empty($pe['valor'])) {
         : round($precioRegularOferta * (1 - ((float) $pe['valor'] / 100)), 2);
 }
 ?>
-<details class="col-12 pf-editor-collapsible" <?= !empty($pe['activo']) || $comEstado !== 'apagada' ? 'open' : '' ?>>
+<details class="col-12 pf-editor-collapsible" <?= !empty($pe['activo']) || ($comInfo && in_array($comInfo['estado'], ['vigente', 'programada', 'excluido'], true)) ? 'open' : '' ?>>
   <summary><strong>🏷️ Promoción pública o preventa</strong><span>Descuento visible para todo el público</span></summary>
   <div class="row g-3 p-3 pt-2">
     <div class="col-12 form-check form-switch ms-2">
@@ -58,14 +58,37 @@ if (!empty($pe['id']) || !empty($pe['valor'])) {
       <div class="form-text mt-2">Así se verá el precio en detalle, landing y checkout. En preventa, quienes compren reciben automáticamente los módulos conforme se publiquen.</div>
     </div>
   </div>
-  <div class="row g-3 p-3 pt-3 mx-0 border-top" id="comisionEspecifica">
-    <div class="col-12 d-flex flex-wrap align-items-center gap-2">
-      <strong>💸 Comisión específica para promotores</strong>
-      <?php $comEtiquetas = ['apagada' => ['Usa la general', '#6c757d'], 'vigente' => ['Específica vigente', '#198754'], 'programada' => ['Específica programada', '#0d6efd'], 'vencida' => ['Específica vencida: usa la general', '#b35c00'], 'excluido' => ['Sin comisión', '#dc3545']]; ?>
-      <span class="badge" style="background:<?= $comEtiquetas[$comEstado][1] ?>;color:#fff;"><?= $comEtiquetas[$comEstado][0] ?></span>
-      <a href="comisiones.php#reg" class="small ms-auto" target="_blank">Ver todas en Comisiones</a>
+  <div class="p-3 pt-0" id="comisionEspecifica">
+    <?php
+    $comAhora = '';
+    if (!$comInfo) $comAhora = 'Se calcula al guardar.';
+    elseif ($comInfo['estado'] === 'gratis') $comAhora = 'Gratis / sin precio';
+    elseif ($comInfo['estado'] === 'excluido') $comAhora = 'No genera comisión (excluido)';
+    elseif ($comInfo['estado'] === 'programada') $comAhora = $comPctTxt($comInfo['pct']) . ' · cambia a ' . $comPctTxt($comInfo['pct_futuro']) . ' el ' . date('d/m/Y H:i', strtotime((string) $comInfo['regla']['vigencia_desde']));
+    elseif ($comInfo['estado'] === 'vigente') $comAhora = $comPctTxt($comInfo['pct']) . ' · Específica';
+    elseif ($comInfo['estado'] === 'sin_comision') $comAhora = '0% · la comisión general está apagada';
+    else $comAhora = $comPctTxt($comInfo['pct']) . ' · General';
+    $comGestionar = 'comisiones.php' . ($comItemId ? '?regla=' . urlencode($promocionTipoItem . ':' . $comItemId) : '') . '#reg';
+    ?>
+    <div class="border rounded-3 p-3 d-flex flex-wrap align-items-center gap-3" style="background:#fffbf0;border-color:#f3dca8 !important;">
+      <div class="flex-grow-1" style="min-width:240px;">
+        <strong>Elegible para promotores</strong>
+        <div class="small text-muted">Control maestro del contenido. Al activarlo, aparece en Mi espacio → Promueve y gana y puede generar comisión según la regla central.</div>
+        <div class="small border-top mt-2 pt-2 d-flex flex-wrap gap-3 align-items-center">
+          <span>Comisión aplicable ahora: <strong><?= htmlspecialchars($comAhora) ?></strong></span>
+          <a href="<?= htmlspecialchars($comGestionar) ?>" target="_blank" class="fw-semibold">Gestionar porcentaje en Comisiones ↗</a>
+        </div>
+      </div>
+      <?php if ($comInfo && $comInfo['estado'] === 'gratis'): ?>
+        <span class="text-muted small" title="Lo gratuito nunca genera comisión"><i class="bi bi-lock"></i> No elegible</span>
+      <?php else: ?>
+        <div class="form-check form-switch mb-0 fs-4">
+          <input type="hidden" name="com_elegible_presente" value="1">
+          <input class="form-check-input" type="checkbox" role="switch" name="com_elegible" id="comElegible" <?= $comElegible ? 'checked' : '' ?> aria-label="Elegible para promotores">
+        </div>
+      <?php endif; ?>
     </div>
-    <?php $comIdPrefijo = 'comForm'; include __DIR__ . '/_comision_especifica_campos.php'; ?>
+    <div class="form-text">La regla específica, la vigencia y «Sin comisión» se administran en Admin → Comisiones.</div>
   </div>
 </details>
 <script>

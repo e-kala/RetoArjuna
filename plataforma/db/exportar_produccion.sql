@@ -2734,6 +2734,11 @@ CREATE TABLE IF NOT EXISTS `tutoriales` (
   `updated_by` int(10) unsigned DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `cta_texto` varchar(80) NOT NULL DEFAULT '',
+  `cta_destino` varchar(255) NOT NULL DEFAULT '',
+  `despues_texto` varchar(160) NOT NULL DEFAULT '',
+  `despues_url` varchar(255) NOT NULL DEFAULT '',
+  `semilla_version` smallint(6) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_tutorial_slug` (`slug`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci

@@ -58,6 +58,11 @@ function tutoriales_asegurar_esquema(mysqli $conn): void
         PRIMARY KEY (tutorial_id, usuario_id),
         CONSTRAINT fk_tutorial_vistos FOREIGN KEY (tutorial_id) REFERENCES tutoriales(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    foreach (["cta_texto VARCHAR(80) NOT NULL DEFAULT ''", "cta_destino VARCHAR(255) NOT NULL DEFAULT ''",
+              "despues_texto VARCHAR(160) NOT NULL DEFAULT ''", "despues_url VARCHAR(255) NOT NULL DEFAULT ''",
+              "semilla_version SMALLINT NOT NULL DEFAULT 0"] as $col) {
+        $conn->query('ALTER TABLE tutoriales ADD COLUMN IF NOT EXISTS ' . $col);
+    }
     tutoriales_sembrar($conn);
 }
 
@@ -66,9 +71,11 @@ function tutoriales_sembrar(mysqli $conn): void
 {
     $semillas = [
         'regalo' => [
+            'version' => 2,
             'titulo' => 'Cómo regalar un curso o evento', 'pagina' => '', 'audiencia' => 'todos', 'auto' => 0,
-            'descripcion' => 'Se lanza desde el aviso de Admin → Regalos (enlace con &tour=regalo en la página del curso o evento).',
+            'descripcion' => 'Flujo separado: solo se abre desde el aviso «🎁 Puedes regalar…» de Admin → Regalos (enlace con &tour=regalo en la página del curso o evento).',
             'mensaje_sin_pasos' => 'Por ahora no tienes regalos disponibles en este contenido.',
+            'despues_texto' => 'También puedes promover contenidos y ganar comisión', 'despues_url' => 'panel/dashboard.php?action=comisiones',
             'pasos' => [
                 ['#btnRegalar', '🎁 Puedes regalar este contenido', 'Con este botón lo compartes con alguien especial: un acceso completo o un descuento, según lo disponible para ti.', '', ''],
                 ['#modalRegalarEvento .modal-body', 'Elige qué regalar', 'Cada opción indica cuántos enlaces te quedan disponibles.', 'bottom', '#btnRegalar'],
@@ -77,31 +84,54 @@ function tutoriales_sembrar(mysqli $conn): void
             ],
         ],
         'promueve-y-gana' => [
-            'titulo' => 'Cómo ganar comisiones con Promueve y gana', 'pagina' => 'panel/dashboard.php?action=comisiones', 'audiencia' => 'todos', 'auto' => 1,
-            'descripcion' => 'Recorrido por Promueve y gana: enlace personal, Kit de promotor, enlaces para compartir y cómo cobrar.',
+            'version' => 2,
+            'titulo' => 'Cómo ganar comisiones con Promueve y gana', 'pagina' => 'panel/dashboard.php?action=comisiones&kit=!', 'audiencia' => 'todos', 'auto' => 1,
+            'descripcion' => 'Tutorial principal del programa de comisiones: sale solo la primera vez que alguien entra a Promueve y gana (no depende de una notificación).',
             'aviso_titulo' => '📣 Gana comisiones compartiendo Arjuna', 'aviso_mensaje' => 'Te mostramos en 1 minuto cómo usar tu enlace personal y el Kit de promotor.',
             'mensaje_sin_pasos' => 'Entra a Mi espacio → Promueve y gana para ver el recorrido.',
+            'cta_texto' => 'Abrir mi primer kit', 'cta_destino' => '#kitLista .pf-kit-item a',
             'pasos' => [
-                ['', '👋 Bienvenido a Promueve y gana', 'Comparte cursos, eventos y productos de Arjuna con tu enlace personal y recibe una comisión por cada compra que llegue por ti.', '', ''],
-                ['#comisionesSaldos', 'Tus comisiones', 'Aquí ves lo que ya ganaste: lo disponible para retirar, lo que está en espera y lo que ya se te pagó.', 'bottom', ''],
-                ['#comisionesEnlacePersonal', 'Tu enlace personal', 'Este enlace lleva tu código. Quien entre con él y compre en los siguientes días te genera comisión. Cópialo y compártelo donde quieras.', 'bottom', ''],
-                ['#kitPromotor', '📣 Kit de promotor', 'Todo listo para compartir cada contenido: mensajes de WhatsApp, imágenes, volante y documentos en PDF con tu QR personal.', '', ''],
-                ['#kitFiltros', 'Busca y filtra', 'Filtra por cursos, eventos o productos, o ordena por «Mayor comisión» para ver qué te conviene más.', 'bottom', ''],
-                ['#kitLista', 'Abre un kit', 'Pulsa «Abrir kit» en cualquier contenido para ver sus mensajes, imágenes y documentos con tu enlace ya incluido.', '', ''],
-                ['#comisionesEnlaces', 'Enlaces para compartir', 'Si solo quieres el enlace de un contenido, cópialo desde aquí: ya lleva tu código.', '', ''],
-                ['#comisionesSpei', 'Datos para cobrar', 'Captura tu CLABE para recibir tus pagos por SPEI. Solo se validan cuando pides tu primer retiro.', '', ''],
-                ['#comisionesRetiro', 'Solicita tu pago', 'Cuando tu saldo disponible llegue al mínimo, pide tu retiro aquí.', '', ''],
-                ['', '¡Listo!', 'Empieza abriendo el kit de un contenido y compartiendo tu primer mensaje. Puedes volver a ver este recorrido cuando quieras desde el botón «Ver recorrido».', '', ''],
+                ['', '👋 Bienvenido a Promueve y gana', 'Gana una comisión por las ventas atribuidas a tu enlace: cuando alguien compra con tu enlace, una parte de la venta es para ti.', '', ''],
+                ['#comisionesEnlacePersonal', 'Tu enlace personal', 'Este enlace lleva tu código de promotor. Pulsa <b>Copiar</b> y compártelo donde quieras.', 'bottom', ''],
+                ['#kitPromotor', '📣 Kit de promotor', 'Todo listo para compartir cada contenido: mensajes, imágenes, documentos y tu QR personal.', '', ''],
+                ['#kitFiltros', 'Cursos, eventos y productos', 'Filtra por tipo, busca por nombre u ordena por «Mayor comisión».', 'bottom', ''],
+                ['#kitLista', 'Abre un kit', 'Al pulsar <b>Abrir kit</b> encuentras las pestañas <b>WhatsApp</b>, <b>Imágenes</b> y <b>Documentos</b>, y tu <b>QR</b>, todo con tu enlace ya incluido.', '', ''],
+                ['#comisionesEnlaces', 'Enlaces para compartir', 'Si solo necesitas el enlace de un contenido, cópialo desde aquí: ya lleva tu código.', '', ''],
+                ['', 'Ya puedes compartir tu primer contenido', 'Abre un kit, elige un mensaje y envíalo por WhatsApp. Cada compra con tu enlace suma a tus comisiones.', '', ''],
+            ],
+        ],
+        'kit-promotor' => [
+            'version' => 1,
+            'titulo' => 'Tu kit de promotor', 'pagina' => 'panel/dashboard.php?action=comisiones&kit=*', 'audiencia' => 'todos', 'auto' => 1,
+            'descripcion' => 'Tutorial contextual: sale la primera vez que se abre un kit. Usa los datos del contenido abierto ({contenido}, {comision}).',
+            'mensaje_sin_pasos' => 'Abre el kit de un contenido para ver este recorrido.',
+            'pasos' => [
+                ['', 'Kit de «{contenido}»', 'Aquí tienes todo para promover <b>{contenido}</b>. Cada compra con tu enlace te da <b>{comision}</b> de comisión.', '', ''],
+                ['#kitComision', 'Comisión aplicable', 'Por cada venta de {contenido} atribuida a tu enlace ganas <b>{comision}</b>.', 'bottom', ''],
+                ['#kitVistaPrevia', 'Mensaje listo para WhatsApp', 'Elige el tipo de mensaje y, si quieres, agrega un saludo. Ya incluye tu enlace; pulsa <b>Enviar por WhatsApp</b>.', '', 'button[data-bs-target="#kitTabWhatsapp"]'],
+                ['#kitGeneradas', 'Imágenes generadas', 'Historia y post hechos con la información de {contenido} y tu QR. Descárgalos o compártelos.', '', 'button[data-bs-target="#kitTabImagenes"]'],
+                ['#kitVolante', 'Volante PDF', 'Un volante imprimible de {contenido} con tu QR y tu nombre. Ábrelo y guárdalo como PDF.', 'bottom', 'button[data-bs-target="#kitTabDocumentos"]'],
+                ['#kitPiezaQr', 'Tu QR', 'Tu código QR personal: quien lo escanee llega a {contenido} con tu código de promotor.', '', 'button[data-bs-target="#kitTabImagenes"]'],
+                ['#kitEnlace', 'Tu enlace personalizado', 'Este es el enlace de {contenido} con tu código (<code>ref</code>). Cópialo con <b>Copiar mi enlace</b>.', 'bottom', ''],
             ],
         ],
     ];
     foreach ($semillas as $slug => $t) {
-        $s = $conn->prepare('SELECT id FROM tutoriales WHERE slug = ?'); $s->bind_param('s', $slug); $s->execute(); $existe = $s->get_result()->fetch_row(); $s->close();
-        if ($existe) continue;
-        $avT = $t['aviso_titulo'] ?? ''; $avM = $t['aviso_mensaje'] ?? '';
-        $s = $conn->prepare('INSERT INTO tutoriales (slug, titulo, descripcion, pagina, audiencia, auto, activo, aviso_titulo, aviso_mensaje, mensaje_sin_pasos) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)');
-        $s->bind_param('sssssisss', $slug, $t['titulo'], $t['descripcion'], $t['pagina'], $t['audiencia'], $t['auto'], $avT, $avM, $t['mensaje_sin_pasos']);
-        $s->execute(); $id = (int) $conn->insert_id; $s->close();
+        $s = $conn->prepare('SELECT id, semilla_version, updated_by FROM tutoriales WHERE slug = ?'); $s->bind_param('s', $slug); $s->execute(); $existe = $s->get_result()->fetch_assoc(); $s->close();
+        // Ya existe: solo se actualiza si nadie lo ha editado en el admin y hay versión nueva.
+        if ($existe && ((int) $existe['semilla_version'] >= $t['version'] || $existe['updated_by'] !== null)) continue;
+        $c = ['titulo' => $t['titulo'], 'descripcion' => $t['descripcion'], 'pagina' => $t['pagina'], 'audiencia' => $t['audiencia'], 'auto' => (int) $t['auto'],
+            'aviso_titulo' => $t['aviso_titulo'] ?? '', 'aviso_mensaje' => $t['aviso_mensaje'] ?? '', 'mensaje_sin_pasos' => $t['mensaje_sin_pasos'] ?? '',
+            'cta_texto' => $t['cta_texto'] ?? '', 'cta_destino' => $t['cta_destino'] ?? '', 'despues_texto' => $t['despues_texto'] ?? '', 'despues_url' => $t['despues_url'] ?? '', 'semilla_version' => (int) $t['version']];
+        if ($existe) {
+            $id = (int) $existe['id'];
+            $s = $conn->prepare('UPDATE tutoriales SET titulo=?, descripcion=?, pagina=?, audiencia=?, auto=?, aviso_titulo=?, aviso_mensaje=?, mensaje_sin_pasos=?, cta_texto=?, cta_destino=?, despues_texto=?, despues_url=?, semilla_version=? WHERE id=?');
+            $s->bind_param('ssssisssssssii', $c['titulo'], $c['descripcion'], $c['pagina'], $c['audiencia'], $c['auto'], $c['aviso_titulo'], $c['aviso_mensaje'], $c['mensaje_sin_pasos'], $c['cta_texto'], $c['cta_destino'], $c['despues_texto'], $c['despues_url'], $c['semilla_version'], $id);
+        } else {
+            $s = $conn->prepare('INSERT INTO tutoriales (slug, titulo, descripcion, pagina, audiencia, auto, activo, aviso_titulo, aviso_mensaje, mensaje_sin_pasos, cta_texto, cta_destino, despues_texto, despues_url, semilla_version) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)');
+            $s->bind_param('sssssisssssssi', $slug, $c['titulo'], $c['descripcion'], $c['pagina'], $c['audiencia'], $c['auto'], $c['aviso_titulo'], $c['aviso_mensaje'], $c['mensaje_sin_pasos'], $c['cta_texto'], $c['cta_destino'], $c['despues_texto'], $c['despues_url'], $c['semilla_version']);
+        }
+        $s->execute(); $id = $existe ? (int) $existe['id'] : (int) $conn->insert_id; $s->close();
         tutorial_guardar_pasos($conn, $id, array_map(fn($p) => ['selector' => $p[0], 'titulo' => $p[1], 'descripcion' => $p[2], 'lado' => $p[3], 'abrir' => $p[4]], $t['pasos']));
     }
 }
@@ -167,7 +197,12 @@ function tutorial_enlace(array $t): string
 {
     $p = trim((string) $t['pagina']);
     if ($p === '') return '';
-    return $p . (str_contains($p, '?') ? '&' : '?') . 'tour=' . rawurlencode((string) $t['slug']);
+    $partes = parse_url($p);
+    parse_str((string) ($partes['query'] ?? ''), $q);
+    if (in_array('*', $q, true)) return ''; // depende de qué se abra (p. ej. un kit): no hay un enlace único
+    $q = array_filter($q, fn($v) => $v !== '!');
+    $q['tour'] = (string) $t['slug'];
+    return ltrim((string) ($partes['path'] ?? ''), '/') . '?' . http_build_query($q);
 }
 
 /** Normaliza lo que el admin pega como página: URL completa, /plataforma/… o relativa. */
@@ -190,7 +225,12 @@ function tutorial_coincide_pagina(string $pagina, string $rutaActual, array $get
     $partes = parse_url($pagina);
     if (ltrim((string) ($partes['path'] ?? ''), '/') !== ltrim($rutaActual, '/')) return false;
     parse_str((string) ($partes['query'] ?? ''), $q);
-    foreach ($q as $k => $v) if ((string) ($get[$k] ?? '') !== (string) $v) return false;
+    foreach ($q as $k => $v) {
+        $actual = (string) ($get[$k] ?? '');
+        if ($v === '*') { if ($actual === '') return false; continue; }   // cualquier valor
+        if ($v === '!') { if ($actual !== '') return false; continue; }   // que NO esté
+        if ($actual !== (string) $v) return false;
+    }
     return true;
 }
 
@@ -266,3 +306,12 @@ function tutorial_auto_pendiente(mysqli $conn, ?array $usuario, string $rutaActu
     }
     return null;
 }
+
+/** Destino de CTA/enlace: URL relativa a plataforma/ → ruta absoluta; selector o URL completa se dejan igual. */
+function tutorial_destino_absoluto(string $d): string
+{
+    $d = trim($d);
+    if ($d === '' || preg_match('~^(https?:)?/~i', $d) || !preg_match('~^[a-z0-9_./-]+\.php~i', $d)) return $d;
+    return rtrim(BASE_URL, '/') . '/' . ltrim($d, '/');
+}
+

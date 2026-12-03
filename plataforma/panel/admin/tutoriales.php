@@ -30,6 +30,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $avT = trim(mb_substr((string) ($_POST['aviso_titulo'] ?? ''), 0, 160));
             $avM = trim(mb_substr((string) ($_POST['aviso_mensaje'] ?? ''), 0, 300));
             $sin = trim(mb_substr((string) ($_POST['mensaje_sin_pasos'] ?? ''), 0, 300));
+            $ctaT = trim(mb_substr((string) ($_POST['cta_texto'] ?? ''), 0, 80));
+            $ctaD = trim(mb_substr((string) ($_POST['cta_destino'] ?? ''), 0, 255));
+            $desT = trim(mb_substr((string) ($_POST['despues_texto'] ?? ''), 0, 160));
+            $desU = mb_substr(tutorial_normalizar_pagina((string) ($_POST['despues_url'] ?? '')), 0, 255);
+            if (preg_match('~^https?://~i', $ctaD) || str_contains($ctaD, '.php')) $ctaD = mb_substr(tutorial_normalizar_pagina($ctaD), 0, 255);
             $admin = (int) $_SESSION['usuario_perfil_id'];
             if ($id) {
                 $s = $conn->prepare('UPDATE tutoriales SET slug=?, titulo=?, descripcion=?, pagina=?, audiencia=?, auto=?, activo=?, aviso_titulo=?, aviso_mensaje=?, mensaje_sin_pasos=?, updated_by=? WHERE id=?');
@@ -39,6 +44,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $s->bind_param('sssssiisssi', $slug, $titulo, $desc, $pagina, $aud, $auto, $activo, $avT, $avM, $sin, $admin);
             }
             $s->execute(); $id = $id ?: (int) $conn->insert_id; $s->close();
+            $s = $conn->prepare('UPDATE tutoriales SET cta_texto=?, cta_destino=?, despues_texto=?, despues_url=? WHERE id=?');
+            $s->bind_param('ssssi', $ctaT, $ctaD, $desT, $desU, $id); $s->execute(); $s->close();
             $pasos = [];
             foreach ((array) ($_POST['p_titulo'] ?? []) as $i => $t) {
                 $pasos[] = ['titulo' => $t, 'selector' => $_POST['p_selector'][$i] ?? '', 'descripcion' => $_POST['p_texto'][$i] ?? '', 'lado' => $_POST['p_lado'][$i] ?? '', 'abrir' => $_POST['p_abrir'][$i] ?? ''];
@@ -74,14 +81,21 @@ unset($_SESSION['tut_flash']);
 $editarId = $_GET['id'] ?? null;
 $tut = null; $pasos = [];
 if ($editarId === 'nuevo') {
-    $tut = ['id' => 0, 'slug' => '', 'titulo' => '', 'descripcion' => '', 'pagina' => '', 'audiencia' => 'todos', 'auto' => 0, 'activo' => 1, 'aviso_titulo' => '', 'aviso_mensaje' => '', 'mensaje_sin_pasos' => ''];
+    $tut = ['id' => 0, 'slug' => '', 'titulo' => '', 'descripcion' => '', 'pagina' => '', 'audiencia' => 'todos', 'auto' => 0, 'activo' => 1, 'aviso_titulo' => '', 'aviso_mensaje' => '', 'mensaje_sin_pasos' => '', 'cta_texto' => '', 'cta_destino' => '', 'despues_texto' => '', 'despues_url' => ''];
     $pasos = [['selector' => '', 'titulo' => '', 'descripcion' => '', 'lado' => '', 'abrir' => '']];
 } elseif ($editarId !== null) {
     $tut = tutorial_por_id($conn, (int) $editarId);
     if ($tut) $pasos = tutorial_pasos($conn, (int) $tut['id']);
 }
 $lista = $tut ? [] : tutoriales_listar($conn);
-$urlPagina = static fn(string $p, array $extra = []) => $p === '' ? '' : rtrim(BASE_URL, '/') . '/' . $p . (str_contains($p, '?') ? '&' : '?') . http_build_query($extra);
+// URL para «Probar»: sin los parámetros-patrón «!»; con «*» (p. ej. kit=*) no hay una página única → ''.
+$urlPagina = static function (string $p, array $extra = []): string {
+    if ($p === '') return '';
+    $partes = parse_url($p); parse_str((string) ($partes['query'] ?? ''), $q);
+    if (in_array('*', $q, true)) return '';
+    $q = array_filter($q, fn($v) => $v !== '!') + $extra;
+    return rtrim(BASE_URL, '/') . '/' . ltrim((string) ($partes['path'] ?? ''), '/') . '?' . http_build_query($q);
+};
 
 $pageTitle = 'Tutoriales';
 include __DIR__ . '/_header.php';
@@ -105,7 +119,7 @@ include __DIR__ . '/_header.php';
           <td class="text-center"><?= (int) $t['vistos'] ?> / <?= (int) $t['completados'] ?></td>
           <td class="text-nowrap text-end">
             <a href="tutoriales.php?id=<?= (int) $t['id'] ?>" class="btn btn-sm btn-outline-primary">Editar</a>
-            <?php if ($t['pagina'] !== ''): ?><a href="<?= $h($urlPagina($t['pagina'], ['tour' => $t['slug'], 'tour_previa' => 1])) ?>" target="_blank" class="btn btn-sm btn-outline-dark">Probar</a>
+            <?php if ($t['pagina'] !== ''): $uProbar = $urlPagina($t['pagina'], ['tour' => $t['slug'], 'tour_previa' => 1]); ?><?php if ($uProbar !== ''): ?><a href="<?= $h($uProbar) ?>" target="_blank" class="btn btn-sm btn-outline-dark">Probar</a><?php else: ?><span class="small text-muted" title="Abre una página que cumpla el patrón y agrega &tour=<?= $h($t['slug']) ?>&tour_previa=1">Probar: abre un ejemplo</span><?php endif; ?>
               <form method="post" class="d-inline"><?= csrf_field() ?><input type="hidden" name="accion" value="avisar"><input type="hidden" name="id" value="<?= (int) $t['id'] ?>"><button class="btn btn-sm btn-warning" <?= $pend > 0 && (int) $t['activo'] ? '' : 'disabled' ?> onclick="return confirm('¿Enviar la notificación a <?= $pend ?> persona(s)?')" title="Notificación con enlace al recorrido">Enviar aviso<?= $pend > 0 ? " ({$pend})" : '' ?></button></form>
             <?php endif; ?>
           </td>
@@ -122,18 +136,23 @@ include __DIR__ . '/_header.php';
         <h2 class="h6 fw-bold">Datos del tutorial</h2>
         <div class="mb-2"><label class="form-label small fw-semibold mb-0" for="tTitulo">Título</label><input class="form-control form-control-sm" id="tTitulo" name="titulo" maxlength="160" required value="<?= $h($tut['titulo']) ?>"></div>
         <div class="mb-2"><label class="form-label small fw-semibold mb-0" for="tSlug">Identificador <span class="fw-normal text-muted">(va en el enlace: ?tour=…)</span></label><input class="form-control form-control-sm" id="tSlug" name="slug" maxlength="80" value="<?= $h($tut['slug']) ?>" placeholder="se genera del título"></div>
-        <div class="mb-2"><label class="form-label small fw-semibold mb-0" for="tPagina">Página donde ocurre</label><input class="form-control form-control-sm" id="tPagina" name="pagina" maxlength="255" value="<?= $h($tut['pagina']) ?>" placeholder="Pega la URL, p. ej. https://arjuna.mx/plataforma/panel/dashboard.php?action=comisiones"><div class="form-text">Vacía si el tutorial sirve en varias páginas (como «Cómo regalar», que se abre con un enlace desde cada curso/evento).</div></div>
+        <div class="mb-2"><label class="form-label small fw-semibold mb-0" for="tPagina">Página donde ocurre</label><input class="form-control form-control-sm" id="tPagina" name="pagina" maxlength="255" value="<?= $h($tut['pagina']) ?>" placeholder="Pega la URL, p. ej. https://arjuna.mx/plataforma/panel/dashboard.php?action=comisiones"><div class="form-text">Vacía si el tutorial sirve en varias páginas (como «Cómo regalar», que se abre con un enlace desde cada curso/evento). Patrones: <code>kit=*</code> = con cualquier kit abierto; <code>kit=!</code> = sin kit abierto.</div></div>
         <div class="mb-2"><label class="form-label small fw-semibold mb-0" for="tAud">Para quién</label><select class="form-select form-select-sm" id="tAud" name="audiencia"><?php foreach (TUTORIAL_AUDIENCIAS as $k => $v): ?><option value="<?= $k ?>" <?= $tut['audiencia'] === $k ? 'selected' : '' ?>><?= $h($v) ?></option><?php endforeach; ?></select></div>
         <div class="form-check form-switch mb-1"><input class="form-check-input" type="checkbox" role="switch" name="activo" id="tActivo" value="1" <?= (int) $tut['activo'] ? 'checked' : '' ?>><label class="form-check-label small" for="tActivo">Activo</label></div>
         <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" role="switch" name="auto" id="tAuto" value="1" <?= (int) $tut['auto'] ? 'checked' : '' ?>><label class="form-check-label small" for="tAuto">Mostrarlo solo la primera vez que entren a la página</label></div>
-        <details class="mb-2" <?= $tut['aviso_titulo'] !== '' || $tut['mensaje_sin_pasos'] !== '' ? 'open' : '' ?>>
-          <summary class="small fw-semibold">Aviso y mensajes</summary>
+        <details class="mb-2" <?= $tut['aviso_titulo'] !== '' || $tut['mensaje_sin_pasos'] !== '' || ($tut['cta_texto'] ?? '') !== '' || ($tut['despues_texto'] ?? '') !== '' ? 'open' : '' ?>>
+          <summary class="small fw-semibold">Aviso, botón final y mensajes</summary>
           <div class="mt-2"><label class="form-label small mb-0" for="tAvT">Título de la notificación</label><input class="form-control form-control-sm" id="tAvT" name="aviso_titulo" maxlength="160" value="<?= $h($tut['aviso_titulo']) ?>" placeholder="Guía: <?= $h($tut['titulo'] ?: 'título del tutorial') ?>"></div>
           <div class="mt-2"><label class="form-label small mb-0" for="tAvM">Mensaje de la notificación</label><input class="form-control form-control-sm" id="tAvM" name="aviso_mensaje" maxlength="300" value="<?= $h($tut['aviso_mensaje']) ?>" placeholder="Te mostramos paso a paso cómo hacerlo."></div>
+          <div class="mt-2"><label class="form-label small mb-0" for="tCtaT">Botón en el último paso <span class="text-muted">(opcional)</span></label>
+            <div class="input-group input-group-sm"><input class="form-control" id="tCtaT" name="cta_texto" maxlength="80" value="<?= $h($tut['cta_texto'] ?? '') ?>" placeholder="Ej. Abrir mi primer kit"><input class="form-control font-monospace" name="cta_destino" maxlength="255" value="<?= $h($tut['cta_destino'] ?? '') ?>" placeholder="URL o selector (p. ej. #kitLista .pf-kit-item a)" aria-label="Destino del botón"></div></div>
+          <div class="mt-2"><label class="form-label small mb-0" for="tDesT">Enlace al terminar <span class="text-muted">(aparece después, fuera de los pasos)</span></label>
+            <div class="input-group input-group-sm"><input class="form-control" id="tDesT" name="despues_texto" maxlength="160" value="<?= $h($tut['despues_texto'] ?? '') ?>" placeholder="Ej. También puedes promover contenidos y ganar comisión"><input class="form-control font-monospace" name="despues_url" maxlength="255" value="<?= $h($tut['despues_url'] ?? '') ?>" placeholder="URL" aria-label="URL del enlace"></div></div>
           <div class="mt-2"><label class="form-label small mb-0" for="tSin">Si en la página no está nada de lo que señala</label><input class="form-control form-control-sm" id="tSin" name="mensaje_sin_pasos" maxlength="300" value="<?= $h($tut['mensaje_sin_pasos']) ?>" placeholder="Este recorrido no aplica en esta página."></div>
         </details>
         <div class="mb-2"><label class="form-label small fw-semibold mb-0" for="tDesc">Nota interna</label><textarea class="form-control form-control-sm" id="tDesc" name="descripcion" rows="2" maxlength="500"><?= $h($tut['descripcion']) ?></textarea></div>
         <?php if ((int) $tut['id']): $vis = (int) $conn->query('SELECT COUNT(*) n FROM tutorial_vistos WHERE tutorial_id = ' . (int) $tut['id'])->fetch_assoc()['n']; ?>
+          <p class="small text-muted mb-1">Variables en títulos y textos: las que publique la página (en el kit: <code>{contenido}</code> <code>{comision}</code> <code>{tipo}</code>).</p>
           <p class="small text-muted mb-0">Lo han visto <?= $vis ?> persona(s). <?php if ($vis && (int) $tut['auto']): ?><button form="tutReiniciar" class="btn btn-link btn-sm p-0 align-baseline" onclick="return confirm('¿Volver a mostrarlo una vez a todos?')">Volver a mostrarlo a todos</button><?php endif; ?></p>
         <?php endif; ?>
       </div>
@@ -168,7 +187,9 @@ include __DIR__ . '/_header.php';
       </div>
       <div class="d-flex flex-wrap gap-2 mt-3">
         <button class="btn btn-primary">Guardar tutorial</button>
-        <?php if ((int) $tut['id'] && $tut['pagina'] !== ''): ?><a href="<?= $h($urlPagina($tut['pagina'], ['tour' => $tut['slug'], 'tour_previa' => 1])) ?>" target="_blank" class="btn btn-outline-dark"><i class="bi bi-play-circle"></i> Probar (guardado)</a><?php endif; ?>
+        <?php $uProbar = (int) $tut['id'] ? $urlPagina((string) $tut['pagina'], ['tour' => $tut['slug'], 'tour_previa' => 1]) : ''; ?>
+        <?php if ($uProbar !== ''): ?><a href="<?= $h($uProbar) ?>" target="_blank" class="btn btn-outline-dark"><i class="bi bi-play-circle"></i> Probar (guardado)</a>
+        <?php elseif ((int) $tut['id'] && $tut['pagina'] !== ''): ?><span class="small text-muted align-self-center">Para probarlo abre una página que cumpla el patrón y agrega <code>&amp;tour=<?= $h($tut['slug']) ?>&amp;tour_previa=1</code>.</span><?php endif; ?>
         <?php if ((int) $tut['id']): ?><button form="tutEliminar" class="btn btn-outline-danger ms-auto" onclick="return confirm('¿Eliminar este tutorial y todos sus pasos?')">Eliminar</button><?php endif; ?>
       </div>
     </div>

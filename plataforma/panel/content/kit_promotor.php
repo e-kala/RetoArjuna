@@ -34,12 +34,16 @@ $kitEvento = kit_promotor_item($conn, $kitTipo, $kitEventoId);
     $kitInfo = kit_promotor_landing($conn, $kitEvento, $kitVars);
     $kitImgGenerada = $kitInfo['imagen'] !== '' ? $kitUrl($kitInfo['imagen']) : '';
 ?>
+<script>
+  // Datos del contenido abierto para los tutoriales guiados (content/_tutoriales.php): {contenido}, {comision}…
+  window.PF_TUTORIAL_VARS = <?= json_encode(['contenido' => (string) $kitEvento['titulo'], 'comision' => $kitPct . '%', 'tipo' => mb_strtolower(KIT_PROMOTOR_TIPOS[$kitTipo]), 'enlace' => $kitEnlace], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+</script>
 <div class="card border-0 shadow-sm mb-4" id="kitFicha" style="border-radius:16px;">
   <div class="card-body">
     <div class="d-flex gap-3 align-items-start mb-3">
       <img src="<?= $kitH($kitImagenes[0]['url'] ?? (rtrim(BASE_URL, '/') . '/../banner.png')) ?>" alt="" class="rounded" style="width:100px;height:100px;object-fit:cover;flex:none;">
       <div>
-        <span class="badge rounded-pill" style="background:#e8f6ee;color:#1e7a46;">Comisión <?= $kitPct ?>%</span> <span class="badge rounded-pill bg-light text-dark border"><?= KIT_PROMOTOR_TIPOS[$kitTipo] ?></span>
+        <span class="badge rounded-pill" id="kitComision" style="background:#e8f6ee;color:#1e7a46;">Comisión <?= $kitPct ?>%</span> <span class="badge rounded-pill bg-light text-dark border"><?= KIT_PROMOTOR_TIPOS[$kitTipo] ?></span>
         <h2 class="h5 fw-bold mt-1 mb-1"><?= $kitH($kitEvento['titulo']) ?></h2>
         <div class="small text-muted"><?= $kitH(implode(' · ', array_unique(array_filter([$kitVars['{dias}'], $kitVars['{fechas}'], $kitVars['{hora}'], $kitVars['{lecciones}'], $kitVars['{duracion}'], $kitVars['{modalidad}'], $kitTipo === 'producto' ? $kitVars['{precio}'] : ''])))) ?></div>
         <div class="small">Comisión de referencia: <strong><?= $kitPct ?>%</strong> de cada venta con tu enlace</div>
@@ -80,7 +84,7 @@ $kitEvento = kit_promotor_item($conn, $kitTipo, $kitEventoId);
         <div class="row g-3 mb-4" id="kitGeneradas">
           <?php foreach ([['historia', 'Historia / estado (1080×1920)', '9/16'], ['post', 'Post cuadrado (1080×1080)', '1/1'], ['qr', 'Solo tu QR (PNG)', '1/1']] as [$gid, $gtit, $gratio]): ?>
             <div class="col-6 col-md-4">
-              <div class="border rounded p-2 h-100 d-flex flex-column" style="border-color:#f6c500 !important;">
+              <div class="border rounded p-2 h-100 d-flex flex-column" id="kitPieza<?= ucfirst($gid) ?>" style="border-color:#f6c500 !important;">
                 <canvas class="w-100 rounded mb-2 bg-light pf-kit-canvas" data-pieza="<?= $gid ?>" style="aspect-ratio:<?= $gratio ?>;"></canvas>
                 <div class="small mb-2"><?= $gtit ?></div>
                 <div class="d-flex gap-1 mt-auto">
@@ -110,7 +114,7 @@ $kitEvento = kit_promotor_item($conn, $kitTipo, $kitEventoId);
 
       <div class="tab-pane fade" id="kitTabDocumentos" role="tabpanel">
         <ul class="list-group">
-          <li class="list-group-item d-flex justify-content-between align-items-center gap-2" style="background:#fffbea;">
+          <li class="list-group-item d-flex justify-content-between align-items-center gap-2" id="kitVolante" style="background:#fffbea;">
             <span class="small">✨ <strong>Volante con tu QR</strong> <span class="text-muted">(PDF, generado <?= $kitInfo['hay_landing'] ? 'desde la landing' : 'con los datos del ' . $kitTipoTxt ?>)</span></span>
             <a href="kit_volante.php?tipo=<?= $kitTipo ?>&amp;id=<?= $kitEventoId ?>" target="_blank" class="btn btn-sm btn-dark flex-none"><i class="bi bi-file-earmark-pdf"></i> Abrir y guardar PDF</a>
           </li>

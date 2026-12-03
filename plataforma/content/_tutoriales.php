@@ -28,7 +28,7 @@ if (isset($_GET['tour']) && is_string($_GET['tour']) && $_GET['tour'] !== '') {
 }
 // Tutorial disponible en esta página (para el botón «Ver recorrido»).
 $tutDePagina = null;
-if (!$tutLanzar && empty($_GET['tour_elegir'])) {
+if (empty($_GET['tour_elegir'])) {
     foreach ($conn->query('SELECT * FROM tutoriales WHERE activo = 1 AND pagina <> ""')->fetch_all(MYSQLI_ASSOC) as $t) {
         if (tutorial_coincide_pagina((string) $t['pagina'], $tutRuta, $_GET) && tutorial_usuario_en_audiencia($conn, (string) $t['audiencia'], $tutUsuario)) { $tutDePagina = $t; break; }
     }
@@ -47,12 +47,19 @@ $tutJson = static fn($v) => json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCA
   .driver-popover.pf-tutorial .driver-popover-next-btn{background:#f7931e;color:#fff;text-shadow:none;border-color:#f7931e}
   .pf-tutorial-ver{position:fixed;left:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:1035;border:0;border-radius:999px;padding:8px 14px;background:#171717;color:#fff;font-weight:600;font-size:.85rem;box-shadow:0 6px 18px rgba(0,0,0,.2)}
   .pf-tutorial-ver:hover{background:#333}
+  .driver-popover.pf-tutorial .pf-tutorial-cta{background:#171717;color:#fff;border:0;border-radius:4px;padding:3px 10px;font-weight:600;margin-left:6px;text-shadow:none}
+  .pf-tutorial-despues{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));z-index:1060;display:flex;gap:10px;align-items:center;background:#fff;border:1px solid #f3dca8;border-left:4px solid #f7931e;border-radius:10px;padding:10px 12px;box-shadow:0 8px 24px rgba(0,0,0,.15);font-size:.9rem;max-width:calc(100% - 32px)}
+  .pf-tutorial-despues a{color:#a35b00;text-decoration:none}
+  .pf-tutorial-despues button{border:0;background:none;font-size:1.2rem;line-height:1;color:#777}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/driver.js@1.3.1/dist/driver.js.iife.js"></script>
 <script>
 (function () {
   var TUT = <?= $tutJson($tutLanzar ? [
       'slug' => $tutLanzar['slug'], 'sinPasos' => (string) $tutLanzar['mensaje_sin_pasos'], 'registrar' => !$tutPrevia && $tutUsuario,
+      // Botón de acción en el último paso y enlace secundario al terminar (fuera de los pasos).
+      'cta' => ['texto' => (string) ($tutLanzar['cta_texto'] ?? ''), 'destino' => tutorial_destino_absoluto((string) ($tutLanzar['cta_destino'] ?? ''))],
+      'despues' => ['texto' => (string) ($tutLanzar['despues_texto'] ?? ''), 'url' => tutorial_destino_absoluto((string) ($tutLanzar['despues_url'] ?? ''))],
       'pasos' => array_map(fn($p) => ['selector' => $p['selector'], 'titulo' => $p['titulo'], 'texto' => tutorial_html_paso((string) $p['descripcion']), 'lado' => $p['lado'], 'abrir' => $p['abrir']], tutorial_pasos($conn, (int) $tutLanzar['id'])),
   ] : null) ?>;
   var DE_PAGINA = <?= $tutJson($tutDePagina ? ['slug' => $tutDePagina['slug'], 'titulo' => $tutDePagina['titulo']] : null) ?>;
@@ -63,6 +70,29 @@ $tutJson = static fn($v) => json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCA
   function visible(el) { return !!(el && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden'); }
   function esperar(cond, cb, ms) { var t0 = Date.now(); (function ciclo() { if (cond() || Date.now() - t0 > (ms || 2500)) return cb(); setTimeout(ciclo, 100); })(); }
   function modalDe(el) { return el ? el.closest('.modal') : null; }
+  // {contenido}, {comision}… con los datos que la página publica en window.PF_TUTORIAL_VARS (p. ej. el kit abierto).
+  function conVars(t) {
+    var v = window.PF_TUTORIAL_VARS || {};
+    return String(t || '').replace(/\{([a-z_]+)\}/g, function (m, k) {
+      return Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }) : m;
+    });
+  }
+  // Destino de un botón: URL (navega) o selector (clic/navega al primer elemento que coincida).
+  function irA(destino) {
+    if (!destino) return;
+    if (/^(https?:)?\/|\.php|^[a-z0-9_-]+\.php/i.test(destino)) { location.href = destino; return; }
+    var el = buscar(destino); if (!el) return;
+    if (el.tagName === 'A' && el.getAttribute('href')) location.href = el.href; else el.click();
+  }
+  function avisoDespues(d) {
+    if (!d || !d.texto || !d.url) return;
+    var caja = document.createElement('div');
+    caja.className = 'pf-tutorial-despues';
+    caja.innerHTML = '<span></span><a class="fw-semibold"></a><button type="button" aria-label="Cerrar">×</button>';
+    caja.querySelector('a').textContent = d.texto + ' →'; caja.querySelector('a').href = d.url;
+    caja.querySelector('button').onclick = function () { caja.remove(); };
+    document.body.appendChild(caja); setTimeout(function () { caja.remove(); }, 15000);
+  }
 
   function lanzar(datos) {
     if (!window.driver || !window.driver.js) { avisar('No se pudo cargar la guía. Revisa tu conexión e intenta de nuevo.'); return; }
@@ -87,10 +117,17 @@ $tutJson = static fn($v) => json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCA
       nextBtnText: 'Siguiente', prevBtnText: 'Atrás', doneBtnText: '¡Listo!',
       popoverClass: 'pf-tutorial', allowClose: true, smoothScroll: true,
       steps: pasos.map(function (p) {
-        var paso = { popover: { title: p.titulo, description: p.texto } };
+        var paso = { popover: { title: conVars(p.titulo), description: conVars(p.texto) } };
         if (p.selector) { paso.element = p.selector; if (p.lado) paso.popover.side = p.lado; paso.popover.align = 'start'; }
         return paso;
       }),
+      // Último paso visible: botón de acción (CTA) junto a «¡Listo!».
+      onPopoverRender: function (popover) {
+        if (!datos.cta || !datos.cta.texto || siguiente(tour.getActiveIndex(), 1) < pasos.length) return;
+        var b = document.createElement('button'); b.type = 'button'; b.className = 'pf-tutorial-cta'; b.textContent = datos.cta.texto;
+        b.addEventListener('click', function () { terminado = true; tour.destroy(); irA(datos.cta.destino); });
+        popover.footerButtons.appendChild(b);
+      },
       onNextClick: function () {
         var j = siguiente(tour.getActiveIndex(), 1);
         if (j >= pasos.length) { terminado = true; tour.destroy(); return; }
@@ -100,12 +137,14 @@ $tutJson = static fn($v) => json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCA
         var i = tour.getActiveIndex(), j = siguiente(i, -1);
         if (j < 0) return;
         var m = modalDe(buscar((pasos[i] || {}).selector)), mPrev = modalDe(buscar((pasos[j] || {}).selector));
+        var ir = function () { preparar(pasos[j], function () { tour.moveTo(j); }); };
         if (m && m !== mPrev && window.bootstrap) { // salir del modal al volver atrás
-          m.addEventListener('hidden.bs.modal', function () { tour.moveTo(j); }, { once: true });
+          m.addEventListener('hidden.bs.modal', ir, { once: true });
           bootstrap.Modal.getOrCreateInstance(m).hide();
-        } else tour.moveTo(j);
+        } else ir();
       },
       onDestroyed: function () {
+        if (terminado) avisoDespues(datos.despues);
         if (!datos.registrar) return;
         var fd = new FormData(); fd.append('slug', datos.slug); fd.append('completado', terminado ? '1' : '0'); fd.append('csrf_token', CSRF);
         fetch(URL_VISTO, { method: 'POST', body: fd, credentials: 'same-origin' }).catch(function () {});

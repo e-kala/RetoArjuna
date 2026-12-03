@@ -1,0 +1,117 @@
+<?php
+// Volante del Kit de promotor, generado en automático con la información de
+// la landing del evento (kit_promotor_landing()) y un QR del ENLACE PERSONAL
+// de comisiones de quien lo descarga. Página imprimible: el botón abre el
+// diálogo del navegador → «Guardar como PDF» (mismo criterio que
+// backend/leccion_instrumento_pdf.php: texto nítido, sin librerías en el servidor).
+require_once __DIR__ . '/../backend/auth.php';
+require_once __DIR__ . '/../backend/kit_promotor.php';
+require_login();
+kit_promotor_asegurar_esquema($conn);
+
+$usuarioId = (int) $_SESSION['usuario_perfil_id'];
+$promotor = comisiones_obtener_o_crear_promotor($conn, $usuarioId);
+$eventoId = (int) ($_GET['evento'] ?? 0);
+$evento = null;
+foreach (kit_promotor_eventos($conn) as $ev) if ((int) $ev['id'] === $eventoId) { $evento = $ev; break; }
+if (($promotor['estado'] ?? '') !== 'activo' || !$evento) {
+    http_response_code(404);
+    exit('Este volante ya no está disponible (el evento terminó, ya no da comisión o tu cuenta de promotor está bloqueada).');
+}
+
+$enlace = kit_promotor_enlace($evento, (string) $promotor['codigo']);
+$vars = kit_promotor_variables($conn, $evento, $enlace);
+$info = kit_promotor_landing($conn, $evento, $vars);
+$h = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+$urlImg = static fn(string $r) => $r === '' ? '' : (preg_match('#^https?://#', $r) ? $r : rtrim(BASE_URL, '/') . '/' . ltrim($r, '/'));
+$imagen = $urlImg($info['imagen']);
+$nombrePromotor = (string) (current_user()['username'] ?? '');
+$enlaceCorto = preg_replace('#^https?://(www\.)?#', '', $enlace);
+?><!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Volante · <?= $h($evento['titulo']) ?></title>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<style>
+  @page { size: letter; margin: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9e5dc; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #171717; }
+  .acciones { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 16px; }
+  .acciones button, .acciones a { border: 0; border-radius: 999px; padding: 10px 18px; font-weight: 700; font-size: 15px; cursor: pointer; text-decoration: none; }
+  .btn-pdf { background: #171717; color: #fff; }
+  .btn-volver { background: #fff; color: #171717; border: 1px solid #ccc !important; }
+  .hoja { width: 8.5in; min-height: 11in; margin: 0 auto 24px; background: #fffaf0; display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(0,0,0,.15); overflow: hidden; }
+  .portada { height: 3.6in; background: #171717 center/cover no-repeat; position: relative; }
+  .portada::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,0) 45%, rgba(0,0,0,.55)); }
+  .chip { position: absolute; left: .5in; bottom: .3in; z-index: 1; background: #f6c500; color: #171717; font-weight: 800; padding: 6px 14px; border-radius: 999px; font-size: 13px; letter-spacing: .03em; text-transform: uppercase; }
+  .cuerpo { padding: .4in .5in .2in; flex: 1; }
+  h1 { font-size: 34px; line-height: 1.1; margin: 0 0 10px; }
+  .sub { font-size: 16px; line-height: 1.45; color: #444; margin: 0 0 16px; }
+  .datos { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+  .datos span { background: #fff; border: 1px solid #e4d9c3; border-radius: 8px; padding: 6px 10px; font-size: 14px; font-weight: 600; }
+  .puntos { list-style: none; padding: 0; margin: 0 0 16px; columns: 2; column-gap: .35in; }
+  .puntos li { break-inside: avoid; padding: 0 0 8px 22px; position: relative; font-size: 14px; line-height: 1.35; }
+  .puntos li::before { content: "✦"; position: absolute; left: 0; color: #d59b22; }
+  .secciones { display: grid; grid-template-columns: 1fr 1fr; gap: 12px .35in; }
+  .secciones h2 { font-size: 15px; margin: 0 0 4px; }
+  .secciones p { font-size: 13px; line-height: 1.4; margin: 0; color: #444; }
+  .pie { display: flex; align-items: center; gap: .3in; padding: .25in .5in; background: #171717; color: #fff; }
+  .qr { background: #fff; padding: 10px; border-radius: 12px; width: 1.9in; height: 1.9in; flex: none; }
+  .qr svg { width: 100%; height: 100%; display: block; }
+  .pie strong { display: block; font-size: 22px; margin-bottom: 4px; color: #f6c500; }
+  .pie .enlace { font-size: 11px; word-break: break-all; opacity: .8; margin-top: 8px; }
+  .pie .invita { font-size: 14px; margin-top: 6px; }
+  @media print {
+    body { background: #fff; }
+    .acciones { display: none; }
+    .hoja { margin: 0; box-shadow: none; width: 100%; min-height: 100vh; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+  @media screen and (max-width: 860px) { .hoja { width: 100%; min-height: 0; } .puntos, .secciones { columns: 1; grid-template-columns: 1fr; } .pie { flex-direction: column; text-align: center; } }
+</style>
+</head>
+<body>
+<div class="acciones">
+  <button type="button" class="btn-pdf" onclick="window.print()">⬇ Guardar como PDF / Imprimir</button>
+  <a class="btn-volver" href="dashboard.php?action=comisiones&amp;kit=<?= $eventoId ?>">← Volver al kit</a>
+</div>
+<article class="hoja">
+  <div class="portada" style="<?= $imagen ? 'background-image:url(\'' . $h($imagen) . '\')' : 'background:linear-gradient(135deg,#171717,#5a4300)' ?>"><span class="chip"><?= $h($vars['{fechas}']) ?> · <?= $h($vars['{modalidad}']) ?></span></div>
+  <div class="cuerpo">
+    <h1><?= $h($info['titular']) ?></h1>
+    <?php if ($info['subtitulo'] !== ''): ?><p class="sub"><?= $h($info['subtitulo']) ?></p><?php endif; ?>
+    <div class="datos">
+      <span>📅 <?= $h($vars['{fechas}']) ?> · <?= $h($vars['{dias}']) ?></span>
+      <span>⏰ <?= $h($vars['{hora}']) ?> (centro de México)</span>
+      <span>📍 <?= $h($vars['{modalidad}']) ?></span>
+      <?php if ($vars['{sesiones}'] !== ''): ?><span>🧭 <?= $h($vars['{sesiones}']) ?></span><?php endif; ?>
+    </div>
+    <?php if ($info['puntos']): ?>
+      <ul class="puntos"><?php foreach ($info['puntos'] as $p): ?><li><?= $h($p) ?></li><?php endforeach; ?></ul>
+    <?php endif; ?>
+    <?php if ($info['secciones']): ?>
+      <div class="secciones"><?php foreach ($info['secciones'] as $s): ?><div><h2><?= $h($s['titulo']) ?></h2><p><?= $h($s['texto']) ?></p></div><?php endforeach; ?></div>
+    <?php endif; ?>
+  </div>
+  <footer class="pie">
+    <div class="qr" id="qr" aria-label="Código QR de inscripción"></div>
+    <div>
+      <strong>Escanea e inscríbete</strong>
+      <div>Apunta la cámara de tu celular al código para ver todos los detalles.</div>
+      <?php if ($nombrePromotor !== ''): ?><div class="invita">Te invita: <b><?= $h($nombrePromotor) ?></b></div><?php endif; ?>
+      <div class="enlace"><?= $h($enlaceCorto) ?></div>
+    </div>
+  </footer>
+</article>
+<script>
+(function () {
+  var cont = document.getElementById('qr');
+  if (typeof qrcode !== 'function') { cont.textContent = 'No se pudo generar el QR; usa el enlace de abajo.'; return; }
+  var qr = qrcode(0, 'M'); qr.addData(<?= json_encode($enlace, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?>); qr.make();
+  cont.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+})();
+</script>
+</body>
+</html>

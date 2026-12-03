@@ -28,6 +28,9 @@ foreach (kit_promotor_eventos($conn) as $ev) {
     foreach (kit_promotor_archivos($conn, $kitEventoId, 'imagen') as $a) $kitImagenes[] = ['titulo' => $a['titulo'] ?: 'Imagen', 'url' => $kitUrl($a['ruta'])];
     $kitDocumentos = kit_promotor_archivos($conn, $kitEventoId, 'documento');
     $kitPct = rtrim(rtrim(number_format((float) $kitEvento['comision_pct'], 2), '0'), '.');
+    // Piezas generadas en automático desde la landing, con QR del enlace personal.
+    $kitInfo = kit_promotor_landing($conn, $kitEvento, $kitVars);
+    $kitImgGenerada = $kitInfo['imagen'] !== '' ? $kitUrl($kitInfo['imagen']) : '';
 ?>
 <div class="card border-0 shadow-sm mb-4" id="kitFicha" style="border-radius:16px;">
   <div class="card-body">
@@ -47,8 +50,8 @@ foreach (kit_promotor_eventos($conn) as $ev) {
 
     <ul class="nav nav-pills nav-fill flex-nowrap mb-3 bg-light rounded-pill p-1" role="tablist">
       <li class="nav-item" role="presentation"><button class="nav-link active rounded-pill" data-bs-toggle="pill" data-bs-target="#kitTabWhatsapp" type="button" role="tab">WhatsApp</button></li>
-      <li class="nav-item" role="presentation"><button class="nav-link rounded-pill" data-bs-toggle="pill" data-bs-target="#kitTabImagenes" type="button" role="tab">Imágenes <span class="badge bg-secondary"><?= count($kitImagenes) ?></span></button></li>
-      <li class="nav-item" role="presentation"><button class="nav-link rounded-pill" data-bs-toggle="pill" data-bs-target="#kitTabDocumentos" type="button" role="tab">Documentos <span class="badge bg-secondary"><?= count($kitDocumentos) ?></span></button></li>
+      <li class="nav-item" role="presentation"><button class="nav-link rounded-pill" data-bs-toggle="pill" data-bs-target="#kitTabImagenes" type="button" role="tab">Imágenes <span class="badge bg-secondary"><?= count($kitImagenes) + 3 ?></span></button></li>
+      <li class="nav-item" role="presentation"><button class="nav-link rounded-pill" data-bs-toggle="pill" data-bs-target="#kitTabDocumentos" type="button" role="tab">Documentos <span class="badge bg-secondary"><?= count($kitDocumentos) + 1 ?></span></button></li>
     </ul>
     <style>#kitFicha .nav-pills .nav-link{color:#333;white-space:nowrap}@media (max-width:575px){#kitFicha .nav-pills .nav-link{padding:.4rem .5rem;font-size:.85rem}}#kitFicha .nav-pills .nav-link.active{background:#fff;color:#111;font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.12)}</style>
 
@@ -70,7 +73,23 @@ foreach (kit_promotor_eventos($conn) as $ev) {
       </div>
 
       <div class="tab-pane fade" id="kitTabImagenes" role="tabpanel">
-        <?php if (!$kitImagenes): ?><p class="text-muted small mb-0">Este evento todavía no tiene imágenes.</p><?php endif; ?>
+        <div class="small fw-semibold mb-1">✨ Generadas para ti, con tu QR</div>
+        <p class="small text-muted mb-2">Hechas en automático con la información <?= $kitInfo['hay_landing'] ? 'de la landing del evento' : 'del evento' ?>. El QR lleva a tu enlace personal: lo que se compre por ahí te genera comisión.</p>
+        <div class="row g-3 mb-4" id="kitGeneradas">
+          <?php foreach ([['historia', 'Historia / estado (1080×1920)', '9/16'], ['post', 'Post cuadrado (1080×1080)', '1/1'], ['qr', 'Solo tu QR (PNG)', '1/1']] as [$gid, $gtit, $gratio]): ?>
+            <div class="col-6 col-md-4">
+              <div class="border rounded p-2 h-100 d-flex flex-column" style="border-color:#f6c500 !important;">
+                <canvas class="w-100 rounded mb-2 bg-light pf-kit-canvas" data-pieza="<?= $gid ?>" style="aspect-ratio:<?= $gratio ?>;"></canvas>
+                <div class="small mb-2"><?= $gtit ?></div>
+                <div class="d-flex gap-1 mt-auto">
+                  <button type="button" class="btn btn-sm btn-dark flex-grow-1 pf-kit-gen-descargar" data-pieza="<?= $gid ?>"><i class="bi bi-download"></i> Descargar</button>
+                  <button type="button" class="btn btn-sm btn-outline-success d-none pf-kit-gen-compartir" data-pieza="<?= $gid ?>" title="Compartir con el mensaje elegido"><i class="bi bi-share"></i></button>
+                </div>
+              </div>
+            </div>
+          <?php endforeach; ?>
+        </div>
+        <?php if ($kitImagenes): ?><div class="small fw-semibold mb-2">Imágenes del evento</div><?php endif; ?>
         <div class="row g-3">
           <?php foreach ($kitImagenes as $img): ?>
             <div class="col-6 col-md-4">
@@ -88,8 +107,11 @@ foreach (kit_promotor_eventos($conn) as $ev) {
       </div>
 
       <div class="tab-pane fade" id="kitTabDocumentos" role="tabpanel">
-        <?php if (!$kitDocumentos): ?><p class="text-muted small mb-0">Este evento todavía no tiene documentos.</p><?php endif; ?>
         <ul class="list-group">
+          <li class="list-group-item d-flex justify-content-between align-items-center gap-2" style="background:#fffbea;">
+            <span class="small">✨ <strong>Volante con tu QR</strong> <span class="text-muted">(PDF, generado <?= $kitInfo['hay_landing'] ? 'desde la landing' : 'con los datos del evento' ?>)</span></span>
+            <a href="kit_volante.php?evento=<?= $kitEventoId ?>" target="_blank" class="btn btn-sm btn-dark flex-none"><i class="bi bi-file-earmark-pdf"></i> Abrir y guardar PDF</a>
+          </li>
           <?php foreach ($kitDocumentos as $d): $du = $kitUrl($d['ruta']); ?>
             <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
               <span class="small text-truncate">📄 <?= $kitH($d['titulo'] ?: basename($d['ruta'])) ?> <span class="text-muted">(<?= strtoupper(pathinfo($d['ruta'], PATHINFO_EXTENSION)) ?>)</span></span>
@@ -104,7 +126,13 @@ foreach (kit_promotor_eventos($conn) as $ev) {
     </div>
   </div>
 </div>
-<script type="application/json" id="kitDatos"><?= json_encode(['mensajes' => $kitMensajes, 'enlace' => $kitEnlace], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
+<script type="application/json" id="kitDatos"><?= json_encode(['mensajes' => $kitMensajes, 'enlace' => $kitEnlace, 'pieza' => [
+    'titular' => $kitInfo['titular'], 'puntos' => array_slice($kitInfo['puntos'], 0, 3), 'imagen' => $kitImgGenerada,
+    'fechas' => $kitVars['{fechas}'], 'dias' => $kitVars['{dias}'], 'hora' => $kitVars['{hora}'], 'modalidad' => $kitVars['{modalidad}'],
+    'invita' => (string) (current_user()['username'] ?? ''), 'slug' => (string) $kitEvento['slug'],
+]], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="<?= $kitH(rtrim(BASE_URL, '/')) ?>/assets/kit_promotor_piezas.js?v=1"></script>
 <script>
 (function () {
   var datos = JSON.parse(document.getElementById('kitDatos').textContent);

@@ -165,3 +165,104 @@ function kit_promotor_enlace(array $ev, string $codigo): string
 {
     return rtrim(SITE_URL, '/') . '/index.php?action=evento&slug=' . urlencode((string) $ev['slug']) . '&ref=' . urlencode($codigo);
 }
+
+/**
+ * Landing de venta del evento (eventos.landing_page_id, o una landing ligada
+ * con item_tipo='evento'), o null. Prefiere la activa.
+ */
+function kit_promotor_landing_fila(mysqli $conn, array $ev): ?array
+{
+    $id = (int) ($ev['landing_page_id'] ?? 0);
+    $eid = (int) $ev['id'];
+    $fila = $conn->query(
+        "SELECT * FROM landing_pages
+         WHERE " . ($id ? "id = {$id} OR " : '') . "(item_tipo = 'evento' AND item_id = {$eid})
+         ORDER BY " . ($id ? "(id = {$id}) DESC, " : '') . "activo DESC, updated_at DESC LIMIT 1"
+    )->fetch_assoc();
+    return $fila ?: null;
+}
+
+/**
+ * Lo que dice la landing, en piezas listas para el volante y las imágenes del
+ * kit: titular, subtítulo, puntos (beneficios/listas) y secciones (título +
+ * párrafo). Si no hay landing, se arma con los datos del evento. Las
+ * variables de plantilla ([titulo], [fecha_inicio]…) se llenan con los datos
+ * del evento; las que no aplican se quitan.
+ */
+function kit_promotor_landing(mysqli $conn, array $ev, array $vars): array
+{
+    $landing = kit_promotor_landing_fila($conn, $ev);
+    $limpiar = static function (string $t): string {
+        $t = html_entity_decode(strip_tags($t), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $t = preg_replace('/\[[a-z_]+(?::[^\]]*)?\]/iu', '', $t);
+        return trim(preg_replace('/\s+/u', ' ', $t));
+    };
+    $mapa = [
+        '[titulo]' => $vars['{titulo}'], '[fecha_inicio]' => $vars['{fechas}'] . ', ' . $vars['{hora}'],
+        '[hora_inicio]' => $vars['{hora}'], '[horario]' => $vars['{hora}'], '[precio]' => $vars['{precio}'],
+        '[precio_actual]' => $vars['{precio}'], '[precio_regular]' => $vars['{precio}'],
+    ];
+    $salida = ['hay_landing' => (bool) $landing, 'titular' => '', 'subtitulo' => '', 'puntos' => [], 'secciones' => [], 'imagen' => ''];
+
+    $html = '';
+    if ($landing) {
+        $salida['imagen'] = (string) ($landing['seo_imagen'] ?? '');
+        if (($landing['modo'] ?? 'html') === 'dinamica' && trim((string) $landing['contenido_html']) === '') {
+            // Editor de bloques: se arma un HTML equivalente para leerlo igual.
+            foreach (json_decode((string) ($landing['contenido_json'] ?? '[]'), true) ?: [] as $b) {
+                $t = htmlspecialchars((string) ($b['titulo'] ?? ''));
+                $c = (string) ($b['contenido'] ?? '');
+                if (($b['tipo'] ?? '') === 'hero') { $html .= "<h1>{$t}</h1><p>" . $c . '</p>'; continue; }
+                if (in_array($b['tipo'] ?? '', ['beneficios', 'faq'], true)) {
+                    $html .= "<h2>{$t}</h2><ul>";
+                    foreach (preg_match('/<\w+\b/', $c) ? [$c] : preg_split('/\R/u', $c) as $linea) $html .= '<li>' . $linea . '</li>';
+                    $html .= '</ul>';
+                    continue;
+                }
+                if (in_array($b['tipo'] ?? '', ['texto', 'cta', 'oferta'], true)) $html .= "<h2>{$t}</h2><p>" . $c . '</p>';
+            }
+        } else {
+            $html = (string) $landing['contenido_html'];
+        }
+        $html = strtr($html, $mapa);
+    }
+
+    if ($html !== '') {
+        $dom = new DOMDocument();
+        libxml_use_internal_errors(true);
+        $dom->loadHTML('<?xml encoding="utf-8"?><div>' . $html . '</div>', LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
+        libxml_clear_errors();
+        $xp = new DOMXPath($dom);
+        foreach ($xp->query('//script|//style|//nav|//button|//form|//*[contains(@class,"landing-temporizador")]') as $n) $n->parentNode->removeChild($n);
+        $vistos = [];
+        $ultimoTitulo = null;
+        foreach ($xp->query('//h1|//h2|//h3|//p|//li') as $n) {
+            $t = $limpiar($n->textContent);
+            if ($t === '' || mb_strlen($t) < 3 || isset($vistos[mb_strtolower($t)])) continue;
+            $vistos[mb_strtolower($t)] = true;
+            $tag = strtolower($n->nodeName);
+            if ($tag === 'h1' && $salida['titular'] === '') { $salida['titular'] = mb_strimwidth($t, 0, 110, '…'); continue; }
+            if ($tag === 'li') { if (count($salida['puntos']) < 8 && mb_strlen($t) <= 160) $salida['puntos'][] = $t; continue; }
+            if (in_array($tag, ['h2', 'h3'], true)) { $ultimoTitulo = mb_strimwidth($t, 0, 90, '…'); continue; }
+            // párrafo
+            if ($salida['subtitulo'] === '' && mb_strlen($t) >= 25) { $salida['subtitulo'] = mb_strimwidth($t, 0, 220, '…'); continue; }
+            if ($ultimoTitulo !== null && count($salida['secciones']) < 4 && mb_strlen($t) >= 25) {
+                $salida['secciones'][] = ['titulo' => $ultimoTitulo, 'texto' => mb_strimwidth($t, 0, 240, '…')];
+                $ultimoTitulo = null;
+            }
+        }
+        if (!$salida['imagen']) {
+            $img = $xp->query('//img[@src]')->item(0);
+            if ($img) $salida['imagen'] = (string) $img->getAttribute('src');
+        }
+    }
+    if ($landing && trim((string) ($landing['seo_descripcion'] ?? '')) !== '') $salida['subtitulo'] = trim((string) $landing['seo_descripcion']);
+    if ($salida['titular'] === '') $salida['titular'] = $landing ? (trim((string) ($landing['seo_titulo'] ?? '')) ?: (string) $ev['titulo']) : (string) $ev['titulo'];
+    if ($salida['subtitulo'] === '') $salida['subtitulo'] = mb_strimwidth($limpiar((string) ($ev['descripcion'] ?? '')), 0, 220, '…');
+    if (!$salida['puntos'] && !$salida['secciones']) {
+        $sesiones = $vars['{sesiones}'];
+        $salida['puntos'] = array_values(array_filter([$vars['{dias}'] . ' · ' . $vars['{fechas}'], $vars['{hora}'] . ' (hora del centro de México)', $vars['{modalidad}'], $sesiones]));
+    }
+    if ($salida['imagen'] === '') $salida['imagen'] = (string) ($ev['imagen_portada'] ?? '');
+    return $salida;
+}

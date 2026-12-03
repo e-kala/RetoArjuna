@@ -9,8 +9,8 @@ $usuario = current_user();
 $plataformaUrl = BASE_URL;
 $h = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 $registro = $plataformaUrl . '/index.php?action=registro';
-$videoWeb = 'plataforma/assets/video/arjuna-presentacion-720.mp4?v=2';
-$videoHd = 'plataforma/assets/video/arjuna-presentacion-1080.mp4?v=2';
+$videoWeb = 'plataforma/assets/video/arjuna-presentacion-720.mp4?v=3';
+$videoHd = 'plataforma/assets/video/arjuna-presentacion-1080.mp4?v=3';
 $videoPoster = 'plataforma/assets/video/arjuna-presentacion-poster.jpg?v=2';
 $faq = [
     ['¿Qué es Academia Arjuna?', 'Es una plataforma en español con cursos, eventos en vivo y comunidad para aplicar la sabiduría de la Bhagavad Gita a la vida diaria: decisiones, trabajo, relaciones y propósito. Antes la conocías como Reto Arjuna (retoarjuna.org).'],
@@ -114,7 +114,7 @@ $faq = [
               <span class="fw-bold">¿Qué es Academia Arjuna? · 1 min</span>
             </button>
           </div>
-          <p class="small text-muted mt-2 mb-0">Video de propuesta generado con las imágenes del sitio. <a href="<?= $h($videoHd) ?>" download>Descargar en HD</a> para redes.</p>
+          <p class="small text-muted mt-2 mb-0">Video de propuesta con las imágenes del sitio, narración con la voz de IA de la plataforma y música original. <a href="<?= $h($videoHd) ?>" download>Descargar en HD</a> para redes.</p>
         </div>
       </div>
     </div>

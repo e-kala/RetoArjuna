@@ -126,3 +126,37 @@ function pf_compartir_bloque_landing(array $landing): string
     </div>
     <?php return (string) ob_get_clean();
 }
+
+/**
+ * Landing activa de un curso/evento/producto: la vinculada por
+ * landing_page_id (cursos/eventos) o la que apunta al contenido desde la
+ * propia landing (landing_pages.item_tipo/item_id; así se vinculan los
+ * productos). Devuelve ['slug' => …, 'titulo' => …] o null.
+ */
+function pf_landing_de_contenido(mysqli $conn, string $tipo, int $id, ?int $landingPageId = null): ?array
+{
+    static $cache = [];
+    $clave = $tipo . ':' . $id . ':' . (int) $landingPageId;
+    if (array_key_exists($clave, $cache)) return $cache[$clave];
+    $fila = null;
+    if ($landingPageId) {
+        $s = $conn->prepare('SELECT slug, titulo FROM landing_pages WHERE id = ? AND activo = 1 LIMIT 1');
+        $s->bind_param('i', $landingPageId); $s->execute(); $fila = $s->get_result()->fetch_assoc() ?: null; $s->close();
+    }
+    if (!$fila) {
+        try {
+            $s = $conn->prepare('SELECT slug, titulo FROM landing_pages WHERE item_tipo = ? AND item_id = ? AND activo = 1 ORDER BY updated_at DESC LIMIT 1');
+            $s->bind_param('si', $tipo, $id); $s->execute(); $fila = $s->get_result()->fetch_assoc() ?: null; $s->close();
+        } catch (Throwable $e) { $fila = null; } // instalación sin columnas item_tipo/item_id
+    }
+    return $cache[$clave] = $fila;
+}
+
+/** Botón «Ver landing» junto a Compartir/Editar (solo si el contenido tiene landing activa). */
+function pf_ver_landing_boton(mysqli $conn, string $tipo, int $id, ?int $landingPageId = null): void
+{
+    $landing = pf_landing_de_contenido($conn, $tipo, $id, $landingPageId);
+    if (!$landing || (string) $landing['slug'] === '') return;
+    $url = BASE_URL . '/index.php?action=landing&slug=' . rawurlencode((string) $landing['slug']);
+    echo '<a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '" class="btn btn-outline-secondary btn-sm" target="_blank" rel="noopener" title="Abre la página de venta en otra pestaña"><i class="bi bi-window"></i> Ver landing</a>';
+}

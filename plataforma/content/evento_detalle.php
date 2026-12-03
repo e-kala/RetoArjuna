@@ -244,6 +244,7 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
     <?php if ($esAdminEvento): ?>
       <a href="panel/admin/contenido_form.php?tipo=evento&id=<?= $eventoId ?>" class="btn btn-outline-secondary btn-sm"><i class="bi bi-pencil-square"></i> Editar</a>
     <?php endif; ?>
+    <?php pf_ver_landing_boton($conn, 'evento', $eventoId, (int) ($evento['landing_page_id'] ?? 0) ?: null); ?>
   </div>
   <div class="d-flex flex-wrap align-items-center gap-1 my-2">
     <?php if ((int) ($evento['recurrencia_activa'] ?? 0) === 1): ?>

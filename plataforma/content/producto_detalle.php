@@ -66,6 +66,10 @@ if ($usuario && !$adquirido && !$agotado && ($_GET['auto'] ?? '') === '1') {
         <h1 class="mb-0"><?= htmlspecialchars($producto['nombre']) ?></h1>
         <?php pf_contenido_like_boton($conn, 'producto', $productoId, $usuario); ?>
         <?php pf_compartir_boton(pf_compartir_ruta($conn, 'producto', (string) $producto['slug']), (string) $producto['nombre'], (string) $producto['slug']); ?>
+        <?php if ($esAdminProducto): ?>
+          <a href="panel/admin/producto_form.php?id=<?= (int) $productoId ?>" class="btn btn-outline-secondary btn-sm"><i class="bi bi-pencil-square"></i> Editar</a>
+        <?php endif; ?>
+        <?php pf_ver_landing_boton($conn, 'producto', (int) $productoId); ?>
       </div>
       <span class="badge mb-3" style="background:#f7931e;"><?= $producto['tipo'] === 'fisico' ? 'Físico' : 'Digital' ?></span>
       <?php if ($adquirido): ?>

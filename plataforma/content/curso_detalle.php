@@ -239,6 +239,7 @@ $respuestasCurso = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : [];
           <?php if ($esAdminCurso): ?>
             <a href="panel/admin/contenido_form.php?tipo=curso&id=<?= $cursoId ?>" class="btn btn-outline-secondary btn-sm"><i class="bi bi-pencil-square"></i> Editar</a>
           <?php endif; ?>
+          <?php pf_ver_landing_boton($conn, 'curso', $cursoId, (int) ($curso['landing_page_id'] ?? 0) ?: null); ?>
         </div>
       </div>
 

@@ -20,6 +20,22 @@ function comisiones_asegurar_esquema(mysqli $conn): void
     foreach ($sql as $consulta) {
         if (!$conn->query($consulta)) throw new RuntimeException('No se pudo preparar el sistema de comisiones: '.$conn->error);
     }
+    // Comisión específica por contenido (2026-12-03): switch + % + vigencia, y
+    // la general con su propio switch. Antes, comision_reglas.activo=0 quería
+    // decir «este contenido no genera comisión»; ahora `activo` es el switch de
+    // la específica y la exclusión vive en `excluir` — migración de una sola
+    // vez al crear esa columna, para no cambiar lo ya configurado.
+    $teniaExcluir=(bool)$conn->query("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='comision_reglas' AND COLUMN_NAME='excluir'")->fetch_row();
+    foreach ([
+        "ALTER TABLE comision_reglas ADD COLUMN IF NOT EXISTS excluir TINYINT(1) NOT NULL DEFAULT 0",
+        "ALTER TABLE comision_reglas ADD COLUMN IF NOT EXISTS vigencia_desde DATETIME NULL",
+        "ALTER TABLE comision_reglas ADD COLUMN IF NOT EXISTS vigencia_hasta DATETIME NULL",
+        "ALTER TABLE comision_reglas ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
+        "ALTER TABLE comision_config ADD COLUMN IF NOT EXISTS general_activa TINYINT(1) NOT NULL DEFAULT 1",
+    ] as $consulta) {
+        if (!$conn->query($consulta)) throw new RuntimeException('No se pudo preparar el sistema de comisiones: '.$conn->error);
+    }
+    if(!$teniaExcluir)$conn->query('UPDATE comision_reglas SET excluir=1 WHERE activo=0');
     $regla=$conn->query("SELECT DELETE_RULE FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='comisiones' AND CONSTRAINT_NAME='fk_comisiones_pago'")->fetch_assoc();
     if(($regla['DELETE_RULE']??'')!=='SET NULL'){$conn->query('ALTER TABLE comisiones DROP FOREIGN KEY fk_comisiones_pago');$conn->query('ALTER TABLE comisiones ADD CONSTRAINT fk_comisiones_pago FOREIGN KEY (pago_id) REFERENCES pagos(id) ON DELETE SET NULL');}
     $listo = true;
@@ -88,11 +104,61 @@ function comisiones_promotor_atribuido(mysqli $conn, int $compradorId): ?array
     $s=$conn->prepare("SELECT p.* FROM comision_promotores p JOIN comision_config c ON c.id=1 WHERE p.codigo=? AND p.estado='activo' AND p.usuario_id<>? AND c.activo=1");$s->bind_param('si',$codigo,$compradorId);$s->execute();$fila=$s->get_result()->fetch_assoc();$s->close();return $fila?:null;
 }
 
+function comisiones_regla(mysqli $conn, string $tipo, int $itemId): ?array
+{
+    comisiones_asegurar_esquema($conn);
+    $s=$conn->prepare('SELECT * FROM comision_reglas WHERE tipo=? AND item_id=?');$s->bind_param('si',$tipo,$itemId);$s->execute();$r=$s->get_result()->fetch_assoc();$s->close();
+    return $r?:null;
+}
+
+/** Estado de la específica: 'apagada' | 'programada' | 'vigente' | 'vencida' | 'excluido'. */
+function comisiones_regla_estado(?array $r): string
+{
+    if(!$r)return 'apagada';
+    if((int)$r['excluir'])return 'excluido';
+    if(!(int)$r['activo'])return 'apagada';
+    $ahora=date('Y-m-d H:i:s');
+    if(!empty($r['vigencia_desde'])&&$ahora<$r['vigencia_desde'])return 'programada';
+    if(!empty($r['vigencia_hasta'])&&$ahora>$r['vigencia_hasta'])return 'vencida';
+    return 'vigente';
+}
+
+/**
+ * % de comisión de un contenido, o null si no genera. Orden:
+ * programa apagado → null; «Sin comisión» (excluir) → null; específica
+ * activa y dentro de su vigencia → su %; si no, la general (si su switch
+ * está activo) → % general; si no → null.
+ */
 function comisiones_porcentaje(mysqli $conn, string $tipo, int $itemId): ?float
 {
     $cfg=comisiones_config($conn);if(!(int)$cfg['activo'])return null;
-    $s=$conn->prepare('SELECT activo,porcentaje FROM comision_reglas WHERE tipo=? AND item_id=?');$s->bind_param('si',$tipo,$itemId);$s->execute();$r=$s->get_result()->fetch_assoc();$s->close();
-    if($r&&!(int)$r['activo'])return null;return (float)($r&&$r['porcentaje']!==null?$r['porcentaje']:$cfg['porcentaje_default']);
+    $r=comisiones_regla($conn,$tipo,$itemId);$estado=comisiones_regla_estado($r);
+    if($estado==='excluido')return null;
+    if($estado==='vigente')return (float)($r['porcentaje']!==null?$r['porcentaje']:$cfg['porcentaje_default']);
+    return (int)($cfg['general_activa']??1)?(float)$cfg['porcentaje_default']:null;
+}
+
+/** Valida los campos com_* (bloque de comisión específica); '' si todo bien. */
+function comisiones_regla_validar_post(array $post): string
+{
+    if(!isset($post['com_especifica']))return '';
+    $pct=trim((string)($post['com_pct']??''));
+    if($pct===''||!is_numeric($pct)||(float)$pct<0||(float)$pct>100)return 'La comisión específica necesita un porcentaje entre 0 y 100.';
+    $d=trim((string)($post['com_desde']??''));$h=trim((string)($post['com_hasta']??''));
+    if($d!==''&&$h!==''&&$h<=$d)return 'La vigencia de la comisión específica debe terminar después de empezar.';
+    return '';
+}
+
+/** Guarda los campos com_* para un contenido (no crea fila si no hay nada que guardar). */
+function comisiones_regla_guardar_post(mysqli $conn, string $tipo, int $itemId, array $post): void
+{
+    if(!in_array($tipo,['curso','evento','producto','membresia'],true)||$itemId<=0||!array_key_exists('com_presente',$post))return;
+    $activo=isset($post['com_especifica'])?1:0;$excluir=isset($post['com_excluir'])?1:0;
+    $pct=trim((string)($post['com_pct']??''));$pct=$pct===''?null:min(100,max(0,(float)$pct));
+    $d=str_replace('T',' ',trim((string)($post['com_desde']??'')))?:null;$h=str_replace('T',' ',trim((string)($post['com_hasta']??'')))?:null;
+    if(!$activo&&!$excluir&&!comisiones_regla($conn,$tipo,$itemId))return;
+    $s=$conn->prepare('INSERT INTO comision_reglas(tipo,item_id,activo,excluir,porcentaje,vigencia_desde,vigencia_hasta) VALUES(?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE activo=VALUES(activo),excluir=VALUES(excluir),porcentaje=VALUES(porcentaje),vigencia_desde=VALUES(vigencia_desde),vigencia_hasta=VALUES(vigencia_hasta)');
+    $s->bind_param('siiidss',$tipo,$itemId,$activo,$excluir,$pct,$d,$h);$s->execute();$s->close();
 }
 
 function comisiones_vincular_pago(mysqli $conn, int $pagoId): void

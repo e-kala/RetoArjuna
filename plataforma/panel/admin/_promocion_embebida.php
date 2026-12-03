@@ -1,6 +1,17 @@
 <?php
 // Bloque reutilizable dentro de curso/evento/producto. Espera:
 // $promocionEmbebida (array), $promocionTipoItem (string).
+// Incluye también la «Comisión específica para promotores» (campos en
+// _comision_especifica_campos.php; se guarda desde promocion_embebida_guardar()).
+require_once __DIR__ . '/../../backend/comisiones.php';
+$comCfg = comisiones_config($conn);
+$comRegla = !empty($id) ? comisiones_regla($conn, $promocionTipoItem, (int) $id) : null;
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['com_presente'])) { // volvió con error: conservar lo escrito
+    $comRegla = ['activo' => isset($_POST['com_especifica']) ? 1 : 0, 'excluir' => isset($_POST['com_excluir']) ? 1 : 0,
+        'porcentaje' => trim((string) ($_POST['com_pct'] ?? '')) === '' ? null : (float) $_POST['com_pct'],
+        'vigencia_desde' => str_replace('T', ' ', (string) ($_POST['com_desde'] ?? '')) ?: null, 'vigencia_hasta' => str_replace('T', ' ', (string) ($_POST['com_hasta'] ?? '')) ?: null];
+}
+$comEstado = comisiones_regla_estado($comRegla);
 $pe = $promocionEmbebida;
 $promoCamposDeshabilitados = empty($pe['activo']);
 $precioRegularOferta = (float) ($promocionPrecioRegular ?? 0);
@@ -11,7 +22,7 @@ if (!empty($pe['id']) || !empty($pe['valor'])) {
         : round($precioRegularOferta * (1 - ((float) $pe['valor'] / 100)), 2);
 }
 ?>
-<details class="col-12 pf-editor-collapsible" <?= !empty($pe['activo']) ? 'open' : '' ?>>
+<details class="col-12 pf-editor-collapsible" <?= !empty($pe['activo']) || $comEstado !== 'apagada' ? 'open' : '' ?>>
   <summary><strong>🏷️ Promoción pública o preventa</strong><span>Descuento visible para todo el público</span></summary>
   <div class="row g-3 p-3 pt-2">
     <div class="col-12 form-check form-switch ms-2">
@@ -46,6 +57,15 @@ if (!empty($pe['id']) || !empty($pe['valor'])) {
       </div>
       <div class="form-text mt-2">Así se verá el precio en detalle, landing y checkout. En preventa, quienes compren reciben automáticamente los módulos conforme se publiquen.</div>
     </div>
+  </div>
+  <div class="row g-3 p-3 pt-3 mx-0 border-top" id="comisionEspecifica">
+    <div class="col-12 d-flex flex-wrap align-items-center gap-2">
+      <strong>💸 Comisión específica para promotores</strong>
+      <?php $comEtiquetas = ['apagada' => ['Usa la general', '#6c757d'], 'vigente' => ['Específica vigente', '#198754'], 'programada' => ['Específica programada', '#0d6efd'], 'vencida' => ['Específica vencida: usa la general', '#b35c00'], 'excluido' => ['Sin comisión', '#dc3545']]; ?>
+      <span class="badge" style="background:<?= $comEtiquetas[$comEstado][1] ?>;color:#fff;"><?= $comEtiquetas[$comEstado][0] ?></span>
+      <a href="comisiones.php#reg" class="small ms-auto" target="_blank">Ver todas en Comisiones</a>
+    </div>
+    <?php $comIdPrefijo = 'comForm'; include __DIR__ . '/_comision_especifica_campos.php'; ?>
   </div>
 </details>
 <script>

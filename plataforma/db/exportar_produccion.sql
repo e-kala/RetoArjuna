@@ -2699,6 +2699,24 @@ CREATE TABLE IF NOT EXISTS `kit_promotor_volantes` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 ;
 
+-- Kit de promotor: documentos PDF armados por el admin (backend/kit_promotor.php, 2026-12-03)
+CREATE TABLE IF NOT EXISTS `kit_promotor_docs` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `tipo` enum('curso','evento','producto') NOT NULL,
+  `item_id` int(10) unsigned NOT NULL,
+  `titulo` varchar(160) NOT NULL,
+  `html` mediumtext NOT NULL,
+  `opciones` text DEFAULT NULL,
+  `activo` tinyint(1) NOT NULL DEFAULT 1,
+  `orden` smallint(6) NOT NULL DEFAULT 0,
+  `updated_by` int(10) unsigned DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_kit_docs_item` (`tipo`,`item_id`,`activo`,`orden`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+
 -- Ver como cuenta de prueba: bitácora (backend/ver_como.php, 2026-12-03)
 CREATE TABLE IF NOT EXISTS `admin_ver_como_log` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,

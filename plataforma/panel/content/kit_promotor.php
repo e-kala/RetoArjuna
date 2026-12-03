@@ -28,6 +28,7 @@ $kitEvento = kit_promotor_item($conn, $kitTipo, $kitEventoId);
     if (!empty($kitEvento['imagen_portada'])) $kitImagenes[] = ['titulo' => 'Portada', 'url' => $kitUrl((string) $kitEvento['imagen_portada'])];
     foreach (kit_promotor_archivos($conn, $kitTipo, $kitEventoId, 'imagen') as $a) $kitImagenes[] = ['titulo' => $a['titulo'] ?: 'Imagen', 'url' => $kitUrl($a['ruta'])];
     $kitDocumentos = kit_promotor_archivos($conn, $kitTipo, $kitEventoId, 'documento');
+    $kitDocsGen = kit_promotor_docs($conn, $kitTipo, $kitEventoId, true); // documentos PDF armados por el admin
     $kitPct = rtrim(rtrim(number_format((float) $kitEvento['comision_pct'], 2), '0'), '.');
     // Piezas generadas en automático desde la landing, con QR del enlace personal.
     $kitInfo = kit_promotor_landing($conn, $kitEvento, $kitVars);
@@ -52,7 +53,7 @@ $kitEvento = kit_promotor_item($conn, $kitTipo, $kitEventoId);
     <ul class="nav nav-pills nav-fill flex-nowrap mb-3 bg-light rounded-pill p-1" role="tablist">
       <li class="nav-item" role="presentation"><button class="nav-link active rounded-pill" data-bs-toggle="pill" data-bs-target="#kitTabWhatsapp" type="button" role="tab">WhatsApp</button></li>
       <li class="nav-item" role="presentation"><button class="nav-link rounded-pill" data-bs-toggle="pill" data-bs-target="#kitTabImagenes" type="button" role="tab">Imágenes <span class="badge bg-secondary"><?= count($kitImagenes) + 3 ?></span></button></li>
-      <li class="nav-item" role="presentation"><button class="nav-link rounded-pill" data-bs-toggle="pill" data-bs-target="#kitTabDocumentos" type="button" role="tab">Documentos <span class="badge bg-secondary"><?= count($kitDocumentos) + 1 ?></span></button></li>
+      <li class="nav-item" role="presentation"><button class="nav-link rounded-pill" data-bs-toggle="pill" data-bs-target="#kitTabDocumentos" type="button" role="tab">Documentos <span class="badge bg-secondary"><?= count($kitDocumentos) + count($kitDocsGen) + 1 ?></span></button></li>
     </ul>
     <style>#kitFicha .nav-pills .nav-link{color:#333;white-space:nowrap}@media (max-width:575px){#kitFicha .nav-pills .nav-link{padding:.4rem .5rem;font-size:.85rem}}#kitFicha .nav-pills .nav-link.active{background:#fff;color:#111;font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.12)}</style>
 
@@ -113,6 +114,12 @@ $kitEvento = kit_promotor_item($conn, $kitTipo, $kitEventoId);
             <span class="small">✨ <strong>Volante con tu QR</strong> <span class="text-muted">(PDF, generado <?= $kitInfo['hay_landing'] ? 'desde la landing' : 'con los datos del ' . $kitTipoTxt ?>)</span></span>
             <a href="kit_volante.php?tipo=<?= $kitTipo ?>&amp;id=<?= $kitEventoId ?>" target="_blank" class="btn btn-sm btn-dark flex-none"><i class="bi bi-file-earmark-pdf"></i> Abrir y guardar PDF</a>
           </li>
+          <?php foreach ($kitDocsGen as $dg): ?>
+            <li class="list-group-item d-flex justify-content-between align-items-center gap-2" style="background:#fffbea;">
+              <span class="small">📘 <strong><?= $kitH(kit_promotor_render((string) $dg['titulo'], $kitVars)) ?></strong> <span class="text-muted">(PDF con tu QR)</span></span>
+              <a href="kit_documento.php?doc=<?= (int) $dg['id'] ?>" target="_blank" class="btn btn-sm btn-dark flex-none"><i class="bi bi-file-earmark-pdf"></i> Abrir y guardar PDF</a>
+            </li>
+          <?php endforeach; ?>
           <?php foreach ($kitDocumentos as $d): $du = $kitUrl($d['ruta']); ?>
             <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
               <span class="small text-truncate">📄 <?= $kitH($d['titulo'] ?: basename($d['ruta'])) ?> <span class="text-muted">(<?= strtoupper(pathinfo($d['ruta'], PATHINFO_EXTENSION)) ?>)</span></span>

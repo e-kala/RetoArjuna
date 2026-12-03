@@ -29,10 +29,13 @@ if ($esPrevia) {
 }
 
 $enlace = kit_promotor_enlace($evento, (string) $promotor['codigo']);
-$vars = kit_promotor_variables($conn, $evento, $enlace);
+$vars = kit_promotor_variables_pdf($conn, $evento, kit_promotor_variables($conn, $evento, $enlace), (string) (current_user()['username'] ?? ''), (string) $promotor['codigo']);
 $edicion = $esPrevia ? kit_promotor_volante_desde_post($_POST, kit_promotor_volante_imagenes($conn, $evento)) : null;
 $vol = kit_promotor_volante($conn, $evento, $vars, $edicion);
 $h = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+// Texto del volante: escapado, con saltos de línea y {qr} → QR personal en línea.
+$t = static fn($v) => str_replace('{qr}', '<span class="qr-inline" aria-label="Código QR personal"></span>', nl2br(htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'), false));
+$qrLado = ['chico' => '1.4in', 'mediano' => '1.9in', 'grande' => '2.5in'][$vol['qr_tam'] ?? 'mediano'] ?? '1.9in';
 $urlImg = static fn(string $r) => $r === '' ? '' : (preg_match('#^https?://#', $r) ? $r : rtrim(BASE_URL, '/') . '/' . ltrim($r, '/'));
 $imagen = $urlImg($vol['imagen']);
 $nombrePromotor = $vol['invita'] ? (string) (current_user()['username'] ?? '') : '';
@@ -72,7 +75,9 @@ $llamado = $vol['llamado'];
   .secciones h2 { font-size: 15px; margin: 0 0 4px; }
   .secciones p { font-size: 13px; line-height: 1.4; margin: 0; color: #444; }
   .pie { display: flex; align-items: center; gap: .3in; padding: .25in .5in; background: #171717; color: #fff; }
-  .qr { background: #fff; padding: 10px; border-radius: 12px; width: 1.9in; height: 1.9in; flex: none; }
+  .qr { background: #fff; padding: 10px; border-radius: 12px; width: <?= $qrLado ?>; height: <?= $qrLado ?>; flex: none; }
+  .qr-inline { display: inline-block; vertical-align: middle; width: 1.1in; height: 1.1in; background: #fff; padding: 4px; border-radius: 6px; margin: 4px 0; }
+  .qr-inline svg { width: 100%; height: 100%; display: block; }
   .qr svg { width: 100%; height: 100%; display: block; }
   .pie strong { display: block; font-size: 22px; margin-bottom: 4px; color: #f6c500; }
   .pie .enlace { font-size: 11px; word-break: break-all; opacity: .8; margin-top: 8px; }
@@ -92,24 +97,24 @@ $llamado = $vol['llamado'];
   <a class="btn-volver" href="dashboard.php?action=comisiones&amp;kit_tipo=<?= $tipo ?>&amp;kit=<?= $eventoId ?>">← Volver al kit</a>
 </div><?php endif; ?>
 <article class="hoja">
-  <div class="portada" style="<?= $imagen ? 'background-image:url(\'' . $h($imagen) . '\')' : 'background:linear-gradient(135deg,#171717,#5a4300)' ?>"><span class="chip"><?= $h($textos['chip']) ?></span></div>
+  <div class="portada" style="<?= $imagen ? 'background-image:url(\'' . $h($imagen) . '\')' : 'background:linear-gradient(135deg,#171717,#5a4300)' ?>"><span class="chip"><?= $t($textos['chip']) ?></span></div>
   <div class="cuerpo">
-    <h1><?= $h($info['titular']) ?></h1>
-    <?php if ($info['subtitulo'] !== ''): ?><p class="sub"><?= $h($info['subtitulo']) ?></p><?php endif; ?>
+    <h1><?= $t($info['titular']) ?></h1>
+    <?php if ($info['subtitulo'] !== ''): ?><p class="sub"><?= $t($info['subtitulo']) ?></p><?php endif; ?>
     <div class="datos">
-      <?php foreach ($datos as $d): ?><span><?= $h($d) ?></span><?php endforeach; ?>
+      <?php foreach ($datos as $d): ?><span><?= $t($d) ?></span><?php endforeach; ?>
     </div>
     <?php if ($info['puntos']): ?>
-      <ul class="puntos"><?php foreach ($info['puntos'] as $p): ?><li><?= $h($p) ?></li><?php endforeach; ?></ul>
+      <ul class="puntos"><?php foreach ($info['puntos'] as $p): ?><li><?= $t($p) ?></li><?php endforeach; ?></ul>
     <?php endif; ?>
     <?php if ($info['secciones']): ?>
-      <div class="secciones"><?php foreach ($info['secciones'] as $s): ?><div><h2><?= $h($s['titulo']) ?></h2><p><?= $h($s['texto']) ?></p></div><?php endforeach; ?></div>
+      <div class="secciones"><?php foreach ($info['secciones'] as $s): ?><div><h2><?= $t($s['titulo']) ?></h2><p><?= $t($s['texto']) ?></p></div><?php endforeach; ?></div>
     <?php endif; ?>
   </div>
   <footer class="pie">
     <div class="qr" id="qr" aria-label="Código QR de inscripción"></div>
     <div>
-      <strong><?= $h($llamado) ?></strong>
+      <strong><?= $t($llamado) ?></strong>
       <div>Apunta la cámara de tu celular al código para ver todos los detalles.</div>
       <?php if ($nombrePromotor !== ''): ?><div class="invita">Te invita: <b><?= $h($nombrePromotor) ?></b></div><?php endif; ?>
       <div class="enlace"><?= $h($enlaceCorto) ?></div>
@@ -121,7 +126,9 @@ $llamado = $vol['llamado'];
   var cont = document.getElementById('qr');
   if (typeof qrcode !== 'function') { cont.textContent = 'No se pudo generar el QR; usa el enlace de abajo.'; return; }
   var qr = qrcode(0, 'M'); qr.addData(<?= json_encode($enlace, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?>); qr.make();
-  cont.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+  var svg = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+  cont.innerHTML = svg;
+  document.querySelectorAll('.qr-inline').forEach(function (el) { el.innerHTML = svg; }); // {qr} dentro de los textos
 })();
 </script>
 </body>

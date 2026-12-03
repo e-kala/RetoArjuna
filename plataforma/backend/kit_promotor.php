@@ -53,6 +53,21 @@ function kit_promotor_asegurar_esquema(mysqli $conn): void
         $conn->query("ALTER TABLE {$tabla} ADD KEY IF NOT EXISTS idx_kit_{$corto}_item (tipo, item_id)");
         $conn->query("UPDATE {$tabla} SET tipo = 'evento', item_id = evento_id WHERE item_id IS NULL AND evento_id IS NOT NULL");
     }
+    // Documentos PDF armados por el admin (texto con formato + variables + {qr}).
+    $conn->query("CREATE TABLE IF NOT EXISTS kit_promotor_docs (
+        id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        tipo ENUM('curso','evento','producto') NOT NULL,
+        item_id INT UNSIGNED NOT NULL,
+        titulo VARCHAR(160) NOT NULL,
+        html MEDIUMTEXT NOT NULL,
+        opciones TEXT NULL,
+        activo TINYINT(1) NOT NULL DEFAULT 1,
+        orden SMALLINT NOT NULL DEFAULT 0,
+        updated_by INT UNSIGNED NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        KEY idx_kit_docs_item (tipo, item_id, activo, orden)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     // Volante editado por el admin (si no hay fila, el volante sale automático de la landing).
     $conn->query("CREATE TABLE IF NOT EXISTS kit_promotor_volantes (
         tipo ENUM('curso','evento','producto') NOT NULL,
@@ -424,7 +439,7 @@ function kit_promotor_volante_auto(mysqli $conn, array $it, array $vars): array
         'chip' => $textos['chip'], 'titular' => $info['titular'], 'subtitulo' => $info['subtitulo'],
         'datos' => $datos, 'puntos' => $info['puntos'], 'secciones' => $info['secciones'],
         'imagen' => $info['imagen'], 'llamado' => $tipo === 'producto' ? 'Escanea y pídelo' : 'Escanea e inscríbete',
-        'invita' => true,
+        'invita' => true, 'qr_tam' => 'mediano',
     ];
 }
 
@@ -467,6 +482,7 @@ function kit_promotor_volante_desde_post(array $post, array $imagenesPermitidas)
         'datos' => $lineas('datos', 6, 90), 'puntos' => $lineas('puntos', 8, 160), 'secciones' => array_slice($secciones, 0, 4),
         'imagen' => array_key_exists($img, $imagenesPermitidas) ? $img : '',
         'llamado' => $txt('llamado', 40), 'invita' => !empty($post['invita']),
+        'qr_tam' => in_array($post['qr_tam'] ?? '', ['chico', 'mediano', 'grande'], true) ? $post['qr_tam'] : 'mediano',
     ];
 }
 
@@ -483,11 +499,171 @@ function kit_promotor_volante(mysqli $conn, array $it, array $vars, ?array $edic
     if (!$e) return $v;
     $r = static fn($t) => kit_promotor_render((string) $t, $vars);
     foreach (['chip', 'titular', 'subtitulo', 'llamado'] as $k) if (trim((string) ($e[$k] ?? '')) !== '') $v[$k] = $r($e[$k]);
-    foreach (['datos', 'puntos'] as $k) if (isset($e[$k]) && is_array($e[$k])) $v[$k] = array_values(array_filter(array_map($r, $e[$k]), fn($x) => trim($x) !== ''));
+    // En listas, una variable de varias líneas ({temario}) se reparte en varios renglones.
+    foreach (['datos', 'puntos'] as $k) if (isset($e[$k]) && is_array($e[$k])) {
+        $l = [];
+        foreach ($e[$k] as $x) foreach (preg_split('/\R/u', $r($x)) as $y) if (trim($y) !== '') $l[] = trim($y);
+        $v[$k] = $l;
+    }
     if (isset($e['secciones']) && is_array($e['secciones'])) $v['secciones'] = array_map(fn($s) => ['titulo' => $r($s['titulo'] ?? ''), 'texto' => $r($s['texto'] ?? '')], $e['secciones']);
     if (($e['imagen'] ?? '') === 'ninguna') $v['imagen'] = '';
     elseif (($e['imagen'] ?? '') !== '') $v['imagen'] = (string) $e['imagen'];
     if (array_key_exists('invita', $e)) $v['invita'] = (bool) $e['invita'];
+    if (in_array($e['qr_tam'] ?? '', ['chico', 'mediano', 'grande'], true)) $v['qr_tam'] = $e['qr_tam'];
     return $v;
 }
 
+// ---------------------------------------------------------------------
+// Fuentes y variables para los PDFs (volante y documentos). Las fuentes son
+// bloques de contenido que el admin inserta con un clic en el editor; las
+// variables se reemplazan al pintar, con los datos vigentes del contenido y
+// del promotor que descarga. {qr} se convierte en su QR personal.
+// ---------------------------------------------------------------------
+
+/** Texto plano de un HTML (párrafos y listas → saltos de línea). */
+function kit_promotor_texto_plano(string $html): string
+{
+    $html = preg_replace('~<(br|/p|/h[1-6]|/li|/div)\b[^>]*>~i', "$0\n", $html);
+    $t = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    $t = preg_replace('/\[[a-z_]+(?::[^\]]*)?\]/iu', '', $t);
+    $t = preg_replace("/[ \t]+/u", ' ', $t);
+    return trim(preg_replace("/\n\s*\n+/u", "\n", $t));
+}
+
+/** Temario: lecciones publicadas (curso) o sesiones con fecha (evento). Una por línea. */
+function kit_promotor_temario(mysqli $conn, array $it): array
+{
+    if (!in_array($it['_tipo'], ['curso', 'evento'], true)) return [];
+    $col = $it['_tipo'] === 'curso' ? 'curso_id' : 'evento_id';
+    $s = $conn->prepare("SELECT titulo, fecha_sesion FROM lecciones WHERE {$col} = ? AND estado_publicacion = 'publicado' ORDER BY " . ($it['_tipo'] === 'evento' ? 'COALESCE(fecha_sesion, created_at), orden' : 'orden, id') . ' LIMIT 60');
+    $id = (int) $it['id']; $s->bind_param('i', $id); $s->execute(); $filas = $s->get_result()->fetch_all(MYSQLI_ASSOC); $s->close();
+    return array_map(fn($f) => trim((string) $f['titulo']) . (!empty($f['fecha_sesion']) && $it['_tipo'] === 'evento' ? ' — ' . date('j', strtotime($f['fecha_sesion'])) . ' ' . kit_promotor_mes_corto((int) date('n', strtotime($f['fecha_sesion']))) : ''), $filas);
+}
+
+/** Variables de los PDFs: las de mensajes + descripción, temario, landing y promotor. */
+function kit_promotor_variables_pdf(mysqli $conn, array $it, array $vars, string $nombrePromotor, string $codigo): array
+{
+    $info = kit_promotor_landing($conn, $it, $vars);
+    $desc = kit_promotor_texto_plano((string) ($it['descripcion'] ?? ''));
+    return $vars + [
+        '{descripcion}' => $desc,
+        '{temario}' => implode("\n", kit_promotor_temario($conn, $it)),
+        '{landing_titular}' => $info['titular'],
+        '{landing_subtitulo}' => $info['subtitulo'],
+        '{promotor}' => $nombrePromotor,
+        '{codigo}' => $codigo,
+        '{enlace_corto}' => preg_replace('#^https?://(www\.)?#', '', $vars['{enlace}']),
+    ];
+}
+
+/** Catálogo de variables para la ayuda del editor: clave => descripción. */
+function kit_promotor_variables_catalogo(string $tipo): array
+{
+    $base = ['{titulo}' => 'Nombre', '{precio}' => 'Precio', '{descripcion}' => 'Descripción', '{landing_titular}' => 'Titular de la landing', '{landing_subtitulo}' => 'Subtítulo de la landing'];
+    $porTipo = [
+        'evento' => ['{fechas}' => 'Fechas', '{dias}' => 'Días', '{hora}' => 'Horario', '{modalidad}' => 'Modalidad', '{sesiones}' => 'Nº de sesiones', '{temario}' => 'Sesiones (lista)'],
+        'curso' => ['{lecciones}' => 'Nº de lecciones', '{nivel}' => 'Nivel', '{duracion}' => 'Duración', '{modalidad}' => 'Modalidad', '{temario}' => 'Lecciones (lista)'],
+        'producto' => ['{formato}' => 'Formato'],
+    ][$tipo] ?? [];
+    return $base + $porTipo + ['{promotor}' => 'Nombre del promotor', '{codigo}' => 'Código del promotor', '{enlace}' => 'Enlace personal', '{enlace_corto}' => 'Enlace corto', '{qr}' => 'QR personal de referido'];
+}
+
+/**
+ * Bloques de contenido que el admin puede insertar con un clic: descripción,
+ * contenido del evento, temario, titular/subtítulo/puntos/secciones de la
+ * landing y datos clave. Cada uno con versión texto (volante) y HTML (documento).
+ */
+function kit_promotor_fuentes(mysqli $conn, array $it, array $vars): array
+{
+    $e = static fn($t) => htmlspecialchars((string) $t, ENT_QUOTES, 'UTF-8');
+    $lista = static fn(array $l) => '<ul>' . implode('', array_map(fn($x) => '<li>' . $e($x) . '</li>', $l)) . '</ul>';
+    $parrafos = static fn(string $t) => implode('', array_map(fn($x) => '<p>' . $e($x) . '</p>', array_filter(preg_split('/\R/u', $t), fn($x) => trim($x) !== '')));
+    $out = [];
+    $agregar = static function (string $clave, string $etiqueta, string $texto, string $html) use (&$out) {
+        if (trim($texto) !== '') $out[] = ['clave' => $clave, 'etiqueta' => $etiqueta, 'texto' => $texto, 'html' => $html];
+    };
+    $tipoTxt = mb_strtolower(KIT_PROMOTOR_TIPOS[$it['_tipo']] ?? '');
+    $desc = kit_promotor_texto_plano((string) ($it['descripcion'] ?? ''));
+    $agregar('descripcion', 'Descripción del ' . $tipoTxt, $desc, $parrafos($desc));
+    if ($it['_tipo'] === 'evento' && trim((string) ($it['contenido'] ?? '')) !== '') {
+        $c = kit_promotor_texto_plano((string) $it['contenido']);
+        $agregar('contenido', 'Contenido del evento', $c, $parrafos($c));
+    }
+    $tem = kit_promotor_temario($conn, $it);
+    if ($tem) $agregar('temario', $it['_tipo'] === 'curso' ? 'Temario (lecciones)' : 'Sesiones', implode("\n", $tem), $lista($tem));
+    $info = kit_promotor_landing($conn, $it, $vars);
+    if ($info['hay_landing']) {
+        $agregar('l_titular', 'Landing: titular', $info['titular'], '<h2>' . $e($info['titular']) . '</h2>');
+        $agregar('l_subtitulo', 'Landing: subtítulo', $info['subtitulo'], '<p>' . $e($info['subtitulo']) . '</p>');
+        if ($info['puntos']) $agregar('l_puntos', 'Landing: puntos', implode("\n", $info['puntos']), $lista($info['puntos']));
+        foreach ($info['secciones'] as $i => $sec) $agregar('l_sec' . $i, 'Landing: ' . mb_strimwidth($sec['titulo'], 0, 40, '…'), $sec['titulo'] . "\n" . $sec['texto'], '<h3>' . $e($sec['titulo']) . '</h3><p>' . $e($sec['texto']) . '</p>');
+    }
+    $auto = kit_promotor_volante_auto($conn, $it, $vars);
+    if ($auto['datos']) $agregar('datos', 'Datos clave', implode("\n", $auto['datos']), $lista($auto['datos']));
+    $agregar('precio', 'Precio', $vars['{precio}'], '<p><strong>' . $e($vars['{precio}']) . '</strong></p>');
+    return $out;
+}
+
+/** Limpia el HTML del editor (admin) para pintarlo en el PDF: sin scripts, estilos ni eventos. */
+function kit_promotor_html_seguro(string $html): string
+{
+    $html = preg_replace('~<(script|style|iframe|object|embed|form|input|button)\b[^>]*>.*?</\1>~is', '', $html);
+    $html = preg_replace('~<(script|style|iframe|object|embed|form|input|button|link|meta)\b[^>]*/?>~i', '', $html);
+    $html = preg_replace('~\s+on[a-z]+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)~i', '', $html);
+    return preg_replace('~(href|src)\s*=\s*(["\'])\s*javascript:[^"\']*\2~i', '$1="#"', $html);
+}
+
+/**
+ * Reemplaza variables dentro de HTML (documento) o de texto ya escapado
+ * (volante). Los valores se escapan; los de varias líneas se vuelven <br>
+ * o lista ({temario}); {qr} se vuelve un marcador que el JS dibuja con el
+ * enlace del promotor.
+ */
+function kit_promotor_reemplazar_html(string $html, array $vars, string $qrClase = 'kit-qr'): string
+{
+    $map = [];
+    foreach ($vars as $k => $v) {
+        $v = (string) $v;
+        if ($k === '{temario}') { $l = array_filter(preg_split('/\R/u', $v), fn($x) => trim($x) !== ''); $map[$k] = $l ? '<ul class="kit-temario">' . implode('', array_map(fn($x) => '<li>' . htmlspecialchars($x, ENT_QUOTES, 'UTF-8') . '</li>', $l)) . '</ul>' : ''; continue; }
+        $map[$k] = nl2br(htmlspecialchars($v, ENT_QUOTES, 'UTF-8'), false);
+    }
+    $map['{qr}'] = '<span class="' . $qrClase . '" aria-label="Código QR personal"></span>';
+    return strtr($html, $map);
+}
+
+// --- Documentos PDF (varios por contenido) ---
+
+function kit_promotor_docs(mysqli $conn, string $tipo, int $id, bool $soloActivos = false): array
+{
+    $s = $conn->prepare('SELECT * FROM kit_promotor_docs WHERE tipo = ? AND item_id = ?' . ($soloActivos ? ' AND activo = 1' : '') . ' ORDER BY orden, id');
+    $s->bind_param('si', $tipo, $id); $s->execute(); $f = $s->get_result()->fetch_all(MYSQLI_ASSOC); $s->close();
+    return $f;
+}
+
+function kit_promotor_doc(mysqli $conn, int $docId): ?array
+{
+    $s = $conn->prepare('SELECT * FROM kit_promotor_docs WHERE id = ?');
+    $s->bind_param('i', $docId); $s->execute(); $f = $s->get_result()->fetch_assoc(); $s->close();
+    return $f ?: null;
+}
+
+/** Opciones del documento con valores por defecto. */
+function kit_promotor_doc_opciones(?string $json): array
+{
+    $o = json_decode((string) $json, true);
+    return (is_array($o) ? $o : []) + ['portada' => 1, 'imagen' => '', 'subtitulo' => '', 'pie_qr' => 1, 'invita' => 1];
+}
+
+
+/** Opciones del documento desde el formulario del admin. */
+function kit_promotor_doc_opciones_post(array $post, array $imagenesPermitidas): array
+{
+    $img = (string) ($post['doc_imagen'] ?? '');
+    return [
+        'portada' => !empty($post['doc_portada']) ? 1 : 0,
+        'imagen' => array_key_exists($img, $imagenesPermitidas) ? $img : '',
+        'subtitulo' => trim(mb_substr((string) ($post['doc_subtitulo'] ?? ''), 0, 300)),
+        'pie_qr' => !empty($post['doc_pie_qr']) ? 1 : 0,
+        'invita' => !empty($post['doc_invita']) ? 1 : 0,
+    ];
+}

@@ -14,7 +14,7 @@ foreach ($eventos as $ev): ?>
     <td data-ajax-estado><?= (int) $ev['activo'] === 1 ? 'Publicado' : 'Oculto' ?></td>
     <td class="d-flex gap-2 flex-wrap">
       <a href="contenido_form.php?tipo=evento&id=<?= (int) $ev['id'] ?>" class="btn btn-sm btn-outline-primary">Editar</a>
-      <?php if (is_file(__DIR__ . '/kit_promotor.php')): ?><a href="kit_promotor.php?evento_id=<?= (int) $ev['id'] ?>" class="btn btn-sm btn-outline-success" title="Mensajes, imágenes y documentos para quienes promueven este evento">📣 Kit promotor</a><?php endif; ?>
+      <?php if (is_file(__DIR__ . '/kit_promotor.php')): ?><a href="kit_promotor.php?tipo=evento&id=<?= (int) $ev['id'] ?>" class="btn btn-sm btn-outline-success" title="Mensajes, imágenes y documentos para quienes promueven este evento">📣 Kit promotor</a><?php endif; ?>
       <?php
       // Disponible SIEMPRE, tenga o no landing vinculada todavía — ver la
       // misma nota en _cursos_filas.php.

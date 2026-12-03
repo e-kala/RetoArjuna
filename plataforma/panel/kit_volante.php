@@ -11,12 +11,12 @@ kit_promotor_asegurar_esquema($conn);
 
 $usuarioId = (int) $_SESSION['usuario_perfil_id'];
 $promotor = comisiones_obtener_o_crear_promotor($conn, $usuarioId);
-$eventoId = (int) ($_GET['evento'] ?? 0);
-$evento = null;
-foreach (kit_promotor_eventos($conn) as $ev) if ((int) $ev['id'] === $eventoId) { $evento = $ev; break; }
+if (isset($_GET['evento'])) { $tipo = 'evento'; $eventoId = (int) $_GET['evento']; } // enlaces viejos
+else { $tipo = array_key_exists($_GET['tipo'] ?? '', KIT_PROMOTOR_TIPOS) ? $_GET['tipo'] : 'evento'; $eventoId = (int) ($_GET['id'] ?? 0); }
+$evento = kit_promotor_item($conn, $tipo, $eventoId); // el contenido, sea curso, evento o producto
 if (($promotor['estado'] ?? '') !== 'activo' || !$evento) {
     http_response_code(404);
-    exit('Este volante ya no está disponible (el evento terminó, ya no da comisión o tu cuenta de promotor está bloqueada).');
+    exit('Este volante ya no está disponible (el contenido terminó, se ocultó, ya no da comisión o tu cuenta de promotor está bloqueada).');
 }
 
 $enlace = kit_promotor_enlace($evento, (string) $promotor['codigo']);
@@ -27,6 +27,13 @@ $urlImg = static fn(string $r) => $r === '' ? '' : (preg_match('#^https?://#', $
 $imagen = $urlImg($info['imagen']);
 $nombrePromotor = (string) (current_user()['username'] ?? '');
 $enlaceCorto = preg_replace('#^https?://(www\.)?#', '', $enlace);
+$textos = kit_promotor_piezas_textos($tipo, $vars);
+$datos = match ($tipo) {
+    'curso' => array_filter(['📚 ' . $vars['{lecciones}'], $vars['{duracion}'] ? '⏱ ' . $vars['{duracion}'] : '', '🎯 ' . $vars['{nivel}'], '💻 ' . $vars['{modalidad}']]),
+    'producto' => ['🛍 ' . $vars['{formato}'], '💲 ' . $vars['{precio}']],
+    default => array_filter(['📅 ' . $vars['{fechas}'] . ' · ' . $vars['{dias}'], '⏰ ' . $vars['{hora}'] . ' (centro de México)', '📍 ' . $vars['{modalidad}'], $vars['{sesiones}'] !== '' ? '🧭 ' . $vars['{sesiones}'] : '']),
+};
+$llamado = $tipo === 'producto' ? 'Escanea y pídelo' : 'Escanea e inscríbete';
 ?><!doctype html>
 <html lang="es">
 <head>
@@ -75,18 +82,15 @@ $enlaceCorto = preg_replace('#^https?://(www\.)?#', '', $enlace);
 <body>
 <div class="acciones">
   <button type="button" class="btn-pdf" onclick="window.print()">⬇ Guardar como PDF / Imprimir</button>
-  <a class="btn-volver" href="dashboard.php?action=comisiones&amp;kit=<?= $eventoId ?>">← Volver al kit</a>
+  <a class="btn-volver" href="dashboard.php?action=comisiones&amp;kit_tipo=<?= $tipo ?>&amp;kit=<?= $eventoId ?>">← Volver al kit</a>
 </div>
 <article class="hoja">
-  <div class="portada" style="<?= $imagen ? 'background-image:url(\'' . $h($imagen) . '\')' : 'background:linear-gradient(135deg,#171717,#5a4300)' ?>"><span class="chip"><?= $h($vars['{fechas}']) ?> · <?= $h($vars['{modalidad}']) ?></span></div>
+  <div class="portada" style="<?= $imagen ? 'background-image:url(\'' . $h($imagen) . '\')' : 'background:linear-gradient(135deg,#171717,#5a4300)' ?>"><span class="chip"><?= $h($textos['chip']) ?></span></div>
   <div class="cuerpo">
     <h1><?= $h($info['titular']) ?></h1>
     <?php if ($info['subtitulo'] !== ''): ?><p class="sub"><?= $h($info['subtitulo']) ?></p><?php endif; ?>
     <div class="datos">
-      <span>📅 <?= $h($vars['{fechas}']) ?> · <?= $h($vars['{dias}']) ?></span>
-      <span>⏰ <?= $h($vars['{hora}']) ?> (centro de México)</span>
-      <span>📍 <?= $h($vars['{modalidad}']) ?></span>
-      <?php if ($vars['{sesiones}'] !== ''): ?><span>🧭 <?= $h($vars['{sesiones}']) ?></span><?php endif; ?>
+      <?php foreach ($datos as $d): ?><span><?= $h($d) ?></span><?php endforeach; ?>
     </div>
     <?php if ($info['puntos']): ?>
       <ul class="puntos"><?php foreach ($info['puntos'] as $p): ?><li><?= $h($p) ?></li><?php endforeach; ?></ul>
@@ -98,7 +102,7 @@ $enlaceCorto = preg_replace('#^https?://(www\.)?#', '', $enlace);
   <footer class="pie">
     <div class="qr" id="qr" aria-label="Código QR de inscripción"></div>
     <div>
-      <strong>Escanea e inscríbete</strong>
+      <strong><?= $h($llamado) ?></strong>
       <div>Apunta la cámara de tu celular al código para ver todos los detalles.</div>
       <?php if ($nombrePromotor !== ''): ?><div class="invita">Te invita: <b><?= $h($nombrePromotor) ?></b></div><?php endif; ?>
       <div class="enlace"><?= $h($enlaceCorto) ?></div>

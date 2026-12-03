@@ -63,7 +63,7 @@
     var t = TAM[pieza], W = t[0], H = t[1], ctx = canvas.getContext('2d');
     canvas.width = W; canvas.height = H;
     ctx.fillStyle = NEGRO; ctx.fillRect(0, 0, W, H);
-    var info = (p.fechas || '') + ' · ' + (p.modalidad || '');
+    var info = p.chip || '', linea = p.linea || '';
     var invita = p.invita ? 'Te invita: ' + p.invita : '';
 
     if (pieza === 'qr') {
@@ -86,7 +86,7 @@
       ctx.fillStyle = '#fff'; ctx.font = '800 76px ' + FUENTE;
       y = parrafo(ctx, p.titular, 80, y + 100, 920, 86, 3);
       ctx.fillStyle = AMARILLO; ctx.font = '600 40px ' + FUENTE;
-      y = parrafo(ctx, (p.dias || '') + ' · ' + (p.hora || '') + ' (centro de México)', 80, y + 40, 920, 50, 2);
+      y = parrafo(ctx, linea, 80, y + 40, 920, 50, 2);
       ctx.fillStyle = '#e8e8e8'; ctx.font = '400 36px ' + FUENTE;
       (p.puntos || []).slice(0, 3).forEach(function (pt) {
         if (y + 20 + 92 > limite) return; // solo si cabe completo (hasta 2 líneas)
@@ -94,7 +94,7 @@
       });
       dibujarQR(ctx, (W - lado) / 2, qy, lado);
       ctx.textAlign = 'center'; ctx.fillStyle = AMARILLO; ctx.font = '800 46px ' + FUENTE;
-      ctx.fillText('Escanea e inscríbete', W / 2, qy - 36);
+      ctx.fillText(p.llamado || 'Escanea e inscríbete', W / 2, qy - 36);
       ctx.fillStyle = '#fff'; ctx.font = '500 34px ' + FUENTE;
       if (invita) ctx.fillText(invita, W / 2, qy + lado + 70);
       ctx.textAlign = 'left';
@@ -107,13 +107,13 @@
     ctx.fillStyle = '#fff'; ctx.font = '800 70px ' + FUENTE;
     y2 = parrafo(ctx, p.titular, 70, y2 + 50, 940, 80, 3);
     ctx.fillStyle = AMARILLO; ctx.font = '600 36px ' + FUENTE;
-    y2 = parrafo(ctx, (p.dias || '') + ' · ' + (p.hora || ''), 70, y2 + 40, 940, 44, 1);
+    y2 = parrafo(ctx, linea, 70, y2 + 40, 940, 44, 1);
     ctx.fillStyle = '#e8e8e8'; ctx.font = '400 32px ' + FUENTE;
     (p.puntos || []).slice(0, 2).forEach(function (pt) { y2 = parrafo(ctx, '✦ ' + pt, 70, y2 + 18, 560, 40, 2); });
     var lado2 = 300;
     dibujarQR(ctx, W - lado2 - 70, H - lado2 - 70, lado2);
     ctx.fillStyle = AMARILLO; ctx.font = '800 40px ' + FUENTE;
-    ctx.fillText('Escanea e', 70, H - 150); ctx.fillText('inscríbete →', 70, H - 100);
+    var ll = (p.llamado || 'Escanea e inscríbete').split(' '); ctx.fillText(ll.slice(0, 2).join(' '), 70, H - 150); ctx.fillText(ll.slice(2).join(' ') + ' →', 70, H - 100);
     if (invita) { ctx.fillStyle = '#fff'; ctx.font = '500 28px ' + FUENTE; ctx.fillText(invita, 70, H - 50); }
   }
 

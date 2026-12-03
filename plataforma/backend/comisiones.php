@@ -134,8 +134,32 @@ function comisiones_porcentaje(mysqli $conn, string $tipo, int $itemId): ?float
     $cfg=comisiones_config($conn);if(!(int)$cfg['activo'])return null;
     $r=comisiones_regla($conn,$tipo,$itemId);$estado=comisiones_regla_estado($r);
     if($estado==='excluido')return null;
+    if(comisiones_item_gratuito($conn,$tipo,$itemId))return null; // lo gratuito nunca es elegible
     if($estado==='vigente')return (float)($r['porcentaje']!==null?$r['porcentaje']:$cfg['porcentaje_default']);
     return (int)($cfg['general_activa']??1)?(float)$cfg['porcentaje_default']:null;
+}
+
+/** true si el contenido es gratuito (o no existe): nunca genera comisión. */
+function comisiones_item_gratuito(mysqli $conn, string $tipo, int $itemId): bool
+{
+    $sql=['curso'=>'SELECT (gratuito=1 OR precio<=0) g FROM cursos WHERE id=?','evento'=>'SELECT (gratuito=1 OR precio<=0) g FROM eventos WHERE id=?',
+          'producto'=>'SELECT (precio<=0) g FROM productos WHERE id=?','membresia'=>'SELECT (precio<=0) g FROM membresias WHERE id=?'][$tipo]??null;
+    if(!$sql)return true;
+    $s=$conn->prepare($sql);$s->bind_param('i',$itemId);$s->execute();$r=$s->get_result()->fetch_assoc();$s->close();
+    return !$r||(int)$r['g']===1;
+}
+
+/**
+ * Marca o desmarca un contenido como «Sin comisión» (excluido para promotores:
+ * se oculta del kit y no paga). Al volver a incluirlo, si la regla no guarda
+ * nada más (sin específica ni vigencia), se borra para dejarlo en la general.
+ */
+function comisiones_set_excluir(mysqli $conn, string $tipo, int $itemId, bool $excluir): void
+{
+    if(!in_array($tipo,['curso','evento','producto','membresia'],true)||$itemId<=0)return;
+    comisiones_asegurar_esquema($conn);$v=$excluir?1:0;
+    $s=$conn->prepare('INSERT INTO comision_reglas(tipo,item_id,activo,excluir) VALUES(?,?,0,?) ON DUPLICATE KEY UPDATE excluir=VALUES(excluir)');$s->bind_param('sii',$tipo,$itemId,$v);$s->execute();$s->close();
+    if(!$excluir){$s=$conn->prepare('DELETE FROM comision_reglas WHERE tipo=? AND item_id=? AND excluir=0 AND activo=0 AND porcentaje IS NULL AND vigencia_desde IS NULL AND vigencia_hasta IS NULL');$s->bind_param('si',$tipo,$itemId);$s->execute();$s->close();}
 }
 
 /** Valida los campos com_* (bloque de comisión específica); '' si todo bien. */

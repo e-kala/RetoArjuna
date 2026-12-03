@@ -14,6 +14,7 @@ foreach ($productos as $p): ?>
     <td class="d-flex gap-2">
       <a href="producto_form.php?id=<?= (int) $p['id'] ?>" class="btn btn-sm btn-outline-primary">Editar</a>
       <a href="compradores.php?clase=producto&id=<?= (int) $p['id'] ?>" class="btn btn-sm btn-outline-secondary"><i class="bi bi-people"></i> Compradores</a>
+      <?php if (is_file(__DIR__ . '/kit_promotor.php')): ?><a href="kit_promotor.php?tipo=producto&id=<?= (int) $p['id'] ?>" class="btn btn-sm btn-outline-success" title="Mensajes, imágenes y documentos para quienes promueven">📣 Kit promotor</a><?php endif; ?>
       <form method="post" class="d-inline-flex align-items-center" data-ajax="toggle">
         <?= csrf_field() ?>
         <input type="hidden" name="id" value="<?= (int) $p['id'] ?>">

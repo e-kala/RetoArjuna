@@ -12,6 +12,7 @@ foreach ($cursos as $c): ?>
     <td class="d-flex gap-2 flex-wrap">
       <a href="contenido_form.php?tipo=curso&id=<?= (int) $c['id'] ?>" class="btn btn-sm btn-outline-primary">Editar</a>
       <a href="compradores.php?clase=curso&id=<?= (int) $c['id'] ?>" class="btn btn-sm btn-outline-secondary"><i class="bi bi-people"></i> Inscritos</a>
+      <?php if (is_file(__DIR__ . '/kit_promotor.php')): ?><a href="kit_promotor.php?tipo=curso&id=<?= (int) $c['id'] ?>" class="btn btn-sm btn-outline-success" title="Mensajes, imágenes y documentos para quienes promueven">📣 Kit promotor</a><?php endif; ?>
       <?php
       // Disponible SIEMPRE, tenga o no landing vinculada todavía — quien
       // arma la landing (a veces alguien externo, con ayuda de IA) necesita

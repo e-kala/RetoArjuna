@@ -2655,7 +2655,9 @@ CREATE TABLE IF NOT EXISTS `leccion_instrumento_estado` (
 -- Kit de promotor (backend/kit_promotor.php, 2026-12-02)
 CREATE TABLE IF NOT EXISTS `kit_promotor_mensajes` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `evento_id` int(10) unsigned NOT NULL,
+  `tipo` enum('curso','evento','producto') NOT NULL DEFAULT 'evento',
+  `item_id` int(10) unsigned DEFAULT NULL,
+  `evento_id` int(10) unsigned DEFAULT NULL,
   `nombre` varchar(120) NOT NULL,
   `cuerpo` text NOT NULL,
   `orden` smallint(6) NOT NULL DEFAULT 0,
@@ -2663,13 +2665,16 @@ CREATE TABLE IF NOT EXISTS `kit_promotor_mensajes` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_kit_mensajes_evento` (`evento_id`,`orden`),
+  KEY `idx_kit_mensajes_item` (`tipo`,`item_id`),
   CONSTRAINT `fk_kit_mensajes_evento` FOREIGN KEY (`evento_id`) REFERENCES `eventos` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 ;
 
 CREATE TABLE IF NOT EXISTS `kit_promotor_archivos` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `evento_id` int(10) unsigned NOT NULL,
+  `tipo` enum('curso','evento','producto') NOT NULL DEFAULT 'evento',
+  `item_id` int(10) unsigned DEFAULT NULL,
+  `evento_id` int(10) unsigned DEFAULT NULL,
   `clase` enum('imagen','documento') NOT NULL,
   `titulo` varchar(160) NOT NULL DEFAULT '',
   `ruta` varchar(255) NOT NULL,
@@ -2677,6 +2682,7 @@ CREATE TABLE IF NOT EXISTS `kit_promotor_archivos` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_kit_archivos_evento` (`evento_id`,`clase`,`orden`),
+  KEY `idx_kit_archivos_item` (`tipo`,`item_id`),
   CONSTRAINT `fk_kit_archivos_evento` FOREIGN KEY (`evento_id`) REFERENCES `eventos` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 ;

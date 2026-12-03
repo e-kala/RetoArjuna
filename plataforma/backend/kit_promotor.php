@@ -1,21 +1,28 @@
 <?php
 // Kit de promotor (2026-12-02, por ahora solo pruebas): material listo para
-// que quien promueve un evento (Promueve y gana, backend/comisiones.php)
-// comparta su enlace con comisión — mensajes de WhatsApp, imágenes y
-// documentos.
+// que quien promueve un curso, evento o producto (Promueve y gana,
+// backend/comisiones.php) comparta su enlace con comisión — mensajes de
+// WhatsApp, imágenes, documentos y piezas generadas con QR.
 //
-// Mensajes: si el admin no capturó ninguno para un evento, el kit usa los
-// AUTOMÁTICOS de kit_promotor_mensajes_automaticos() (armados con los datos
-// del evento). En cuanto el admin guarda al menos uno, se usan solo los del
-// admin (puede importar los automáticos como base y editarlos).
-// Variables en el texto: {titulo} {fechas} {dias} {sesiones} {hora}
-// {modalidad} {precio} {enlace} — ver kit_promotor_variables().
+// Contenido = ['_tipo' => curso|evento|producto, 'id', 'titulo', 'slug',
+// 'imagen_portada', 'descripcion', 'precio', …] (kit_promotor_fila()).
+// Elegible para promotores = publicado, de pago (los gratuitos nunca), vigente
+// si es evento, y con comisión (comisiones_porcentaje() > 0: el admin lo
+// excluye con «Sin comisión» — se oculta Y no paga). Ver kit_promotor_todos().
 //
-// Pantallas: panel/admin/kit_promotor.php (admin, por evento) y
-// panel/content/kit_promotor.php (promotor, dentro de Promueve y gana).
+// Mensajes: si el admin no capturó ninguno, se usan los AUTOMÁTICOS del tipo
+// (kit_promotor_mensajes_automaticos()). En cuanto guarda uno, solo los suyos.
+// Variables: {titulo} {precio} {enlace} y según el tipo {fechas} {dias}
+// {sesiones} {hora} {modalidad} (evento), {lecciones} {nivel} {duracion}
+// (curso), {formato} (producto) — ver kit_promotor_variables().
+//
+// Pantallas: panel/admin/kit_promotor.php (admin, por contenido),
+// Admin → Comisiones → «Contenidos para promotores» (elegibilidad),
+// panel/content/kit_promotor.php (ficha del promotor) y panel/kit_volante.php.
 require_once __DIR__ . '/comisiones.php';
 
 const KIT_PROMOTOR_SUBDIR = 'kit_promotor';
+const KIT_PROMOTOR_TIPOS = ['curso' => 'Curso', 'evento' => 'Evento', 'producto' => 'Producto'];
 
 function kit_promotor_asegurar_esquema(mysqli $conn): void
 {
@@ -23,47 +30,111 @@ function kit_promotor_asegurar_esquema(mysqli $conn): void
     if ($hecho) return;
     $hecho = true;
     comisiones_asegurar_esquema($conn);
-    $conn->query("CREATE TABLE IF NOT EXISTS kit_promotor_mensajes (
-        id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-        evento_id INT UNSIGNED NOT NULL,
-        nombre VARCHAR(120) NOT NULL,
-        cuerpo TEXT NOT NULL,
-        orden SMALLINT NOT NULL DEFAULT 0,
-        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        KEY idx_kit_mensajes_evento (evento_id, orden),
-        CONSTRAINT fk_kit_mensajes_evento FOREIGN KEY (evento_id) REFERENCES eventos(id) ON DELETE CASCADE
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-    $conn->query("CREATE TABLE IF NOT EXISTS kit_promotor_archivos (
-        id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-        evento_id INT UNSIGNED NOT NULL,
-        clase ENUM('imagen','documento') NOT NULL,
-        titulo VARCHAR(160) NOT NULL DEFAULT '',
-        ruta VARCHAR(255) NOT NULL,
-        orden SMALLINT NOT NULL DEFAULT 0,
-        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        KEY idx_kit_archivos_evento (evento_id, clase, orden),
-        CONSTRAINT fk_kit_archivos_evento FOREIGN KEY (evento_id) REFERENCES eventos(id) ON DELETE CASCADE
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    foreach (['kit_promotor_mensajes' => "nombre VARCHAR(120) NOT NULL, cuerpo TEXT NOT NULL, orden SMALLINT NOT NULL DEFAULT 0,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
+              'kit_promotor_archivos' => "clase ENUM('imagen','documento') NOT NULL, titulo VARCHAR(160) NOT NULL DEFAULT '',
+                ruta VARCHAR(255) NOT NULL, orden SMALLINT NOT NULL DEFAULT 0,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP"] as $tabla => $columnas) {
+        $corto = $tabla === 'kit_promotor_mensajes' ? 'mensajes' : 'archivos';
+        $conn->query("CREATE TABLE IF NOT EXISTS {$tabla} (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            tipo ENUM('curso','evento','producto') NOT NULL DEFAULT 'evento',
+            item_id INT UNSIGNED NULL,
+            evento_id INT UNSIGNED NULL,
+            {$columnas},
+            KEY idx_kit_{$corto}_item (tipo, item_id),
+            CONSTRAINT fk_kit_{$corto}_evento FOREIGN KEY (evento_id) REFERENCES eventos(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        // Migración desde la versión solo-eventos (evento_id NOT NULL, sin tipo/item_id).
+        $conn->query("ALTER TABLE {$tabla} ADD COLUMN IF NOT EXISTS tipo ENUM('curso','evento','producto') NOT NULL DEFAULT 'evento' AFTER id");
+        $conn->query("ALTER TABLE {$tabla} ADD COLUMN IF NOT EXISTS item_id INT UNSIGNED NULL AFTER tipo");
+        $conn->query("ALTER TABLE {$tabla} MODIFY evento_id INT UNSIGNED NULL");
+        $conn->query("ALTER TABLE {$tabla} ADD KEY IF NOT EXISTS idx_kit_{$corto}_item (tipo, item_id)");
+        $conn->query("UPDATE {$tabla} SET tipo = 'evento', item_id = evento_id WHERE item_id IS NULL AND evento_id IS NOT NULL");
+    }
 }
 
-/** Eventos que hoy dan comisión y siguen vigentes (o se repiten): el catálogo del kit. */
-function kit_promotor_eventos(mysqli $conn): array
+/** Fila normalizada de un curso/evento/producto (sin filtrar elegibilidad), o null. */
+function kit_promotor_fila(mysqli $conn, string $tipo, int $id): ?array
 {
-    $eventos = $conn->query(
-        "SELECT * FROM eventos
-         WHERE activo = 1 AND gratuito = 0
-           AND (recurrencia_activa = 1 OR COALESCE(fecha_fin, fecha_inicio) >= NOW())
-         ORDER BY fecha_inicio"
+    $sql = [
+        'curso' => 'SELECT *, imagen_portada FROM cursos WHERE id = ?',
+        'evento' => 'SELECT * FROM eventos WHERE id = ?',
+        'producto' => "SELECT *, nombre AS titulo, imagen AS imagen_portada, 0 AS gratuito, NULL AS landing_page_id FROM productos WHERE id = ?",
+    ][$tipo] ?? null;
+    if (!$sql) return null;
+    $s = $conn->prepare($sql);
+    $s->bind_param('i', $id);
+    $s->execute();
+    $fila = $s->get_result()->fetch_assoc();
+    $s->close();
+    if (!$fila) return null;
+    $fila['_tipo'] = $tipo;
+    if ($tipo === 'producto') $fila['formato'] = $fila['tipo'];
+    return $fila;
+}
+
+/**
+ * Todos los cursos, eventos y productos con su estado para promotores:
+ * 'elegible' | 'excluido' (Sin comisión) | 'gratis' | 'oculto' (no publicado)
+ * | 'terminado' (evento pasado) | 'sin_comision' (programa o general apagados).
+ */
+function kit_promotor_todos(mysqli $conn): array
+{
+    $filas = $conn->query(
+        "SELECT 'curso' _tipo, id, titulo, slug, imagen_portada, activo, (gratuito = 1 OR precio <= 0) es_gratis, 0 terminado, NULL fecha_inicio FROM cursos
+         UNION ALL SELECT 'evento', id, titulo, slug, imagen_portada, activo, (gratuito = 1 OR precio <= 0), (recurrencia_activa = 0 AND COALESCE(fecha_fin, fecha_inicio) < NOW()), fecha_inicio FROM eventos
+         UNION ALL SELECT 'producto', id, nombre, slug, imagen, activo, (precio <= 0), 0, NULL FROM productos"
     )->fetch_all(MYSQLI_ASSOC);
-    $salida = [];
-    foreach ($eventos as $ev) {
-        $pct = comisiones_porcentaje($conn, 'evento', (int) $ev['id']);
-        if ($pct === null || $pct <= 0) continue;
-        $ev['comision_pct'] = $pct;
-        $salida[] = $ev;
+    foreach ($filas as &$f) {
+        $regla = comisiones_regla($conn, $f['_tipo'], (int) $f['id']);
+        $f['regla'] = $regla;
+        $f['comision_pct'] = null;
+        if ($regla && (int) $regla['excluir']) $f['estado'] = 'excluido';
+        elseif ((int) $f['es_gratis']) $f['estado'] = 'gratis';
+        elseif (!(int) $f['activo']) $f['estado'] = 'oculto';
+        elseif ((int) $f['terminado']) $f['estado'] = 'terminado';
+        else {
+            $f['comision_pct'] = comisiones_porcentaje($conn, $f['_tipo'], (int) $f['id']);
+            $f['estado'] = $f['comision_pct'] !== null && $f['comision_pct'] > 0 ? 'elegible' : 'sin_comision';
+        }
     }
+    unset($f);
+    return $filas;
+}
+
+/** Contenidos que los promotores ven en el kit (elegibles), con 'comision_pct'. */
+function kit_promotor_items(mysqli $conn): array
+{
+    $salida = [];
+    foreach (kit_promotor_todos($conn) as $f) {
+        if ($f['estado'] !== 'elegible') continue;
+        $item = kit_promotor_fila($conn, $f['_tipo'], (int) $f['id']);
+        if (!$item) continue;
+        $item['comision_pct'] = $f['comision_pct'];
+        $salida[] = $item;
+    }
+    // Eventos primero (por fecha), luego cursos y productos por nombre.
+    usort($salida, function ($a, $b) {
+        $orden = ['evento' => 0, 'curso' => 1, 'producto' => 2];
+        return [$orden[$a['_tipo']], $a['_tipo'] === 'evento' ? $a['fecha_inicio'] : mb_strtolower($a['titulo'])]
+           <=> [$orden[$b['_tipo']], $b['_tipo'] === 'evento' ? $b['fecha_inicio'] : mb_strtolower($b['titulo'])];
+    });
     return $salida;
+}
+
+/** Un contenido elegible para el kit, o null. */
+function kit_promotor_item(mysqli $conn, string $tipo, int $id): ?array
+{
+    foreach (kit_promotor_items($conn) as $it) if ($it['_tipo'] === $tipo && (int) $it['id'] === $id) return $it;
+    return null;
+}
+
+/** Ruta pública relativa del contenido (index.php?action=…&slug=…). */
+function kit_promotor_ruta(array $it): string
+{
+    return 'index.php?action=' . $it['_tipo'] . '&slug=' . urlencode((string) $it['slug']);
 }
 
 function kit_promotor_mes_corto(int $mes): string
@@ -71,9 +142,10 @@ function kit_promotor_mes_corto(int $mes): string
     return ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][$mes - 1];
 }
 
-/** «12–20 dic», «28 nov – 3 dic», «12 dic». */
+/** «12–20 dic», «28 nov – 3 dic», «12 dic» (solo eventos). */
 function kit_promotor_fechas(array $ev): string
 {
+    if (empty($ev['fecha_inicio'])) return '';
     $ini = strtotime((string) $ev['fecha_inicio']);
     $fin = !empty($ev['fecha_fin']) ? strtotime((string) $ev['fecha_fin']) : $ini;
     $dIni = (int) date('j', $ini); $mIni = (int) date('n', $ini);
@@ -90,6 +162,7 @@ function kit_promotor_fechas(array $ev): string
 /** «6 a.m.», «7:30 p.m.» (hora tal cual se guardó: centro de México). */
 function kit_promotor_hora(array $ev): string
 {
+    if (empty($ev['fecha_inicio'])) return '';
     $t = strtotime((string) $ev['fecha_inicio']);
     $h = (int) date('G', $t); $m = (int) date('i', $t);
     $sufijo = $h < 12 ? 'a.m.' : 'p.m.';
@@ -97,38 +170,69 @@ function kit_promotor_hora(array $ev): string
     return $h12 . ($m ? ':' . str_pad((string) $m, 2, '0', STR_PAD_LEFT) : '') . ' ' . $sufijo;
 }
 
-/** Valores de las {variables} para un evento y un enlace de promotor. */
-function kit_promotor_variables(mysqli $conn, array $ev, string $enlace): array
+/** Valores de las {variables} para un contenido y un enlace de promotor. */
+function kit_promotor_variables(mysqli $conn, array $it, string $enlace): array
 {
-    $ini = strtotime((string) $ev['fecha_inicio']);
-    $fin = !empty($ev['fecha_fin']) ? strtotime((string) $ev['fecha_fin']) : $ini;
-    $dias = max(1, (int) round((strtotime(date('Y-m-d', $fin)) - strtotime(date('Y-m-d', $ini))) / 86400) + 1);
-    $id = (int) $ev['id'];
-    $sesiones = (int) $conn->query("SELECT COUNT(*) n FROM lecciones WHERE evento_id = {$id} AND estado_publicacion = 'publicado'")->fetch_assoc()['n'];
-    return [
-        '{titulo}' => (string) $ev['titulo'],
-        '{fechas}' => kit_promotor_fechas($ev),
-        '{dias}' => $dias . ($dias === 1 ? ' día' : ' días'),
-        '{sesiones}' => $sesiones ? $sesiones . ($sesiones === 1 ? ' sesión' : ' sesiones') : '',
-        '{hora}' => kit_promotor_hora($ev),
-        '{modalidad}' => $ev['tipo'] === 'presencial' ? ('Presencial' . (!empty($ev['ubicacion']) ? ' en ' . $ev['ubicacion'] : '')) : 'Online',
-        '{precio}' => '$' . number_format((float) $ev['precio'], 0) . ' MXN',
+    $id = (int) $it['id'];
+    $vars = [
+        '{titulo}' => (string) $it['titulo'],
+        '{precio}' => '$' . number_format((float) $it['precio'], 0) . ' MXN',
         '{enlace}' => $enlace,
+        '{fechas}' => '', '{dias}' => '', '{sesiones}' => '', '{hora}' => '', '{modalidad}' => '',
+        '{lecciones}' => '', '{nivel}' => '', '{duracion}' => '', '{formato}' => '',
     ];
+    if ($it['_tipo'] === 'evento') {
+        $ini = strtotime((string) $it['fecha_inicio']);
+        $fin = !empty($it['fecha_fin']) ? strtotime((string) $it['fecha_fin']) : $ini;
+        $dias = max(1, (int) round((strtotime(date('Y-m-d', $fin)) - strtotime(date('Y-m-d', $ini))) / 86400) + 1);
+        $sesiones = (int) $conn->query("SELECT COUNT(*) n FROM lecciones WHERE evento_id = {$id} AND estado_publicacion = 'publicado'")->fetch_assoc()['n'];
+        $vars['{fechas}'] = kit_promotor_fechas($it);
+        $vars['{dias}'] = $dias . ($dias === 1 ? ' día' : ' días');
+        $vars['{sesiones}'] = $sesiones ? $sesiones . ($sesiones === 1 ? ' sesión' : ' sesiones') : '';
+        $vars['{hora}'] = kit_promotor_hora($it);
+        $vars['{modalidad}'] = $it['tipo'] === 'presencial' ? ('Presencial' . (!empty($it['ubicacion']) ? ' en ' . $it['ubicacion'] : '')) : 'Online';
+    } elseif ($it['_tipo'] === 'curso') {
+        $lecciones = (int) $conn->query("SELECT COUNT(*) n FROM lecciones WHERE curso_id = {$id} AND estado_publicacion = 'publicado'")->fetch_assoc()['n'];
+        $vars['{lecciones}'] = $lecciones ? $lecciones . ($lecciones === 1 ? ' lección' : ' lecciones') : 'Curso en línea';
+        $vars['{sesiones}'] = $vars['{lecciones}'];
+        $vars['{nivel}'] = 'Nivel ' . ($it['nivel'] ?: 'principiante');
+        $vars['{duracion}'] = (float) ($it['duracion_horas'] ?? 0) > 0 ? rtrim(rtrim(number_format((float) $it['duracion_horas'], 1), '0'), '.') . ' h de contenido' : '';
+        $vars['{modalidad}'] = 'En línea, a tu ritmo';
+    } else {
+        $vars['{formato}'] = ($it['formato'] ?? '') === 'digital' ? 'Digital' : 'Físico';
+        $vars['{modalidad}'] = $vars['{formato}'];
+    }
+    return $vars;
 }
 
 /** Sustituye variables y limpia separadores que quedaron vacíos («a ·  · b»). */
 function kit_promotor_render(string $cuerpo, array $vars): string
 {
-    $txt = strtr($cuerpo, $vars);
-    $txt = preg_replace('/( · )+(?= · |$)/m', '', $txt);
-    $txt = preg_replace('/^ · /m', '', $txt);
-    return trim($txt);
+    $lineas = [];
+    foreach (preg_split('/\R/u', strtr($cuerpo, $vars)) as $linea) {
+        $partes = array_values(array_filter(array_map('trim', explode(' · ', $linea)), fn($x) => $x !== ''));
+        $lineas[] = implode(' · ', $partes);
+    }
+    return trim(preg_replace("/\n{3,}/", "\n\n", implode("\n", $lineas)));
 }
 
-/** La base automática — usada cuando el admin no capturó mensajes. */
-function kit_promotor_mensajes_automaticos(): array
+/** La base automática del tipo — usada cuando el admin no capturó mensajes. */
+function kit_promotor_mensajes_automaticos(string $tipo = 'evento'): array
 {
+    if ($tipo === 'curso') return [
+        ['nombre' => 'Invitación personal', 'cuerpo' => "Te comparto un curso que creo que te puede servir: *{titulo}* 🙌\n\n📚 {lecciones} · {duracion}\n💻 En línea, a tu ritmo\n\nAquí ves el temario y te inscribes:\n{enlace}"],
+        ['nombre' => 'Mensaje corto', 'cuerpo' => "Te recomiendo el curso *{titulo}*. Info e inscripción: {enlace}"],
+        ['nombre' => 'Para grupos', 'cuerpo' => "📣 ¡Hola a todos!\n\nLes comparto el curso *{titulo}* ({lecciones}, en línea y a su ritmo).\n\nInscripciones aquí 👉 {enlace}"],
+        ['nombre' => 'Seguimiento', 'cuerpo' => "¿Pudiste ver el curso *{titulo}*? Si tienes dudas, escríbeme. Te dejo el enlace otra vez:\n{enlace}"],
+        ['nombre' => 'Estado de WhatsApp', 'cuerpo' => "¿Quieres aprender algo nuevo este mes? ✨\n{titulo} · {lecciones} · en línea, a tu ritmo\nEscríbeme y te paso la info."],
+    ];
+    if ($tipo === 'producto') return [
+        ['nombre' => 'Invitación personal', 'cuerpo' => "Te comparto algo que creo que te va a gustar: *{titulo}* 🙌\n\n🛍 {formato} · {precio}\n\nAquí lo ves y lo pides:\n{enlace}"],
+        ['nombre' => 'Mensaje corto', 'cuerpo' => "Mira esto: *{titulo}* ({precio}). Aquí lo consigues: {enlace}"],
+        ['nombre' => 'Para grupos', 'cuerpo' => "📣 ¡Hola a todos!\n\nLes comparto *{titulo}* ({formato}, {precio}).\n\nLo pueden pedir aquí 👉 {enlace}"],
+        ['nombre' => 'Seguimiento', 'cuerpo' => "¿Pudiste ver *{titulo}*? Si tienes dudas, escríbeme. Te dejo el enlace otra vez:\n{enlace}"],
+        ['nombre' => 'Estado de WhatsApp', 'cuerpo' => "✨ {titulo} · {formato} · {precio}\nEscríbeme y te paso la info."],
+    ];
     return [
         ['nombre' => 'Invitación personal', 'cuerpo' => "Te comparto algo que creo que te puede servir: *{titulo}* 🙌\n\n📅 {fechas} · {dias}\n⏰ {hora} (hora del centro de México)\n📍 {modalidad}\n\nAquí ves todos los detalles y te inscribes:\n{enlace}"],
         ['nombre' => 'Mensaje corto', 'cuerpo' => "Te invito a *{titulo}* ({fechas} · {modalidad}). Info e inscripción: {enlace}"],
@@ -138,45 +242,63 @@ function kit_promotor_mensajes_automaticos(): array
     ];
 }
 
-/** Mensajes del evento: los del admin, o la base automática si no hay. */
-function kit_promotor_mensajes(mysqli $conn, int $eventoId): array
+/** Mensajes guardados por el admin para un contenido (sin automáticos). */
+function kit_promotor_mensajes_admin(mysqli $conn, string $tipo, int $id): array
 {
-    $s = $conn->prepare('SELECT id, nombre, cuerpo, orden FROM kit_promotor_mensajes WHERE evento_id = ? ORDER BY orden, id');
-    $s->bind_param('i', $eventoId);
-    $s->execute();
-    $filas = $s->get_result()->fetch_all(MYSQLI_ASSOC);
-    $s->close();
-    return $filas ?: kit_promotor_mensajes_automaticos();
-}
-
-function kit_promotor_archivos(mysqli $conn, int $eventoId, ?string $clase = null): array
-{
-    $sql = 'SELECT * FROM kit_promotor_archivos WHERE evento_id = ?' . ($clase ? ' AND clase = ?' : '') . ' ORDER BY orden, id';
-    $s = $conn->prepare($sql);
-    if ($clase) $s->bind_param('is', $eventoId, $clase); else $s->bind_param('i', $eventoId);
+    $s = $conn->prepare('SELECT id, nombre, cuerpo, orden FROM kit_promotor_mensajes WHERE tipo = ? AND item_id = ? ORDER BY orden, id');
+    $s->bind_param('si', $tipo, $id);
     $s->execute();
     $filas = $s->get_result()->fetch_all(MYSQLI_ASSOC);
     $s->close();
     return $filas;
 }
 
-/** Enlace del promotor a la página del evento (misma forma que Promueve y gana). */
-function kit_promotor_enlace(array $ev, string $codigo): string
+/** Mensajes del contenido: los del admin, o la base automática del tipo si no hay. */
+function kit_promotor_mensajes(mysqli $conn, string $tipo, int $id): array
 {
-    return rtrim(SITE_URL, '/') . '/index.php?action=evento&slug=' . urlencode((string) $ev['slug']) . '&ref=' . urlencode($codigo);
+    return kit_promotor_mensajes_admin($conn, $tipo, $id) ?: kit_promotor_mensajes_automaticos($tipo);
+}
+
+function kit_promotor_archivos(mysqli $conn, string $tipo, int $id, ?string $clase = null): array
+{
+    $sql = 'SELECT * FROM kit_promotor_archivos WHERE tipo = ? AND item_id = ?' . ($clase ? ' AND clase = ?' : '') . ' ORDER BY orden, id';
+    $s = $conn->prepare($sql);
+    if ($clase) $s->bind_param('sis', $tipo, $id, $clase); else $s->bind_param('si', $tipo, $id);
+    $s->execute();
+    $filas = $s->get_result()->fetch_all(MYSQLI_ASSOC);
+    $s->close();
+    return $filas;
+}
+
+/** Etiqueta corta (chip) y línea de datos para las piezas con QR, según el tipo. */
+function kit_promotor_piezas_textos(string $tipo, array $vars): array
+{
+    $unir = static fn(array $p) => implode(' · ', array_filter($p, fn($x) => $x !== ''));
+    return match ($tipo) {
+        'curso' => ['chip' => 'Curso · ' . $vars['{modalidad}'], 'linea' => $unir([$vars['{lecciones}'], $vars['{duracion}'], $vars['{nivel}']])],
+        'producto' => ['chip' => $vars['{formato}'], 'linea' => $vars['{precio}']],
+        default => ['chip' => $unir([$vars['{fechas}'], $vars['{modalidad}']]), 'linea' => $unir([$vars['{dias}'], $vars['{hora}'] ? $vars['{hora}'] . ' (centro de México)' : ''])],
+    };
+}
+
+/** Enlace personal del promotor a la página del contenido (misma forma que Promueve y gana). */
+function kit_promotor_enlace(array $it, string $codigo): string
+{
+    return rtrim(SITE_URL, '/') . '/' . kit_promotor_ruta($it) . '&ref=' . urlencode($codigo);
 }
 
 /**
- * Landing de venta del evento (eventos.landing_page_id, o una landing ligada
- * con item_tipo='evento'), o null. Prefiere la activa.
+ * Landing de venta del contenido (landing_page_id de curso/evento, o una
+ * landing ligada con item_tipo/item_id), o null. Prefiere la activa.
  */
 function kit_promotor_landing_fila(mysqli $conn, array $ev): ?array
 {
     $id = (int) ($ev['landing_page_id'] ?? 0);
     $eid = (int) $ev['id'];
+    $tipo = in_array($ev['_tipo'] ?? 'evento', ['curso', 'evento', 'producto'], true) ? ($ev['_tipo'] ?? 'evento') : 'evento';
     $fila = $conn->query(
         "SELECT * FROM landing_pages
-         WHERE " . ($id ? "id = {$id} OR " : '') . "(item_tipo = 'evento' AND item_id = {$eid})
+         WHERE " . ($id ? "id = {$id} OR " : '') . "(item_tipo = '{$tipo}' AND item_id = {$eid})
          ORDER BY " . ($id ? "(id = {$id}) DESC, " : '') . "activo DESC, updated_at DESC LIMIT 1"
     )->fetch_assoc();
     return $fila ?: null;
@@ -185,7 +307,7 @@ function kit_promotor_landing_fila(mysqli $conn, array $ev): ?array
 /**
  * Lo que dice la landing, en piezas listas para el volante y las imágenes del
  * kit: titular, subtítulo, puntos (beneficios/listas) y secciones (título +
- * párrafo). Si no hay landing, se arma con los datos del evento. Las
+ * párrafo). Si no hay landing, se arma con los datos del contenido. Las
  * variables de plantilla ([titulo], [fecha_inicio]…) se llenan con los datos
  * del evento; las que no aplican se quitan.
  */
@@ -198,7 +320,7 @@ function kit_promotor_landing(mysqli $conn, array $ev, array $vars): array
         return trim(preg_replace('/\s+/u', ' ', $t));
     };
     $mapa = [
-        '[titulo]' => $vars['{titulo}'], '[fecha_inicio]' => $vars['{fechas}'] . ', ' . $vars['{hora}'],
+        '[titulo]' => $vars['{titulo}'], '[fecha_inicio]' => trim($vars['{fechas}'] . ', ' . $vars['{hora}'], ', '),
         '[hora_inicio]' => $vars['{hora}'], '[horario]' => $vars['{hora}'], '[precio]' => $vars['{precio}'],
         '[precio_actual]' => $vars['{precio}'], '[precio_regular]' => $vars['{precio}'],
     ];
@@ -260,8 +382,11 @@ function kit_promotor_landing(mysqli $conn, array $ev, array $vars): array
     if ($salida['titular'] === '') $salida['titular'] = $landing ? (trim((string) ($landing['seo_titulo'] ?? '')) ?: (string) $ev['titulo']) : (string) $ev['titulo'];
     if ($salida['subtitulo'] === '') $salida['subtitulo'] = mb_strimwidth($limpiar((string) ($ev['descripcion'] ?? '')), 0, 220, '…');
     if (!$salida['puntos'] && !$salida['secciones']) {
-        $sesiones = $vars['{sesiones}'];
-        $salida['puntos'] = array_values(array_filter([$vars['{dias}'] . ' · ' . $vars['{fechas}'], $vars['{hora}'] . ' (hora del centro de México)', $vars['{modalidad}'], $sesiones]));
+        $salida['puntos'] = array_values(array_filter(match ($ev['_tipo'] ?? 'evento') {
+            'curso' => [$vars['{lecciones}'], $vars['{duracion}'], $vars['{nivel}'], 'En línea, a tu ritmo'],
+            'producto' => [$vars['{formato}'], $vars['{precio}']],
+            default => [trim($vars['{dias}'] . ' · ' . $vars['{fechas}'], ' ·'), $vars['{hora}'] ? $vars['{hora}'] . ' (hora del centro de México)' : '', $vars['{modalidad}'], $vars['{sesiones}']],
+        }));
     }
     if ($salida['imagen'] === '') $salida['imagen'] = (string) ($ev['imagen_portada'] ?? '');
     return $salida;

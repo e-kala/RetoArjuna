@@ -2681,3 +2681,18 @@ CREATE TABLE IF NOT EXISTS `kit_promotor_archivos` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 ;
 
+
+-- Ver como cuenta de prueba: bitácora (backend/ver_como.php, 2026-12-03)
+CREATE TABLE IF NOT EXISTS `admin_ver_como_log` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `admin_id` int(10) unsigned NOT NULL,
+  `usuario_id` int(10) unsigned NOT NULL,
+  `inicio` datetime NOT NULL DEFAULT current_timestamp(),
+  `fin` datetime DEFAULT NULL,
+  `motivo_fin` enum('volvio','cambio','caduco','salio') DEFAULT NULL,
+  `ip` varchar(45) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_ver_como_admin` (`admin_id`,`inicio`),
+  KEY `idx_ver_como_usuario` (`usuario_id`,`inicio`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;

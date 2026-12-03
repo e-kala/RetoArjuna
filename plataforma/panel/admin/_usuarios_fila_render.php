@@ -112,6 +112,15 @@ function pf_render_fila_usuario(array $u, int $miId, string $busqueda, string $t
           </div>
         </form>
       <?php endif; ?>
+      <?php if ((int) $u['es_prueba'] === 1 && ($u['rol'] ?? '') !== 'admin' && is_file(__DIR__ . '/../../backend/ver_como_accion.php')): ?>
+        <form method="post" action="<?= htmlspecialchars(BASE_URL) ?>/backend/ver_como_accion.php" class="d-inline">
+          <?= csrf_field() ?>
+          <input type="hidden" name="accion" value="entrar">
+          <input type="hidden" name="usuario_id" value="<?= (int) $u['id'] ?>">
+          <input type="hidden" name="volver_admin" value="<?= htmlspecialchars(BASE_URL) ?>/panel/admin/usuarios.php?tipo=prueba">
+          <button class="btn btn-sm btn-warning" title="Entrar a esta cuenta de prueba sin cerrar tu sesión">🧪 Ver como</button>
+        </form>
+      <?php endif; ?>
       <?php if ((int) $u['es_prueba'] === 1): ?>
         <form method="post" data-ajax="accion" data-confirm="¿Reiniciar a <?= htmlspecialchars($u['username_cache'], ENT_QUOTES) ?> como si fuera nuevo? Se borrarán sus inscripciones, compras, membresía, progreso, certificados e intentos de quiz — para poder volver a probar esos flujos desde cero. El usuario y su contraseña no se tocan.">
           <?= csrf_field() ?>

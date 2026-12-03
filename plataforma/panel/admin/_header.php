@@ -70,3 +70,4 @@ ra_admin_herramienta_registrar_visita($conn, (int) $_SESSION['usuario_perfil_id'
     <div class="ra-admin-workspace">
       <?php include __DIR__ . '/_nav.php'; ?>
       <main class="ra-admin-content">
+      <?php if (($_GET['ver_como'] ?? '') === 'caduco'): ?><div class="alert alert-warning py-2 small">🧪 Pasaron más de 4 horas viendo como una cuenta de prueba, así que volviste sola a tu sesión de admin.</div><?php endif; ?>

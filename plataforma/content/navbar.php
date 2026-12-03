@@ -54,6 +54,7 @@ if ($usuarioNav) {
     $puedeStripeModoPrueba = stripe_modo_prueba_permitido();
 }
 ?>
+<?php if (is_file(__DIR__ . '/_barra_ver_como.php')) include __DIR__ . '/_barra_ver_como.php'; // «Ver como cuenta de prueba» (admins) ?>
 <?php if (!$esAppAndroidNav): ?>
 <nav class="pf-nav" id="navbar">
   <div class="pf-container">

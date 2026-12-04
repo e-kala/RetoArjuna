@@ -63,6 +63,20 @@ if (!empty($pe['id']) || !empty($pe['valor'])) {
       <div class="flex-grow-1" style="min-width:240px;">
         <label class="fw-semibold mb-0" for="comElegible">Elegible para promotores</label>
         <div class="small text-muted">Si está activo, este contenido aparece en Promueve y gana y puede generar comisión según la configuración de Programa de comisiones.</div>
+        <?php if ($comInfo):
+          // Misma lectura que la tabla central (comisiones_estado_item()).
+          $comFmt = static fn($v) => $v === null ? '' : rtrim(rtrim(number_format((float) $v, 2), '0'), '.') . '%';
+          $comAhora = [
+              'vigente' => $comFmt($comInfo['pct']) . ' · Específica',
+              'general' => $comFmt($comInfo['pct']) . ' · General',
+              'vencida' => $comFmt($comInfo['pct']) . ' · General (la específica venció)',
+              'programada' => ($comInfo['pct'] === null ? 'Sin comisión' : $comFmt($comInfo['pct']) . ' · General') . ' → ' . $comFmt($comInfo['pct_futuro']) . ' desde ' . date('d/m/Y H:i', strtotime((string) $comInfo['regla']['vigencia_desde'])),
+              'sin_comision' => 'Sin comisión (la general está apagada)',
+              'excluido' => 'Ninguna: excluido del programa',
+              'gratis' => 'Ninguna: gratis o sin precio',
+          ][$comInfo['estado']] ?? '—'; ?>
+          <div class="small mt-1">Comisión aplicable ahora: <strong id="comAhora"><?= htmlspecialchars($comAhora) ?></strong></div>
+        <?php endif; ?>
       </div>
       <?php if ($comGratis): ?>
         <div class="d-flex align-items-center gap-2 text-muted small">
@@ -76,7 +90,10 @@ if (!empty($pe['id']) || !empty($pe['valor'])) {
         </div>
       <?php endif; ?>
     </div>
-    <div class="form-text"><i class="bi bi-info-circle"></i> La comisión y sus fechas se administran en <a href="<?= htmlspecialchars('comisiones.php' . ($comItemId ? '?regla=' . urlencode($promocionTipoItem . ':' . $comItemId) : '') . '#reg') ?>" target="_blank">Programa de comisiones</a>.</div>
+    <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+      <span class="form-text m-0"><i class="bi bi-info-circle"></i> El porcentaje y sus fechas se administran solo en Programa de comisiones.</span>
+      <a class="btn btn-sm btn-outline-secondary" href="<?= htmlspecialchars('comisiones.php' . ($comItemId ? '?regla=' . urlencode($promocionTipoItem . ':' . $comItemId) : '') . '#reg') ?>" target="_blank">Gestionar porcentaje en Comisiones <i class="bi bi-box-arrow-up-right"></i></a>
+    </div>
   </div>
 </details>
 <script>

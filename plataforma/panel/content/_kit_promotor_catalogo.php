@@ -8,7 +8,12 @@ require_once __DIR__ . '/../../backend/kit_promotor.php';
 kit_promotor_asegurar_esquema($conn);
 if ($promotor['estado'] !== 'activo' || !(int) $cfg['activo']) return;
 $kitItems = kit_promotor_items($conn);
-if (!$kitItems) return;
+if (!$kitItems): ?>
+<div class="card border-0 shadow-sm mb-4" id="kitPromotor"><div class="card-body">
+  <h3 class="h5 mb-1">📣 Kit de promotor</h3>
+  <p class="small text-muted mb-0">Por ahora no hay cursos, eventos ni productos con comisión para promover. Cuando se active alguno, aquí tendrás sus mensajes, imágenes y QR listos para compartir.</p>
+</div></div>
+<?php return; endif;
 $kitCatH = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 $kitPorTipo = array_count_values(array_column($kitItems, '_tipo'));
 $kitIconos = ['evento' => 'bi-calendar-event', 'curso' => 'bi-book', 'producto' => 'bi-bag'];

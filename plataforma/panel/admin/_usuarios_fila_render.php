@@ -83,6 +83,7 @@ function pf_render_fila_usuario(array $u, int $miId, string $busqueda, string $t
       <?php elseif ($membresiasDisponibles): ?>
         <button type="button" class="btn btn-sm btn-outline-primary" onclick="abrirMembresiaModal({
           titulo: 'Otorgar membresía',
+          pagoSugerido: true,
           usuarioId: <?= (int) $u['id'] ?>,
           usuarioLabel: <?= htmlspecialchars(json_encode($u['username_cache'] . ' — ' . $u['email_cache']), ENT_QUOTES) ?>,
           volver: 'usuarios.php',

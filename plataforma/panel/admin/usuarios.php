@@ -287,6 +287,7 @@ if ($otorgarMembresiaId > 0):
   document.addEventListener('DOMContentLoaded', function () {
     abrirMembresiaModal({
       titulo: 'Otorgar membresía',
+      pagoSugerido: true,
       usuarioId: <?= $otorgarMembresiaId ?>,
       usuarioLabel: <?= json_encode($_GET['otorgar_membresia_label'] ?? '') ?>,
       volver: 'usuarios.php',

@@ -78,6 +78,8 @@ $membresias = $conn->query('SELECT * FROM membresias ORDER BY orden ASC, nombre 
 require_once __DIR__ . '/../../backend/revision_membresias.php';
 membresias_marcar_vencidas($conn);
 $revision = revision_membresias_ultima($conn);
+require_once __DIR__ . '/../../backend/membresia_pagos.php';
+$conteosPagos = membresia_pagos_conteos($conn);
 
 // Por defecto, cuentas reales (2026-12-03). Búsqueda y filtros por GET; se
 // aplican a «Pendientes» y a «Suscripciones», sin recargar (assets/pf_tablas_admin.js
@@ -217,7 +219,7 @@ include __DIR__ . '/_header.php';
   <h2 class="h5 mb-2"> Membresías de usuarios</h2>
   <p class="text-muted small">Para pagos en efectivo, cortesías, o cualquier alta que no pase por Stripe.</p>
   <?php if ($membresias): ?>
-    <button type="button" class="btn btn-success btn-sm mb-3" onclick="abrirMembresiaModal({ titulo: 'Otorgar membresía', volver: 'membresias.php' })">+ Otorgar membresía</button>
+    <button type="button" class="btn btn-success btn-sm mb-3" onclick="abrirMembresiaModal({ titulo: 'Otorgar membresía', pagoSugerido: true, volver: 'membresias.php', volverQuery: location.search.slice(1) })">+ Otorgar membresía</button>
   <?php endif; ?>
   <form method="post" class="d-inline">
     <?= csrf_field() ?>
@@ -291,6 +293,8 @@ include __DIR__ . '/_header.php';
               usuarioLabel: <?= htmlspecialchars(json_encode($p['username_cache'] . ' — ' . $p['email_cache']), ENT_QUOTES) ?>,
               membresiaId: <?= (int) $p['membresia_id'] ?>,
               metodo: 'transferencia',
+              comprobanteUsuario: <?= $p['comprobante_url'] ? 'true' : 'false' ?>,
+              pagoSugerido: true,
               volver: 'membresias.php',
               volverQuery: <?= htmlspecialchars(json_encode($volverQueryActual), ENT_QUOTES) ?>
             })">Confirmar</button>
@@ -352,6 +356,28 @@ include __DIR__ . '/_header.php';
               volver: 'membresias.php',
               volverQuery: <?= htmlspecialchars(json_encode($volverQueryActual), ENT_QUOTES) ?>
             })">Editar</button>
+            <?php
+            // «Registrar pago»: renueva por un periodo más a partir de donde
+            // termina el actual (o desde hoy si ya venció hace tiempo / no caduca),
+            // con monto y comprobante del nuevo pago.
+            $finActual = $s['periodo_actual_fin'] ? strtotime($s['periodo_actual_fin']) : null;
+            $inicioSiguiente = $finActual && $finActual > strtotime('-15 days') ? date('Y-m-d', $finActual) : date('Y-m-d');
+            ?>
+            <button type="button" class="btn btn-sm btn-outline-success" title="Registra el pago del siguiente mes o periodo, con su comprobante" onclick="abrirMembresiaModal({
+              titulo: <?= htmlspecialchars(json_encode('Registrar pago — ' . $s['username_cache']), ENT_QUOTES) ?>,
+              pagoSugerido: true,
+              suscripcionId: <?= (int) $s['id'] ?>,
+              usuarioId: <?= (int) $s['usuario_id'] ?>,
+              usuarioLabel: <?= htmlspecialchars(json_encode($s['username_cache'] . ' — ' . $s['email_cache']), ENT_QUOTES) ?>,
+              membresiaId: <?= (int) $s['membresia_id'] ?>,
+              metodo: <?= htmlspecialchars(json_encode($s['metodo']), ENT_QUOTES) ?>,
+              fechaInicio: <?= htmlspecialchars(json_encode($inicioSiguiente), ENT_QUOTES) ?>,
+              caduca: true,
+              notificar: true,
+              volver: 'membresias.php',
+              volverQuery: <?= htmlspecialchars(json_encode($volverQueryActual), ENT_QUOTES) ?>
+            })"><i class="bi bi-cash-coin"></i> Registrar pago</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-pagos-ver="<?= (int) $s['id'] ?>" data-pagos-nombre="<?= htmlspecialchars((string) $s['username_cache'], ENT_QUOTES) ?>"><i class="bi bi-receipt"></i> Pagos (<?= $conteosPagos[(int) $s['id']] ?? 0 ?>)</button>
           <?php else: ?>
             <span class="text-muted small">Gestionada por Stripe</span>
           <?php endif; ?>
@@ -363,5 +389,52 @@ include __DIR__ . '/_header.php';
 </table>
 </div>
 </div>
+<div class="modal fade" id="pagosModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title" id="pagosModalTitulo">Pagos</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+      <div class="modal-body" id="pagosModalCuerpo"></div>
+    </div>
+  </div>
+</div>
+<script>
+// Historial de pagos con comprobantes (panel/admin/membresia_pagos.php).
+(function () {
+  var cuerpo = document.getElementById('pagosModalCuerpo');
+  var actual = 0;
+  function cargar() {
+    cuerpo.innerHTML = '<div class="text-muted small">Cargando…</div>';
+    fetch('membresia_pagos.php?suscripcion_id=' + actual, { credentials: 'same-origin' })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
+      .then(function (html) { cuerpo.innerHTML = html; })
+      .catch(function () { cuerpo.innerHTML = '<div class="text-danger small">No se pudo cargar el historial. Intenta de nuevo.</div>'; });
+  }
+  document.addEventListener('click', function (e) {
+    var ver = e.target.closest('[data-pagos-ver]');
+    if (ver) {
+      actual = ver.dataset.pagosVer;
+      document.getElementById('pagosModalTitulo').textContent = 'Pagos — ' + ver.dataset.pagosNombre;
+      bootstrap.Modal.getOrCreateInstance(document.getElementById('pagosModal')).show();
+      cargar();
+      return;
+    }
+    var borrar = e.target.closest('[data-pago-eliminar]');
+    if (borrar) {
+      if (borrar.dataset.confirmar !== '1') {
+        borrar.dataset.confirmar = '1';
+        borrar.innerHTML = '¿Eliminar?';
+        return;
+      }
+      var datos = new FormData();
+      datos.append('id', borrar.dataset.pagoEliminar);
+      datos.append('csrf_token', <?= json_encode(csrf_token()) ?>);
+      fetch('membresia_pagos.php', { method: 'POST', body: datos, credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (d) { if (window.$ && $.notify) $.notify(d.mensaje, d.success ? 'success' : 'error'); cargar(); })
+        .catch(function () { if (window.$ && $.notify) $.notify('Error de conexión.', 'error'); });
+    }
+  });
+})();
+</script>
 <?php include __DIR__ . '/_membresia_modal.php'; ?>
 <?php include __DIR__ . '/_footer.php'; ?>

@@ -53,4 +53,4 @@ $stmt->execute();
 $usuarios = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmt->close();
 
-$membresiasDisponibles = $conn->query('SELECT id, nombre FROM membresias WHERE activo = 1 ORDER BY orden ASC')->fetch_all(MYSQLI_ASSOC);
+$membresiasDisponibles = $conn->query('SELECT id, nombre, precio FROM membresias WHERE activo = 1 ORDER BY orden ASC')->fetch_all(MYSQLI_ASSOC);

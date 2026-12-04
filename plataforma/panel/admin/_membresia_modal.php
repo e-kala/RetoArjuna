@@ -35,7 +35,7 @@ $listaUsuariosModal = $listaUsuariosModal ?? [];
           <label class="form-label">Membresía</label>
           <select class="form-select" name="membresia_id" id="mmMembresiaId" required>
             <?php foreach ($listaMembresiasModal as $m): ?>
-              <option value="<?= (int) $m['id'] ?>"><?= htmlspecialchars($m['nombre']) ?></option>
+              <option value="<?= (int) $m['id'] ?>" data-precio="<?= isset($m['precio']) ? htmlspecialchars((string) (float) $m['precio']) : '' ?>"><?= htmlspecialchars($m['nombre']) ?></option>
             <?php endforeach; ?>
           </select>
         </div>
@@ -63,6 +63,25 @@ $listaUsuariosModal = $listaUsuariosModal ?? [];
             <input type="text" class="form-control" name="stripe_subscription_id" id="mmStripeSubscriptionId" placeholder="sub_...">
           </div>
         </div>
+        <fieldset class="border rounded p-3 mt-3" id="mmPagoWrap">
+          <legend class="float-none w-auto px-2 mb-0 fs-6 fw-semibold">Pago de este periodo</legend>
+          <div class="form-text mt-0 mb-2">Queda en el historial «Pagos» de esta membresía. Opcional, pero recomendable: un registro por cada mes o periodo pagado.</div>
+          <div class="row g-2">
+            <div class="col-sm-4">
+              <label class="form-label small mb-1" for="mmPagoMonto">Monto (MXN)</label>
+              <input type="number" step="0.01" min="0" class="form-control form-control-sm" name="pago_monto" id="mmPagoMonto">
+            </div>
+            <div class="col-sm-8">
+              <label class="form-label small mb-1" for="mmPagoComprobante">Comprobante (foto o PDF, máx. 8 MB)</label>
+              <input type="file" class="form-control form-control-sm" name="pago_comprobante" id="mmPagoComprobante" accept="image/jpeg,image/png,image/webp,application/pdf">
+              <div class="form-text" id="mmPagoComprobanteUsuario" hidden>Ya hay un comprobante que subió la persona; se guardará con este pago si no adjuntas otro.</div>
+            </div>
+            <div class="col-12">
+              <label class="form-label small mb-1" for="mmPagoNota">Nota (opcional)</label>
+              <input type="text" maxlength="500" class="form-control form-control-sm" name="pago_nota" id="mmPagoNota" placeholder="Ej. transferencia BBVA, referencia 12345 / pago en efectivo en el evento">
+            </div>
+          </div>
+        </fieldset>
         <div class="form-check form-switch mt-3">
           <input type="checkbox" class="form-check-input" role="switch" name="caduca" id="mmCaduca" checked>
           <label class="form-check-label" for="mmCaduca">Caduca (si se desmarca, la membresía no vence)</label>
@@ -113,6 +132,16 @@ function abrirMembresiaModal(opts) {
   document.getElementById('mmTitulo').textContent = opts.titulo || 'Membresía';
   document.getElementById('mmStripeCustomerId').value = opts.stripeCustomerId || '';
   document.getElementById('mmStripeSubscriptionId').value = opts.stripeSubscriptionId || '';
+  // Pago de este periodo: monto sugerido = precio de la membresía elegida.
+  var selMembresia = document.getElementById('mmMembresiaId');
+  var precio = selMembresia.selectedOptions[0] ? selMembresia.selectedOptions[0].dataset.precio : '';
+  // Solo se sugiere al otorgar, confirmar o «Registrar pago»; al Editar queda
+  // vacío para que corregir una fecha no registre un pago de más.
+  document.getElementById('mmPagoMonto').value = opts.pagoSugerido ? (precio || '') : '';
+  mmPagoSugerido = !!opts.pagoSugerido;
+  document.getElementById('mmPagoComprobante').value = '';
+  document.getElementById('mmPagoNota').value = '';
+  document.getElementById('mmPagoComprobanteUsuario').hidden = !opts.comprobanteUsuario;
   mmAplicarReglas();
 
   new bootstrap.Modal(document.getElementById('membresiaModal')).show();
@@ -125,12 +154,14 @@ function abrirMembresiaModal(opts) {
 // los dos switches podían estar encendidos a la vez y el 🔁 hacía creer que
 // la membresía seguiría activa cuando en realidad ya había vencido.
 var mmRenovacionStripe = false;
+var mmPagoSugerido = false;
 function mmAplicarReglas() {
   var metodo = document.getElementById('mmMetodo').value;
   var caduca = document.getElementById('mmCaduca').checked;
   var renov = document.getElementById('mmRenovacion');
   var ayuda = document.getElementById('mmRenovacionAyuda');
   document.getElementById('mmStripeWrap').style.display = metodo === 'stripe' ? '' : 'none';
+  document.getElementById('mmPagoWrap').hidden = metodo === 'stripe'; // Stripe guarda sus propias facturas
   if (metodo === 'stripe') {
     renov.checked = mmRenovacionStripe;
     ayuda.textContent = 'Lo decide Stripe: se renueva sola cada periodo mientras la persona no cancele. Se actualiza al guardar y en cada sincronización.';
@@ -143,6 +174,10 @@ function mmAplicarReglas() {
   }
 }
 document.getElementById('mmMetodo').addEventListener('change', mmAplicarReglas);
+document.getElementById('mmMembresiaId').addEventListener('change', function () {
+  var p = this.selectedOptions[0] ? this.selectedOptions[0].dataset.precio : '';
+  if (p && mmPagoSugerido) document.getElementById('mmPagoMonto').value = p;
+});
 document.getElementById('mmCaduca').addEventListener('change', mmAplicarReglas);
 
 document.getElementById('mmUsuarioBusca').addEventListener('input', function () {

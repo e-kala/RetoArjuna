@@ -1095,6 +1095,25 @@ CREATE TABLE IF NOT EXISTS `membresia_sincronizaciones` (
   KEY `idx_creada` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Pagos registrados por un admin para membresías manuales/transferencia, uno
+-- por periodo, con comprobante adjunto (backend/membresia_pagos.php, 2026-12-03).
+CREATE TABLE IF NOT EXISTS `membresia_pagos` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `suscripcion_id` int(10) unsigned NOT NULL,
+  `usuario_id` int(10) unsigned NOT NULL,
+  `metodo` varchar(20) NOT NULL,
+  `monto` decimal(10,2) DEFAULT NULL,
+  `periodo_inicio` date DEFAULT NULL,
+  `periodo_fin` datetime DEFAULT NULL,
+  `comprobante_url` varchar(255) DEFAULT NULL,
+  `nota` varchar(500) DEFAULT NULL,
+  `registrado_por` int(10) unsigned DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_suscripcion` (`suscripcion_id`),
+  KEY `idx_usuario` (`usuario_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Revisiones automáticas periódicas (backend/revision_membresias.php).
 CREATE TABLE IF NOT EXISTS `revisiones_periodicas` (
   `clave` varchar(50) NOT NULL,

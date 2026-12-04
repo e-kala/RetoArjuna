@@ -240,7 +240,7 @@ if (($evento['type'] ?? '') === 'payment_intent.succeeded' && ($evento['data']['
     $subscriptionId = stripe_factura_subscription_id($factura);
     $finPeriodo = $factura['lines']['data'][0]['period']['end'] ?? null;
     if (!$subscriptionId) {
-        ra_registrar_error('Webhook invoice.paid sin id de suscripción reconocible (factura ' . ($factura['id'] ?? '?') . ')', __FILE__, __LINE__);
+        ra_registrar_error_suave('Webhook invoice.paid sin id de suscripción reconocible (factura ' . ($factura['id'] ?? '?') . ')');
     }
 
     if ($subscriptionId && $finPeriodo) {

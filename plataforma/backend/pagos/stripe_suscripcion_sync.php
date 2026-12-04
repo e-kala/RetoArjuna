@@ -109,14 +109,15 @@ function membresia_stripe_sincronizar(mysqli $conn, array $fila): ?bool
     return $estadoNuevo === 'activa' && $finNuevo !== null && strtotime($finNuevo) >= time();
 }
 
-/** Registro informativo en logs/errores.log sin depender de ra_registrar_error(). */
+/**
+ * Registro informativo en logs/errores.log. NO usa ra_registrar_error(): esa
+ * función responde HTTP 500 e imprime un <script> en la página, pensado para
+ * errores reales — aquí se llama desde páginas normales y desde el webhook.
+ */
 function ra_registrar_error_suave(string $mensaje): void
 {
-    if (function_exists('ra_registrar_error')) {
-        ra_registrar_error($mensaje, __FILE__, __LINE__);
-    } else {
-        error_log($mensaje);
-    }
+    $archivo = defined('RA_ERROR_LOG_FILE') ? RA_ERROR_LOG_FILE : __DIR__ . '/../../../logs/errores.log';
+    @file_put_contents($archivo, '[' . date('Y-m-d H:i:s') . '] ' . $mensaje . "\n", FILE_APPEND | LOCK_EX);
 }
 
 /**

@@ -233,8 +233,15 @@ if (($evento['type'] ?? '') === 'payment_intent.succeeded' && ($evento['data']['
     }
 } elseif (($evento['type'] ?? '') === 'invoice.paid') {
     $factura = $evento['data']['object'] ?? [];
-    $subscriptionId = (string) ($factura['subscription'] ?? '');
+    // API 2026-02-25.clover: la suscripción ya no viene en $factura['subscription']
+    // sino en parent.subscription_details — leer solo el campo viejo hizo que
+    // TODAS las renovaciones se ignoraran (ver stripe_suscripcion_sync.php).
+    require_once __DIR__ . '/stripe_suscripcion_sync.php';
+    $subscriptionId = stripe_factura_subscription_id($factura);
     $finPeriodo = $factura['lines']['data'][0]['period']['end'] ?? null;
+    if (!$subscriptionId) {
+        ra_registrar_error('Webhook invoice.paid sin id de suscripción reconocible (factura ' . ($factura['id'] ?? '?') . ')', __FILE__, __LINE__);
+    }
 
     if ($subscriptionId && $finPeriodo) {
         // Se lee el estado ANTES de actualizar para saber si esta es la

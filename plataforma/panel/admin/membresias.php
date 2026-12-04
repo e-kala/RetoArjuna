@@ -41,6 +41,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
             exit;
         }
+    } elseif ($accion === 'sincronizar_stripe') {
+        // Trae de Stripe el estado y la fecha de fin reales de todas las
+        // membresías de Stripe activas (ver backend/pagos/stripe_suscripcion_sync.php).
+        require_once __DIR__ . '/../../backend/pagos/stripe_suscripcion_sync.php';
+        $r = membresia_stripe_sincronizar_todas($conn);
+        $_SESSION['flash_membresias'] = "Sincronizado con Stripe: {$r['revisadas']} revisadas, {$r['activas']} con acceso, {$r['sin_acceso']} sin acceso" . ($r['error'] ? ", {$r['error']} sin respuesta de Stripe" : '') . '.';
+        header('Location: membresias.php' . (($_POST['volver_query'] ?? '') !== '' ? '?' . preg_replace('/[^\w=&%.+-]/', '', (string) $_POST['volver_query']) : ''));
+        exit;
     } elseif ($accion === 'cancelar_pendiente') {
         $stmt = $conn->prepare("DELETE FROM membresia_suscripciones WHERE id = ? AND estado = 'pendiente'");
         $stmt->bind_param('i', $id);
@@ -164,12 +172,22 @@ include __DIR__ . '/_header.php';
 </table>
 </div>
 
+<?php if (!empty($_SESSION['flash_membresias'])): ?>
+  <div class="alert alert-success py-2 small"><?= htmlspecialchars($_SESSION['flash_membresias']) ?></div>
+  <?php unset($_SESSION['flash_membresias']); ?>
+<?php endif; ?>
 <div class="mb-5">
   <h2 class="h5 mb-2"> Membresías de usuarios</h2>
   <p class="text-muted small">Para pagos en efectivo, cortesías, o cualquier alta que no pase por Stripe.</p>
   <?php if ($membresias): ?>
     <button type="button" class="btn btn-success btn-sm mb-3" onclick="abrirMembresiaModal({ titulo: 'Otorgar membresía', volver: 'membresias.php' })">+ Otorgar membresía</button>
   <?php endif; ?>
+  <form method="post" class="d-inline">
+    <?= csrf_field() ?>
+    <input type="hidden" name="accion" value="sincronizar_stripe">
+    <input type="hidden" name="volver_query" value="<?= htmlspecialchars($volverQueryActual) ?>">
+    <button class="btn btn-outline-primary btn-sm mb-3" title="Trae de Stripe el estado y la fecha de renovación reales de cada membresía con tarjeta"><i class="bi bi-arrow-repeat"></i> Sincronizar con Stripe</button>
+  </form>
   <div data-filtro-region><?= pf_filtro_tipo_usuario_botones($tipoUsuario, 'membresias.php', $qsFiltros) ?></div>
   <form method="get" class="row g-2 align-items-end" id="filtrosMembresias">
     <input type="hidden" name="tipo" value="<?= htmlspecialchars($tipoUsuario) ?>">
@@ -267,7 +285,14 @@ include __DIR__ . '/_header.php';
         <td><?= htmlspecialchars((string) $s['username_cache']) ?><br><span class="text-muted small"><?= htmlspecialchars((string) $s['email_cache']) ?></span></td>
         <td><?= htmlspecialchars($s['membresia_nombre']) ?></td>
         <td><?= $metodoLabel[$s['metodo']] ?? htmlspecialchars($s['metodo']) ?></td>
-        <td><span class="badge <?= $estadoBadge[$s['estado']] ?? 'bg-secondary' ?>"><?= htmlspecialchars($s['estado']) ?></span></td>
+        <?php $activaVencida = in_array($s['estado'], ['activa', 'gracia'], true) && $s['periodo_actual_fin'] && strtotime($s['periodo_actual_fin']) < time() - ($s['estado'] === 'gracia' ? 2 * 86400 : 0); ?>
+        <td>
+          <?php if ($activaVencida): ?>
+            <span class="badge bg-danger" title="La fecha de fin ya pasó: hoy NO da acceso. Si es de Stripe, pulsa «Sincronizar con Stripe».">sin acceso: venció</span>
+          <?php else: ?>
+            <span class="badge <?= $estadoBadge[$s['estado']] ?? 'bg-secondary' ?>"><?= htmlspecialchars($s['estado']) ?></span>
+          <?php endif; ?>
+        </td>
         <td>
           <?= $s['periodo_actual_fin'] ? htmlspecialchars(date('d/m/Y', strtotime($s['periodo_actual_fin']))) : 'No caduca' ?>
           <?php if ((int) $s['renovacion_automatica'] === 1): ?><span class="badge bg-info text-dark ms-1" title="Se renueva automáticamente">🔁</span><?php endif; ?>

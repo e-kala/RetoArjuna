@@ -56,7 +56,7 @@ function membresia_stripe_llave(string $modo): ?string
  * no, o null si no se pudo consultar (sin llave, error de red…), en cuyo caso
  * no toca nada.
  */
-function membresia_stripe_sincronizar(mysqli $conn, array $fila): ?bool
+function membresia_stripe_sincronizar(mysqli $conn, array $fila, string $origen = 'manual'): ?bool
 {
     $llave = membresia_stripe_llave((string) ($fila['modo'] ?? 'live'));
     $subId = (string) ($fila['stripe_subscription_id'] ?? '');
@@ -74,8 +74,12 @@ function membresia_stripe_sincronizar(mysqli $conn, array $fila): ?bool
         if (($res['status'] ?? 0) !== 404) return null;
         $estadoNuevo = 'vencida';
         $finNuevo = $fila['periodo_actual_fin'];
+        $renovacion = 0;
     } else {
         $sub = $res['data'];
+        // Se renueva sola mientras siga activa y la persona no la haya
+        // cancelado para el fin del periodo (así se pinta 🔁 en el admin).
+        $renovacion = in_array($sub['status'] ?? '', ['active', 'trialing'], true) && empty($sub['cancel_at_period_end']) && empty($sub['cancel_at']) ? 1 : 0;
         $fin = stripe_subscription_fin($sub);
         $status = (string) ($sub['status'] ?? '');
         if (in_array($status, ['active', 'trialing'], true) && $fin) {
@@ -99,14 +103,41 @@ function membresia_stripe_sincronizar(mysqli $conn, array $fila): ?bool
         }
     }
 
-    $stmt = $conn->prepare('UPDATE membresia_suscripciones SET estado = ?, periodo_actual_fin = ?, stripe_subscription_id = ?, updated_at = NOW() WHERE id = ?');
-    $stmt->bind_param('sssi', $estadoNuevo, $finNuevo, $subId, $fila['id']);
+    $stmt = $conn->prepare('UPDATE membresia_suscripciones SET estado = ?, periodo_actual_fin = ?, stripe_subscription_id = ?, renovacion_automatica = ?, updated_at = NOW() WHERE id = ?');
+    $stmt->bind_param('sssii', $estadoNuevo, $finNuevo, $subId, $renovacion, $fila['id']);
     $stmt->execute();
     $stmt->close();
     if (($fila['estado'] ?? '') !== $estadoNuevo || ($fila['periodo_actual_fin'] ?? null) !== $finNuevo) {
-        ra_registrar_error_suave('Membresía ' . $fila['id'] . ' sincronizada con Stripe: ' . ($fila['estado'] ?? '?') . '→' . $estadoNuevo . ', fin ' . ($fila['periodo_actual_fin'] ?? 'NULL') . '→' . ($finNuevo ?? 'NULL'));
+        ra_registrar_error_suave('Membresía ' . $fila['id'] . ' sincronizada con Stripe (' . $origen . '): ' . ($fila['estado'] ?? '?') . '→' . $estadoNuevo . ', fin ' . ($fila['periodo_actual_fin'] ?? 'NULL') . '→' . ($finNuevo ?? 'NULL'));
+        // Bitácora: la revisión semanal la usa para detectar renovaciones que
+        // el webhook NO registró (una fila vencida que Stripe da por pagada).
+        membresia_stripe_bitacora_esquema($conn);
+        $antesEstado = (string) ($fila['estado'] ?? '');
+        $antesFin = $fila['periodo_actual_fin'] ?? null;
+        $stmt = $conn->prepare('INSERT INTO membresia_sincronizaciones (suscripcion_id, origen, antes_estado, antes_fin, despues_estado, despues_fin) VALUES (?, ?, ?, ?, ?, ?)');
+        $stmt->bind_param('isssss', $fila['id'], $origen, $antesEstado, $antesFin, $estadoNuevo, $finNuevo);
+        $stmt->execute();
+        $stmt->close();
     }
     return $estadoNuevo === 'activa' && $finNuevo !== null && strtotime($finNuevo) >= time();
+}
+
+function membresia_stripe_bitacora_esquema(mysqli $conn): void
+{
+    static $listo = false;
+    if ($listo) return;
+    $conn->query("CREATE TABLE IF NOT EXISTS membresia_sincronizaciones (
+        id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        suscripcion_id INT UNSIGNED NOT NULL,
+        origen VARCHAR(20) NOT NULL,
+        antes_estado VARCHAR(20) NOT NULL,
+        antes_fin DATETIME NULL,
+        despues_estado VARCHAR(20) NOT NULL,
+        despues_fin DATETIME NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        KEY idx_creada (created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $listo = true;
 }
 
 /**
@@ -143,7 +174,7 @@ function membresia_stripe_reparar_usuario(mysqli $conn, int $usuarioId): bool
 
     $activa = false;
     foreach ($filas as $fila) {
-        if (membresia_stripe_sincronizar($conn, $fila) === true) $activa = true;
+        if (membresia_stripe_sincronizar($conn, $fila, 'acceso') === true) $activa = true;
     }
     return $activa;
 }
@@ -153,7 +184,7 @@ function membresia_stripe_reparar_usuario(mysqli $conn, int $usuarioId): bool
  * (activa/gracia, incluidas las que nunca recibieron fecha de fin).
  * Devuelve ['revisadas' => n, 'activas' => n, 'sin_acceso' => n, 'error' => n].
  */
-function membresia_stripe_sincronizar_todas(mysqli $conn): array
+function membresia_stripe_sincronizar_todas(mysqli $conn, string $origen = 'manual'): array
 {
     $filas = $conn->query(
         "SELECT id, estado, modo, stripe_subscription_id, periodo_actual_fin
@@ -164,7 +195,7 @@ function membresia_stripe_sincronizar_todas(mysqli $conn): array
     $r = ['revisadas' => 0, 'activas' => 0, 'sin_acceso' => 0, 'error' => 0];
     foreach ($filas as $fila) {
         $r['revisadas']++;
-        $ok = membresia_stripe_sincronizar($conn, $fila);
+        $ok = membresia_stripe_sincronizar($conn, $fila, $origen);
         if ($ok === true) $r['activas']++;
         elseif ($ok === false) $r['sin_acceso']++;
         else $r['error']++;

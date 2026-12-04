@@ -49,6 +49,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $_SESSION['flash_membresias'] = "Sincronizado con Stripe: {$r['revisadas']} revisadas, {$r['activas']} con acceso, {$r['sin_acceso']} sin acceso" . ($r['error'] ? ", {$r['error']} sin respuesta de Stripe" : '') . '.';
         header('Location: membresias.php' . (($_POST['volver_query'] ?? '') !== '' ? '?' . preg_replace('/[^\w=&%.+-]/', '', (string) $_POST['volver_query']) : ''));
         exit;
+    } elseif ($accion === 'revisar_ahora') {
+        require_once __DIR__ . '/../../backend/revision_membresias.php';
+        $r = revision_membresias_ejecutar($conn, 'admin');
+        $_SESSION['flash_membresias'] = $r['estado'] === 'ok' ? 'Revisión completa: todo en orden.' : 'Revisión completa: ' . count($r['alertas']) . ' alerta(s), ver abajo.';
+        header('Location: membresias.php#revision');
+        exit;
     } elseif ($accion === 'cancelar_pendiente') {
         $stmt = $conn->prepare("DELETE FROM membresia_suscripciones WHERE id = ? AND estado = 'pendiente'");
         $stmt->bind_param('i', $id);
@@ -65,6 +71,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $membresias = $conn->query('SELECT * FROM membresias ORDER BY orden ASC, nombre ASC')->fetch_all(MYSQLI_ASSOC);
+
+// Caducidad (2026-12-03): las manuales/transferencia cuya fecha ya pasó se
+// muestran como «vencida» (antes seguían diciendo «activa» aunque ya no daban
+// acceso). Barato: un UPDATE indexado; también lo hace la revisión semanal.
+require_once __DIR__ . '/../../backend/revision_membresias.php';
+membresias_marcar_vencidas($conn);
+$revision = revision_membresias_ultima($conn);
 
 // Por defecto, cuentas reales (2026-12-03). Búsqueda y filtros por GET; se
 // aplican a «Pendientes» y a «Suscripciones», sin recargar (assets/pf_tablas_admin.js
@@ -170,6 +183,30 @@ include __DIR__ . '/_header.php';
     <?php if (!$membresias): ?><tr><td colspan="7" class="text-muted">No hay membresías creadas.</td></tr><?php endif; ?>
   </tbody>
 </table>
+</div>
+
+<div class="card p-3 mb-4" id="revision">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div>
+      <h2 class="h6 mb-1"><i class="bi bi-shield-check"></i> Revisión semanal de membresías y Stripe</h2>
+      <div class="small text-muted">
+        <?php if ($revision && $revision['ultima_ejecucion']): ?>
+          Última: <?= htmlspecialchars(date('d/m/Y H:i', strtotime($revision['ultima_ejecucion']))) ?> ·
+          <?= $revision['estado'] === 'ok' ? '<span class="text-success fw-semibold">todo en orden</span>' : '<span class="text-danger fw-semibold">' . count($revision['resumen']['alertas'] ?? []) . ' alerta(s)</span>' ?>
+          · se repite sola cada 7 días.
+        <?php else: ?>
+          Todavía no se ha ejecutado; corre sola al usar el panel.
+        <?php endif; ?>
+      </div>
+    </div>
+    <form method="post" class="m-0"><?= csrf_field() ?><input type="hidden" name="accion" value="revisar_ahora"><button class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-clockwise"></i> Revisar ahora</button></form>
+  </div>
+  <?php if ($revision && ($revision['resumen']['alertas'] ?? [])): ?>
+    <ul class="small text-danger mb-0 mt-2"><?php foreach ($revision['resumen']['alertas'] as $a): ?><li><?= htmlspecialchars($a) ?></li><?php endforeach; ?></ul>
+  <?php endif; ?>
+  <?php if ($revision && ($revision['resumen']['info'] ?? [])): ?>
+    <details class="small mt-2"><summary class="text-muted">Detalle</summary><ul class="mb-0 mt-1"><?php foreach ($revision['resumen']['info'] as $a): ?><li><?= htmlspecialchars($a) ?></li><?php endforeach; ?></ul></details>
+  <?php endif; ?>
 </div>
 
 <?php if (!empty($_SESSION['flash_membresias'])): ?>

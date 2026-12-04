@@ -122,11 +122,22 @@ function membresia_oxxo_visible_para_usuario_actual(): bool
 // casos que necesitan llamar a Stripe en un modo específico sin importar el
 // toggle de quien lo pide (ver membresia_form.php: crear el Price LIVE y el
 // Price TEST de una membresía en la misma petición, uno con cada llave).
+// Versión de la API de Stripe con la que se validó este código (2026-12-03).
+// Se manda en cada llamada (header Stripe-Version) para que un cambio de
+// versión en la cuenta no altere el formato de nuestras respuestas sin aviso.
+// La revisión semanal (backend/revision_membresias.php) avisa a los admins si
+// los eventos que manda Stripe (webhook) llegan con otra versión: antes de
+// subir este valor, revisar el changelog de Stripe y probar pagos/membresías.
+if (!defined('STRIPE_API_VERSION_VALIDADA')) {
+    define('STRIPE_API_VERSION_VALIDADA', '2026-02-25.clover');
+}
+
 function stripe_api(string $metodo, string $ruta, array $campos = [], ?string $llave = null): array
 {
     $ch = curl_init('https://api.stripe.com/v1/' . $ruta);
     curl_setopt_array($ch, [
         CURLOPT_CUSTOMREQUEST => $metodo,
+        CURLOPT_HTTPHEADER => ['Stripe-Version: ' . STRIPE_API_VERSION_VALIDADA],
         CURLOPT_USERPWD => ($llave ?? stripe_secret_key_activa()) . ':',
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT => 15,

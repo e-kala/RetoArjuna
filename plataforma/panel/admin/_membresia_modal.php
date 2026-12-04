@@ -68,8 +68,9 @@ $listaUsuariosModal = $listaUsuariosModal ?? [];
           <label class="form-check-label" for="mmCaduca">Caduca (si se desmarca, la membresía no vence)</label>
         </div>
         <div class="form-check form-switch">
-          <input type="checkbox" class="form-check-input" role="switch" name="renovacion_automatica" id="mmRenovacion">
+          <input type="checkbox" class="form-check-input" role="switch" name="renovacion_automatica" id="mmRenovacion" disabled>
           <label class="form-check-label" for="mmRenovacion">Se renueva automáticamente</label>
+          <div class="form-text mt-0" id="mmRenovacionAyuda"></div>
         </div>
         <div class="form-check form-switch">
           <input type="checkbox" class="form-check-input" role="switch" name="notificar" id="mmNotificar" checked>
@@ -107,19 +108,42 @@ function abrirMembresiaModal(opts) {
   document.getElementById('mmMetodo').value = opts.metodo || 'manual';
   document.getElementById('mmFechaInicio').value = opts.fechaInicio || new Date().toISOString().slice(0, 10);
   document.getElementById('mmCaduca').checked = opts.caduca !== false;
-  document.getElementById('mmRenovacion').checked = !!opts.renovacionAutomatica;
+  mmRenovacionStripe = !!opts.renovacionAutomatica && (opts.metodo || 'manual') === 'stripe';
   document.getElementById('mmNotificar').checked = opts.notificar !== false;
   document.getElementById('mmTitulo').textContent = opts.titulo || 'Membresía';
   document.getElementById('mmStripeCustomerId').value = opts.stripeCustomerId || '';
   document.getElementById('mmStripeSubscriptionId').value = opts.stripeSubscriptionId || '';
-  document.getElementById('mmStripeWrap').style.display = document.getElementById('mmMetodo').value === 'stripe' ? '' : 'none';
+  mmAplicarReglas();
 
   new bootstrap.Modal(document.getElementById('membresiaModal')).show();
 }
 
-document.getElementById('mmMetodo').addEventListener('change', function () {
-  document.getElementById('mmStripeWrap').style.display = this.value === 'stripe' ? '' : 'none';
-});
+// Regla de los dos switches (2026-12-03): «Se renueva automáticamente» no se
+// edita a mano — solo Stripe renueva de verdad (cobra la tarjeta). En manual
+// o transferencia nadie cobra, así que lo que manda es «Caduca»: si caduca,
+// al llegar la fecha pasa a «vencida»; si no caduca, no vence nunca. Antes
+// los dos switches podían estar encendidos a la vez y el 🔁 hacía creer que
+// la membresía seguiría activa cuando en realidad ya había vencido.
+var mmRenovacionStripe = false;
+function mmAplicarReglas() {
+  var metodo = document.getElementById('mmMetodo').value;
+  var caduca = document.getElementById('mmCaduca').checked;
+  var renov = document.getElementById('mmRenovacion');
+  var ayuda = document.getElementById('mmRenovacionAyuda');
+  document.getElementById('mmStripeWrap').style.display = metodo === 'stripe' ? '' : 'none';
+  if (metodo === 'stripe') {
+    renov.checked = mmRenovacionStripe;
+    ayuda.textContent = 'Lo decide Stripe: se renueva sola cada periodo mientras la persona no cancele. Se actualiza al guardar y en cada sincronización.';
+  } else if (!caduca) {
+    renov.checked = false;
+    ayuda.textContent = 'No aplica: sin caducidad la membresía nunca vence.';
+  } else {
+    renov.checked = false;
+    ayuda.textContent = 'Manual y transferencia no se cobran solas: al llegar la fecha la membresía pasa a «vencida». Para renovarla, registra el nuevo pago (Editar → nueva fecha de inicio) o desmarca «Caduca».';
+  }
+}
+document.getElementById('mmMetodo').addEventListener('change', mmAplicarReglas);
+document.getElementById('mmCaduca').addEventListener('change', mmAplicarReglas);
 
 document.getElementById('mmUsuarioBusca').addEventListener('input', function () {
   if (this.readOnly) return;

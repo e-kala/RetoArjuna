@@ -19,7 +19,6 @@ $membresiaId = (int) ($_POST['membresia_id'] ?? 0);
 $metodo = in_array($_POST['metodo'] ?? '', ['manual', 'transferencia', 'stripe'], true) ? $_POST['metodo'] : 'manual';
 $fechaInicio = trim($_POST['fecha_inicio'] ?? '');
 $caduca = isset($_POST['caduca']);
-$renovacionAutomatica = isset($_POST['renovacion_automatica']);
 $notificar = isset($_POST['notificar']);
 $stripeCustomerId = trim($_POST['stripe_customer_id'] ?? '') !== '' ? trim($_POST['stripe_customer_id']) : null;
 $stripeSubscriptionId = trim($_POST['stripe_subscription_id'] ?? '') !== '' ? trim($_POST['stripe_subscription_id']) : null;
@@ -75,7 +74,20 @@ if ($suscripcionId) {
         $stmt->close();
     }
 
+    // Regla de los dos switches (ver _membresia_modal.php): la renovación
+    // automática nunca viene del formulario. Manual/transferencia = 0 (nadie
+    // cobra solo); Stripe = lo que diga Stripe (se sincroniza justo abajo).
+    $renovacionAutomatica = false;
     activar_suscripcion_membresia($conn, $suscripcionId, $fechaInicio, $miId, $metodo, $caduca, $renovacionAutomatica, $stripeCustomerId, $stripeSubscriptionId);
+    if ($metodo === 'stripe') {
+        require_once __DIR__ . '/../../backend/pagos/stripe_suscripcion_sync.php';
+        $stmt = $conn->prepare('SELECT id, estado, modo, stripe_subscription_id, periodo_actual_fin FROM membresia_suscripciones WHERE id = ?');
+        $stmt->bind_param('i', $suscripcionId);
+        $stmt->execute();
+        $filaStripe = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        if ($filaStripe && $filaStripe['stripe_subscription_id']) membresia_stripe_sincronizar($conn, $filaStripe, 'admin');
+    }
     comisiones_confirmar_membresia($conn, $suscripcionId);
 
     if ($notificar) {

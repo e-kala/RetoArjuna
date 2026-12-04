@@ -1078,6 +1078,32 @@ CREATE TABLE IF NOT EXISTS `membresia_suscripciones` (
   CONSTRAINT `fk_membresia_susc_membresia` FOREIGN KEY (`membresia_id`) REFERENCES `membresias` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_membresia_susc_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB AUTO_INCREMENT=22 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Bitácora de correcciones hechas al sincronizar membresías con Stripe
+-- (backend/pagos/stripe_suscripcion_sync.php); la revisión semanal la usa
+-- para detectar renovaciones que el webhook no registró (2026-12-03).
+CREATE TABLE IF NOT EXISTS `membresia_sincronizaciones` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `suscripcion_id` int(10) unsigned NOT NULL,
+  `origen` varchar(20) NOT NULL,
+  `antes_estado` varchar(20) NOT NULL,
+  `antes_fin` datetime DEFAULT NULL,
+  `despues_estado` varchar(20) NOT NULL,
+  `despues_fin` datetime DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_creada` (`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Revisiones automáticas periódicas (backend/revision_membresias.php).
+CREATE TABLE IF NOT EXISTS `revisiones_periodicas` (
+  `clave` varchar(50) NOT NULL,
+  `ultima_ejecucion` datetime DEFAULT NULL,
+  `estado` varchar(10) NOT NULL DEFAULT 'ok',
+  `resumen` mediumtext DEFAULT NULL,
+  `en_curso_desde` datetime DEFAULT NULL,
+  PRIMARY KEY (`clave`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 -- modo = 'live' por defecto a propósito, mismo criterio que pagos.modo de

@@ -58,30 +58,73 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $membresias = $conn->query('SELECT * FROM membresias ORDER BY orden ASC, nombre ASC')->fetch_all(MYSQLI_ASSOC);
 
-$tipoUsuario = pf_tipo_usuario_actual();
+// Por defecto, cuentas reales (2026-12-03). Búsqueda y filtros por GET; se
+// aplican a «Pendientes» y a «Suscripciones».
+$tipoUsuario = pf_tipo_usuario_actual('tipo', 'reales');
 $filtroTipoUsuario = pf_filtro_tipo_usuario_sql($tipoUsuario, 'u', 's.modo');
 $whereFiltroTipo = $filtroTipoUsuario ? " AND {$filtroTipoUsuario}" : '';
 
-$pendientes = $conn->query(
-    "SELECT s.*, u.username_cache, u.email_cache, m.nombre AS membresia_nombre, admin.username_cache AS otorgada_por_nombre
-     FROM membresia_suscripciones s
-     JOIN usuarios_perfil u ON u.id = s.usuario_id
-     JOIN membresias m ON m.id = s.membresia_id
-     LEFT JOIN usuarios_perfil admin ON admin.id = s.activada_por
-     WHERE s.estado = 'pendiente'{$whereFiltroTipo}
-     ORDER BY s.created_at ASC"
-)->fetch_all(MYSQLI_ASSOC);
+$fBusqueda = trim((string) ($_GET['q'] ?? ''));
+$fMembresia = (int) ($_GET['membresia'] ?? 0);
+$fEstado = (string) ($_GET['estado'] ?? '');
+$fMetodo = (string) ($_GET['metodo'] ?? '');
+$estadosFiltro = ['activa' => 'Activa', 'gracia' => 'En gracia', 'cancelada' => 'Cancelada', 'vencida' => 'Vencida'];
+$metodosFiltro = ['stripe' => 'Stripe', 'transferencia' => 'Transferencia', 'manual' => 'Manual', 'oxxo_recurrente' => 'OXXO'];
+if (!isset($estadosFiltro[$fEstado])) $fEstado = '';
+if (!isset($metodosFiltro[$fMetodo])) $fMetodo = '';
 
-$suscripciones = $conn->query(
-    "SELECT s.*, u.username_cache, u.email_cache, m.nombre AS membresia_nombre, admin.username_cache AS otorgada_por_nombre
-     FROM membresia_suscripciones s
-     JOIN usuarios_perfil u ON u.id = s.usuario_id
-     JOIN membresias m ON m.id = s.membresia_id
-     LEFT JOIN usuarios_perfil admin ON admin.id = s.activada_por
-     WHERE s.estado <> 'pendiente'{$whereFiltroTipo}
-     ORDER BY (s.estado = 'activa') DESC, s.created_at DESC
-     LIMIT 100"
-)->fetch_all(MYSQLI_ASSOC);
+$condExtra = '';
+$tiposBind = '';
+$valoresBind = [];
+if ($fBusqueda !== '') {
+    $condExtra .= ' AND (u.username_cache LIKE ? OR u.email_cache LIKE ?)';
+    $like = '%' . $fBusqueda . '%';
+    $tiposBind .= 'ss';
+    array_push($valoresBind, $like, $like);
+}
+if ($fMembresia > 0) {
+    $condExtra .= ' AND s.membresia_id = ?';
+    $tiposBind .= 'i';
+    $valoresBind[] = $fMembresia;
+}
+if ($fMetodo !== '') {
+    $condExtra .= ' AND s.metodo = ?';
+    $tiposBind .= 's';
+    $valoresBind[] = $fMetodo;
+}
+
+$consultaSuscripciones = function (string $where, string $orden, string $tipos, array $valores) use ($conn): array {
+    $s = $conn->prepare(
+        "SELECT s.*, u.username_cache, u.email_cache, m.nombre AS membresia_nombre, admin.username_cache AS otorgada_por_nombre
+         FROM membresia_suscripciones s
+         JOIN usuarios_perfil u ON u.id = s.usuario_id
+         JOIN membresias m ON m.id = s.membresia_id
+         LEFT JOIN usuarios_perfil admin ON admin.id = s.activada_por
+         WHERE {$where} ORDER BY {$orden}"
+    );
+    if ($tipos !== '') $s->bind_param($tipos, ...$valores);
+    $s->execute();
+    $filas = $s->get_result()->fetch_all(MYSQLI_ASSOC);
+    $s->close();
+    return $filas;
+};
+
+$pendientes = $consultaSuscripciones("s.estado = 'pendiente'{$whereFiltroTipo}{$condExtra}", 's.created_at ASC', $tiposBind, $valoresBind);
+
+$whereSus = "s.estado <> 'pendiente'{$whereFiltroTipo}{$condExtra}";
+$tiposSus = $tiposBind;
+$valoresSus = $valoresBind;
+if ($fEstado !== '') {
+    $whereSus .= ' AND s.estado = ?';
+    $tiposSus .= 's';
+    $valoresSus[] = $fEstado;
+}
+$limiteSuscripciones = 500;
+$suscripciones = $consultaSuscripciones($whereSus, "(s.estado = 'activa') DESC, s.created_at DESC LIMIT {$limiteSuscripciones}", $tiposSus, $valoresSus);
+
+$hayFiltros = $fBusqueda !== '' || $fMembresia > 0 || $fEstado !== '' || $fMetodo !== '';
+$qsFiltros = http_build_query(array_filter(['q' => $fBusqueda, 'membresia' => $fMembresia ?: '', 'estado' => $fEstado, 'metodo' => $fMetodo], fn($v) => $v !== ''));
+$volverQueryActual = http_build_query(array_filter(['tipo' => $tipoUsuario, 'q' => $fBusqueda, 'membresia' => $fMembresia ?: '', 'estado' => $fEstado, 'metodo' => $fMetodo], fn($v) => $v !== ''));
 
 $usuarios = $conn->query('SELECT id, username_cache, email_cache FROM usuarios_perfil ORDER BY username_cache ASC')->fetch_all(MYSQLI_ASSOC);
 $listaMembresiasModal = $membresias;
@@ -126,14 +169,52 @@ include __DIR__ . '/_header.php';
   <?php if ($membresias): ?>
     <button type="button" class="btn btn-success btn-sm mb-3" onclick="abrirMembresiaModal({ titulo: 'Otorgar membresía', volver: 'membresias.php' })">+ Otorgar membresía</button>
   <?php endif; ?>
-  <?= pf_filtro_tipo_usuario_botones($tipoUsuario, 'membresias.php') ?>
+  <?= pf_filtro_tipo_usuario_botones($tipoUsuario, 'membresias.php', $qsFiltros) ?>
+  <form method="get" class="row g-2 align-items-end" id="filtrosMembresias">
+    <input type="hidden" name="tipo" value="<?= htmlspecialchars($tipoUsuario) ?>">
+    <div class="col-12 col-md-4">
+      <label class="form-label small mb-1" for="fmQ">Buscar</label>
+      <input type="search" class="form-control form-control-sm" id="fmQ" name="q" value="<?= htmlspecialchars($fBusqueda) ?>" placeholder="Nombre o correo">
+    </div>
+    <div class="col-6 col-md-2">
+      <label class="form-label small mb-1" for="fmMembresia">Membresía</label>
+      <select class="form-select form-select-sm" id="fmMembresia" name="membresia">
+        <option value="">Todas</option>
+        <?php foreach ($membresias as $m): ?><option value="<?= (int) $m['id'] ?>" <?= $fMembresia === (int) $m['id'] ? 'selected' : '' ?>><?= htmlspecialchars($m['nombre']) ?></option><?php endforeach; ?>
+      </select>
+    </div>
+    <div class="col-6 col-md-2">
+      <label class="form-label small mb-1" for="fmEstado">Estado</label>
+      <select class="form-select form-select-sm" id="fmEstado" name="estado">
+        <option value="">Todos</option>
+        <?php foreach ($estadosFiltro as $v => $t): ?><option value="<?= $v ?>" <?= $fEstado === $v ? 'selected' : '' ?>><?= $t ?></option><?php endforeach; ?>
+      </select>
+    </div>
+    <div class="col-6 col-md-2">
+      <label class="form-label small mb-1" for="fmMetodo">Método</label>
+      <select class="form-select form-select-sm" id="fmMetodo" name="metodo">
+        <option value="">Todos</option>
+        <?php foreach ($metodosFiltro as $v => $t): ?><option value="<?= $v ?>" <?= $fMetodo === $v ? 'selected' : '' ?>><?= $t ?></option><?php endforeach; ?>
+      </select>
+    </div>
+    <div class="col-6 col-md-2 d-flex gap-2">
+      <button class="btn btn-sm btn-primary flex-fill"><i class="bi bi-search"></i> Filtrar</button>
+      <?php if ($hayFiltros): ?><a class="btn btn-sm btn-outline-secondary" href="membresias.php?tipo=<?= htmlspecialchars($tipoUsuario) ?>" title="Limpiar filtros"><i class="bi bi-x-lg"></i></a><?php endif; ?>
+    </div>
+  </form>
 </div>
+<script>
+// Los selects filtran al cambiar; la búsqueda, con Enter o «Filtrar».
+document.querySelectorAll('#filtrosMembresias select').forEach(function (el) {
+  el.addEventListener('change', function () { el.form.submit(); });
+});
+</script>
 
 <?php if ($pendientes): ?>
-<h2 class="h5 mb-3">Pendientes de confirmar</h2>
-<div class="table-responsive">
-<table class="table table-bordered bg-white mb-5">
-  <thead><tr><th>Usuario</th><th>Membresía</th><th>Método</th><th>Comprobante</th><th>Solicitado</th><th>Confirmar</th></tr></thead>
+<h2 class="h5 mb-3">Pendientes de confirmar <span class="badge bg-secondary-subtle text-secondary-emphasis fw-normal"><?= count($pendientes) ?></span></h2>
+<div class="table-responsive overflow-auto border rounded mb-5" style="max-height:60vh">
+<table class="table table-bordered bg-white mb-0">
+  <thead class="sticky-top table-light"><tr><th>Usuario</th><th>Membresía</th><th>Método</th><th>Comprobante</th><th>Solicitado</th><th>Confirmar</th></tr></thead>
   <tbody>
     <?php foreach ($pendientes as $p): ?>
       <tr>
@@ -159,7 +240,8 @@ include __DIR__ . '/_header.php';
               usuarioLabel: <?= htmlspecialchars(json_encode($p['username_cache'] . ' — ' . $p['email_cache']), ENT_QUOTES) ?>,
               membresiaId: <?= (int) $p['membresia_id'] ?>,
               metodo: 'transferencia',
-              volver: 'membresias.php'
+              volver: 'membresias.php',
+              volverQuery: <?= htmlspecialchars(json_encode($volverQueryActual), ENT_QUOTES) ?>
             })">Confirmar</button>
           <?php else: ?>
             <span class="text-muted small">Pendiente de que el usuario confirme el pago con tarjeta</span>
@@ -178,10 +260,11 @@ include __DIR__ . '/_header.php';
 </div>
 <?php endif; ?>
 
-<h2 class="h5 mb-3">Suscripciones</h2>
-<div class="table-responsive">
-<table class="table table-bordered bg-white">
-  <thead><tr><th>Usuario</th><th>Membresía</th><th>Método</th><th>Estado</th><th>Vence/renueva</th><th>Desde</th><th>Otorgada por</th><th>Acciones</th></tr></thead>
+<h2 class="h5 mb-3">Suscripciones <span class="badge bg-secondary-subtle text-secondary-emphasis fw-normal"><?= count($suscripciones) ?><?= count($suscripciones) >= $limiteSuscripciones ? '+' : '' ?></span></h2>
+<?php if (count($suscripciones) >= $limiteSuscripciones): ?><p class="small text-muted">Se muestran las primeras <?= $limiteSuscripciones ?>; usa la búsqueda o los filtros para acotar.</p><?php endif; ?>
+<div class="table-responsive overflow-auto border rounded" style="max-height:75vh">
+<table class="table table-bordered bg-white mb-0">
+  <thead class="sticky-top table-light"><tr><th>Usuario</th><th>Membresía</th><th>Método</th><th>Estado</th><th>Vence/renueva</th><th>Desde</th><th>Otorgada por</th><th>Acciones</th></tr></thead>
   <tbody>
     <?php foreach ($suscripciones as $s): ?>
       <tr>
@@ -208,7 +291,8 @@ include __DIR__ . '/_header.php';
               caduca: <?= $s['periodo_actual_fin'] ? 'true' : 'false' ?>,
               renovacionAutomatica: <?= (int) $s['renovacion_automatica'] === 1 ? 'true' : 'false' ?>,
               notificar: false,
-              volver: 'membresias.php'
+              volver: 'membresias.php',
+              volverQuery: <?= htmlspecialchars(json_encode($volverQueryActual), ENT_QUOTES) ?>
             })">Editar</button>
           <?php else: ?>
             <span class="text-muted small">Gestionada por Stripe</span>
@@ -216,7 +300,7 @@ include __DIR__ . '/_header.php';
         </td>
       </tr>
     <?php endforeach; ?>
-    <?php if (!$suscripciones): ?><tr><td colspan="7" class="text-muted">Todavía no hay suscripciones.</td></tr><?php endif; ?>
+    <?php if (!$suscripciones): ?><tr><td colspan="8" class="text-muted"><?= $hayFiltros ? 'Ninguna suscripción coincide con la búsqueda o los filtros.' : 'Todavía no hay suscripciones.' ?></td></tr><?php endif; ?>
   </tbody>
 </table>
 </div>

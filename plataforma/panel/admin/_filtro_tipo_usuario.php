@@ -20,10 +20,10 @@
  * porque algunas páginas (ej. certificados.php) ya usan "tipo" para su
  * propio filtro (curso/evento) y necesitan uno distinto para este.
  */
-function pf_tipo_usuario_actual(string $param = 'tipo'): string
+function pf_tipo_usuario_actual(string $param = 'tipo', string $porDefecto = 'todos'): string
 {
-    $valor = $_GET[$param] ?? 'todos';
-    return in_array($valor, ['todos', 'reales', 'prueba'], true) ? $valor : 'todos';
+    $valor = $_GET[$param] ?? $porDefecto;
+    return in_array($valor, ['todos', 'reales', 'prueba'], true) ? $valor : $porDefecto;
 }
 
 /**

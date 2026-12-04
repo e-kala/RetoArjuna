@@ -68,6 +68,7 @@ $pageTitle = 'Inscritos · ' . $evento['titulo'];
 include __DIR__ . '/_header.php';
 ?>
 <h1 class="h4 mb-3">Inscritos a "<?= htmlspecialchars($evento['titulo']) ?>"</h1>
+<div data-filtro-region>
 <?= pf_filtro_tipo_usuario_botones($tipoUsuario, 'evento_inscritos.php', 'evento_id=' . $eventoId) ?>
 <div class="table-responsive">
 <table class="table table-bordered bg-white">
@@ -103,5 +104,6 @@ include __DIR__ . '/_header.php';
     <?php endif; ?>
   </tbody>
 </table>
+</div>
 </div>
 <?php include __DIR__ . '/_footer.php'; ?>

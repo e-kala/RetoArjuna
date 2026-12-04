@@ -200,6 +200,7 @@ include __DIR__ . '/_header.php';
   })();
 </script>
 
+<div data-filtro-region data-filtros-servidor>
 <form method="get" class="row g-2 mb-3">
   <div class="col-auto">
     <div class="btn-group btn-group-sm" role="group">
@@ -249,5 +250,6 @@ include __DIR__ . '/_header.php';
     <?php if (!$certificados): ?><tr><td colspan="8" class="text-muted">No hay certificados que coincidan.</td></tr><?php endif; ?>
   </tbody>
 </table>
+</div>
 </div>
 <?php include __DIR__ . '/_footer.php'; ?>

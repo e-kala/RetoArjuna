@@ -1370,6 +1370,19 @@ body.pf-pdf-vista-amplia { overflow: hidden !important; }
 .pf-body .table tbody tr:last-child > * { border-bottom: 0; }
 .pf-admin-body .table td:first-child { min-width: 160px; }
 
+/* Títulos fijos (2026-12-03): cada tabla del admin desplaza dentro de su
+   propio contenedor (ya era overflow:auto por .table-responsive), así que el
+   thead queda pegado arriba al bajar. Buscador/filtros: assets/pf_tablas_admin.js. */
+.pf-admin-body .table-responsive { max-height: 78vh; }
+.pf-admin-body .table-responsive > .table > thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  box-shadow: inset 0 -1px 0 var(--pf-line);
+}
+.pf-admin-body .pf-tabla-buscar-grupo { max-width: 300px; }
+.pf-admin-body .pf-filtrando [data-filtro-region] { opacity: .55; transition: opacity .15s; pointer-events: none; }
+
 /* En las tablas anchas del admin, la columna de acciones permanece visible
    mientras el resto de las columnas se desplaza horizontalmente. La clase la
    añade _footer.php solo cuando la última cabecera dice "Acciones", para no

@@ -10,7 +10,7 @@ function pf_render_fila_usuario(array $u, int $miId, string $busqueda, string $t
 {
     $volverQueryStr = http_build_query(array_filter([
         'q' => $busqueda !== '' ? $busqueda : null,
-        'tipo' => $tipo !== 'todos' ? $tipo : null,
+        'tipo' => $tipo,
     ]));
     ob_start();
     ?>

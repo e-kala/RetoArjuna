@@ -342,15 +342,9 @@
     });
   });
 
-  // Mantiene visible la última columna únicamente en tablas cuya cabecera la
-  // identifica como "Acciones". Se marca el contenedor y el comportamiento
-  // sticky se resuelve en platform.css, sin afectar tablas de solo lectura.
-  document.querySelectorAll('.pf-admin-body .table-responsive > table').forEach(function (tabla) {
-    var ultimaCabecera = tabla.querySelector('thead tr > th:last-child');
-    if (!ultimaCabecera || ultimaCabecera.textContent.trim().toLocaleLowerCase('es') !== 'acciones') return;
-    tabla.closest('.table-responsive').classList.add('pf-tabla-acciones-fijas');
-  });
   </script>
+  <!-- Tablas: títulos fijos, buscador/filtros y filtros del servidor sin recargar (incluye la columna «Acciones» fija). -->
+  <script src="../../assets/pf_tablas_admin.js?v=1"></script>
   <script src="../../content/session_watch.js?v=2" data-check-url="../../backend/session_check.php"<?php require_once __DIR__ . '/../../backend/sesion_borradores.php'; echo pf_session_watch_atributos(); ?>></script>
 </body>
 </html>

@@ -148,7 +148,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($qRedirect !== '') {
         $params[] = 'q=' . urlencode($qRedirect);
     }
-    if ($tipoRedirect !== '' && $tipoRedirect !== 'todos') {
+    if ($tipoRedirect !== '') {
         $params[] = 'tipo=' . urlencode($tipoRedirect);
     }
     header('Location: usuarios.php' . ($params ? '?' . implode('&', $params) : ''));
@@ -185,10 +185,10 @@ include __DIR__ . '/_header.php';
   <input type="search" name="q" id="usuariosBuscarQ" class="form-control" placeholder="Buscar por usuario o correo" value="<?= htmlspecialchars($busqueda) ?>" style="max-width:280px;" autocomplete="off">
   <input type="hidden" name="tipo" value="<?= htmlspecialchars($tipo) ?>">
   <button class="btn btn-outline-secondary">Buscar</button>
-  <?php if ($busqueda !== ''): ?><a href="usuarios.php<?= $tipo !== 'todos' ? '?tipo=' . urlencode($tipo) : '' ?>" class="btn btn-outline-secondary">Limpiar</a><?php endif; ?>
+  <?php if ($busqueda !== ''): ?><a href="usuarios.php?tipo=<?= urlencode($tipo) ?>" class="btn btn-outline-secondary">Limpiar</a><?php endif; ?>
   <span id="usuariosBuscarCargando" class="spinner-border spinner-border-sm text-secondary align-self-center" style="display:none;" aria-hidden="true"></span>
 </form>
-<div class="btn-group mb-3" role="group">
+<div class="btn-group mb-3" role="group" id="usuariosTipo">
   <a href="?tipo=todos<?= $busqueda !== '' ? '&q=' . urlencode($busqueda) : '' ?>" class="btn btn-sm <?= $tipo === 'todos' ? 'btn-dark' : 'btn-outline-dark' ?>">Todos</a>
   <a href="?tipo=reales<?= $busqueda !== '' ? '&q=' . urlencode($busqueda) : '' ?>" class="btn btn-sm <?= $tipo === 'reales' ? 'btn-dark' : 'btn-outline-dark' ?>">Reales</a>
   <a href="?tipo=prueba<?= $busqueda !== '' ? '&q=' . urlencode($busqueda) : '' ?>" class="btn btn-sm <?= $tipo === 'prueba' ? 'btn-dark' : 'btn-outline-dark' ?>">Prueba</a>
@@ -220,7 +220,22 @@ include __DIR__ . '/_header.php';
   var timer = null;
   var ultimaPeticion = 0;
 
-  form.addEventListener('submit', function (e) { e.preventDefault(); });
+  form.addEventListener('submit', function (e) { e.preventDefault(); buscar(); });
+
+  // Todos / Reales / Prueba sin recargar: cambia el tipo y repite la búsqueda.
+  document.getElementById('usuariosTipo').addEventListener('click', function (e) {
+    var a = e.target.closest('a[href]');
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    var tipo = new URL(a.href, location.href).searchParams.get('tipo') || 'reales';
+    form.elements.tipo.value = tipo;
+    this.querySelectorAll('a').forEach(function (b) {
+      var activo = b === a;
+      b.classList.toggle('btn-dark', activo);
+      b.classList.toggle('btn-outline-dark', !activo);
+    });
+    buscar();
+  });
 
   input.addEventListener('input', function () {
     clearTimeout(timer);
@@ -236,6 +251,18 @@ include __DIR__ . '/_header.php';
       .then(function (html) {
         if (idPeticion !== ultimaPeticion) return; // respuesta obsoleta, llegó otra después
         tbody.innerHTML = html;
+        var url = new URL(location.href);
+        url.searchParams.set('tipo', form.elements.tipo.value);
+        if (input.value.trim() !== '') url.searchParams.set('q', input.value.trim()); else url.searchParams.delete('q');
+        history.replaceState(history.state, '', url);
+        document.querySelectorAll('#usuariosTipo a').forEach(function (b) {
+          var u = new URL(b.href, location.href);
+          if (input.value.trim() !== '') u.searchParams.set('q', input.value.trim()); else u.searchParams.delete('q');
+          b.href = u.toString();
+        });
+      })
+      .catch(function () {
+        $.notify && $.notify('No se pudo actualizar la lista. Intenta de nuevo.', 'error');
       })
       .finally(function () {
         if (idPeticion === ultimaPeticion) cargando.style.display = 'none';
@@ -253,7 +280,7 @@ $otorgarMembresiaId = (int) ($_GET['otorgar_membresia_id'] ?? 0);
 if ($otorgarMembresiaId > 0):
     $volverQueryStr = http_build_query(array_filter([
         'q' => $busqueda !== '' ? $busqueda : null,
-        'tipo' => $tipo !== 'todos' ? $tipo : null,
+        'tipo' => $tipo,
     ]));
     ?>
   <script>

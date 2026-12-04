@@ -14,13 +14,15 @@
 // esa vista es solo para estudiantes/clientes de verdad, un admin (de
 // prueba o no) nunca debe aparecer ahí.
 // "Todos" = sin filtro.
+// Por defecto (sin parámetro en la URL) se muestran las cuentas Reales en
+// todas las tablas (2026-12-03).
 
 /**
  * Lee y normaliza $_GET[$param] — el nombre del query param es configurable
  * porque algunas páginas (ej. certificados.php) ya usan "tipo" para su
  * propio filtro (curso/evento) y necesitan uno distinto para este.
  */
-function pf_tipo_usuario_actual(string $param = 'tipo', string $porDefecto = 'todos'): string
+function pf_tipo_usuario_actual(string $param = 'tipo', string $porDefecto = 'reales'): string
 {
     $valor = $_GET[$param] ?? $porDefecto;
     return in_array($valor, ['todos', 'reales', 'prueba'], true) ? $valor : $porDefecto;
@@ -66,7 +68,7 @@ function pf_filtro_tipo_usuario_botones(string $tipo, string $urlBase, string $q
 {
     $sufijo = $qsExtra !== '' ? '&' . $qsExtra : '';
     $etiquetas = ['todos' => 'Todos', 'reales' => 'Reales', 'prueba' => 'Prueba'];
-    $html = '<div class="btn-group btn-group-sm mb-3" role="group">';
+    $html = '<div class="btn-group btn-group-sm mb-3 pf-filtro-tipo" role="group">';
     foreach ($etiquetas as $valor => $texto) {
         $activo = $tipo === $valor;
         $html .= '<a href="' . htmlspecialchars($urlBase) . '?' . $param . '=' . $valor . $sufijo . '" class="btn ' . ($activo ? 'btn-dark' : 'btn-outline-dark') . '">' . $texto . '</a>';

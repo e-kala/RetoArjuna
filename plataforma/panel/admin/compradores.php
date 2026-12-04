@@ -66,6 +66,7 @@ include __DIR__ . '/_header.php';
 <?php if ($clase === 'curso' && (int) ($item['incluido_membresia'] ?? 0) === 1): ?>
   <p class="text-muted small mb-2">Este curso está incluido en la membresía: cualquier miembro activo puede estudiarlo aunque no aparezca aquí (aparece en cuanto se inscribe, compra o avanza).</p>
 <?php endif; ?>
+<div data-filtro-region>
 <?= pf_filtro_tipo_usuario_botones($tipoUsuario, 'compradores.php', 'clase=' . $clase . '&id=' . $id) ?>
 <div class="table-responsive">
 <table class="table table-bordered bg-white">
@@ -90,5 +91,6 @@ include __DIR__ . '/_header.php';
     <?php endif; ?>
   </tbody>
 </table>
+</div>
 </div>
 <?php include __DIR__ . '/_footer.php'; ?>

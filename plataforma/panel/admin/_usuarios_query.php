@@ -4,9 +4,10 @@
 // $busqueda, $tipo, $usuarios y $membresiasDisponibles listos para quien lo
 // incluya.
 $busqueda = trim($_GET['q'] ?? '');
-$tipo = $_GET['tipo'] ?? 'todos';
+// Por defecto, cuentas reales (2026-12-03), igual que el resto de tablas del admin.
+$tipo = $_GET['tipo'] ?? 'reales';
 if (!in_array($tipo, ['todos', 'reales', 'prueba'], true)) {
-    $tipo = 'todos';
+    $tipo = 'reales';
 }
 
 $condiciones = [];

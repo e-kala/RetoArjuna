@@ -104,6 +104,7 @@ include __DIR__ . '/_header.php';
     </ul>
   <?php endif; ?>
 </div>
+<div data-filtro-region>
 <?= pf_filtro_tipo_usuario_botones($tipoUsuario, 'regalos.php') ?>
 <div class="table-responsive">
 <table class="table table-bordered bg-white">
@@ -139,5 +140,6 @@ include __DIR__ . '/_header.php';
     <?php if (!$regalos): ?><tr><td colspan="8" class="text-muted">Nadie ha generado un regalo todavía.</td></tr><?php endif; ?>
   </tbody>
 </table>
+</div>
 </div>
 <?php include __DIR__ . '/_footer.php'; ?>

@@ -47,6 +47,7 @@ include __DIR__ . '/_header.php';
   cualquier cuenta que diga "Nunca" pudo haber usado la plataforma antes, solo que fue antes de que existiera este
   contador; a partir de ahora sí queda registrado en cada inicio de sesión.
 </p>
+<div data-filtro-region>
 <?= pf_filtro_tipo_usuario_botones($tipo, 'inactividad.php') ?>
 <div class="table-responsive">
 <table class="table table-bordered bg-white">
@@ -81,5 +82,6 @@ include __DIR__ . '/_header.php';
     <?php if (!$usuarios): ?><tr><td colspan="8" class="text-muted">No hay usuarios que coincidan.</td></tr><?php endif; ?>
   </tbody>
 </table>
+</div>
 </div>
 <?php include __DIR__ . '/_footer.php'; ?>

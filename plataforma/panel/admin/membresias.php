@@ -59,8 +59,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $membresias = $conn->query('SELECT * FROM membresias ORDER BY orden ASC, nombre ASC')->fetch_all(MYSQLI_ASSOC);
 
 // Por defecto, cuentas reales (2026-12-03). Búsqueda y filtros por GET; se
-// aplican a «Pendientes» y a «Suscripciones».
-$tipoUsuario = pf_tipo_usuario_actual('tipo', 'reales');
+// aplican a «Pendientes» y a «Suscripciones», sin recargar (assets/pf_tablas_admin.js
+// reemplaza las zonas [data-filtro-region]).
+$tipoUsuario = pf_tipo_usuario_actual();
 $filtroTipoUsuario = pf_filtro_tipo_usuario_sql($tipoUsuario, 'u', 's.modo');
 $whereFiltroTipo = $filtroTipoUsuario ? " AND {$filtroTipoUsuario}" : '';
 
@@ -169,7 +170,7 @@ include __DIR__ . '/_header.php';
   <?php if ($membresias): ?>
     <button type="button" class="btn btn-success btn-sm mb-3" onclick="abrirMembresiaModal({ titulo: 'Otorgar membresía', volver: 'membresias.php' })">+ Otorgar membresía</button>
   <?php endif; ?>
-  <?= pf_filtro_tipo_usuario_botones($tipoUsuario, 'membresias.php', $qsFiltros) ?>
+  <div data-filtro-region><?= pf_filtro_tipo_usuario_botones($tipoUsuario, 'membresias.php', $qsFiltros) ?></div>
   <form method="get" class="row g-2 align-items-end" id="filtrosMembresias">
     <input type="hidden" name="tipo" value="<?= htmlspecialchars($tipoUsuario) ?>">
     <div class="col-12 col-md-4">
@@ -199,17 +200,12 @@ include __DIR__ . '/_header.php';
     </div>
     <div class="col-6 col-md-2 d-flex gap-2">
       <button class="btn btn-sm btn-primary flex-fill"><i class="bi bi-search"></i> Filtrar</button>
-      <?php if ($hayFiltros): ?><a class="btn btn-sm btn-outline-secondary" href="membresias.php?tipo=<?= htmlspecialchars($tipoUsuario) ?>" title="Limpiar filtros"><i class="bi bi-x-lg"></i></a><?php endif; ?>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-filtro-limpiar title="Limpiar filtros"><i class="bi bi-x-lg"></i></button>
     </div>
   </form>
 </div>
-<script>
-// Los selects filtran al cambiar; la búsqueda, con Enter o «Filtrar».
-document.querySelectorAll('#filtrosMembresias select').forEach(function (el) {
-  el.addEventListener('change', function () { el.form.submit(); });
-});
-</script>
 
+<div data-filtro-region data-filtros-servidor>
 <?php if ($pendientes): ?>
 <h2 class="h5 mb-3">Pendientes de confirmar <span class="badge bg-secondary-subtle text-secondary-emphasis fw-normal"><?= count($pendientes) ?></span></h2>
 <div class="table-responsive overflow-auto border rounded mb-5" style="max-height:60vh">
@@ -303,6 +299,7 @@ document.querySelectorAll('#filtrosMembresias select').forEach(function (el) {
     <?php if (!$suscripciones): ?><tr><td colspan="8" class="text-muted"><?= $hayFiltros ? 'Ninguna suscripción coincide con la búsqueda o los filtros.' : 'Todavía no hay suscripciones.' ?></td></tr><?php endif; ?>
   </tbody>
 </table>
+</div>
 </div>
 <?php include __DIR__ . '/_membresia_modal.php'; ?>
 <?php include __DIR__ . '/_footer.php'; ?>

@@ -45,6 +45,7 @@ include __DIR__ . '/_header.php';
   Personas que se suscribieron desde "Próximo evento" (<?= htmlspecialchars(BASE_URL) ?>/index.php?action=proximo_evento)
   para recibir aviso por correo en cuanto se agende el siguiente Reto Arjuna.
 </p>
+<div data-filtro-region>
 <?= pf_filtro_tipo_usuario_botones($tipoUsuario, 'lista_espera_eventos.php') ?>
 
 <?php if (!$inscritos): ?>
@@ -78,17 +79,18 @@ include __DIR__ . '/_header.php';
   </tbody>
 </table>
 </div>
+</div>
 <script>
-  var btnCopiar = document.getElementById('btnCopiarCorreos');
-  if (btnCopiar) {
-    btnCopiar.addEventListener('click', async function () {
+  // Delegado: el botón se vuelve a pintar al cambiar Todos/Reales/Prueba sin recargar.
+  document.addEventListener('click', async function (e) {
+    var btnCopiar = e.target.closest('#btnCopiarCorreos');
+    if (!btnCopiar) return;
       try {
-        await navigator.clipboard.writeText(this.dataset.correos);
+        await navigator.clipboard.writeText(btnCopiar.dataset.correos);
         $.notify('Correos copiados al portapapeles.', { className: 'success', position: 'top right', autoHideDelay: 2500 });
       } catch (e) {
         $.notify('No se pudo copiar.', { className: 'error', position: 'top right', autoHideDelay: 3000 });
       }
-    });
-  }
+  });
 </script>
 <?php include __DIR__ . '/_footer.php'; ?>

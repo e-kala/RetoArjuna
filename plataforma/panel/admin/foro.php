@@ -270,13 +270,13 @@ include __DIR__ . '/_header.php';
     <form method="get" class="d-flex align-items-center gap-2">
       <input type="hidden" name="tab" value="moderacion">
       <label class="small text-muted mb-0">Visibilidad</label>
-      <select name="visibilidad" class="form-select form-select-sm" onchange="this.form.submit()" style="width:auto;">
+      <select name="visibilidad" class="form-select form-select-sm" style="width:auto;">
         <option value="">Todos</option>
         <option value="ocultos" <?= $ocultoFiltro === 'ocultos' ? 'selected' : '' ?>>Solo ocultos</option>
         <option value="visibles" <?= $ocultoFiltro === 'visibles' ? 'selected' : '' ?>>Solo visibles</option>
       </select>
       <label class="small text-muted mb-0">Etiqueta</label>
-      <select name="etiqueta" class="form-select form-select-sm" onchange="this.form.submit()" style="width:auto;">
+      <select name="etiqueta" class="form-select form-select-sm" style="width:auto;">
         <option value="">Todas</option>
         <?php foreach ($categoriasArbol as $c): ?>
           <option value="<?= (int) $c['id'] ?>" <?= $etiquetaFiltro === (int) $c['id'] ? 'selected' : '' ?>>
@@ -286,6 +286,7 @@ include __DIR__ . '/_header.php';
       </select>
     </form>
   </div>
+<div data-filtro-region data-filtros-servidor>
   <div class="table-responsive">
   <table class="table table-sm table-bordered bg-white align-middle">
     <thead><tr><th>Tema</th><th>Etiquetas</th><th>Autor</th><th>Estado</th><th>Respuestas</th><th>Vistas</th><th>Fecha</th><th>Acciones</th></tr></thead>
@@ -350,6 +351,7 @@ include __DIR__ . '/_header.php';
     </tbody>
   </table>
   </div>
+</div>
 </div>
 
 <div class="card p-3 mb-4">

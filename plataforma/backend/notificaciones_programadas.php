@@ -64,13 +64,80 @@ function notificaciones_unificacion_asegurar_esquema(mysqli $conn): void
 
 function notificaciones_programadas_audiencias(): array
 {
+    // Todas excepto 'prueba' son cuentas reales: activas y sin marca de
+    // prueba (ver notificaciones_resolver_audiencia()).
     return [
         'registrados' => 'Todos los usuarios registrados',
+        'inactivos' => 'Sin conectarse desde hace un tiempo',
         'app' => 'Solo usuarios con la app activa',
         'miembros' => 'Solo miembros con membresía activa',
         'inscritos' => 'Solo inscritos en un evento específico',
-        'personalizado' => 'Personalizado (construir condiciones)',
+        'personalizado' => 'Personalizado (combinar condiciones)',
+        'prueba' => 'Solo cuentas de prueba (para ensayar el aviso)',
     ];
+}
+
+/** Audiencias cuyo "a quiénes" se guarda en condiciones_json. */
+function notificaciones_audiencia_usa_condiciones(string $audiencia): bool
+{
+    return in_array($audiencia, ['personalizado', 'inactivos'], true);
+}
+
+/**
+ * Lee "a quiénes" del POST del formulario (notificacion_difusion_form.php y
+ * su contador notificacion_audiencia_contar.php) — un solo lugar, para que
+ * lo que se cuenta sea exactamente lo que se envía.
+ * Devuelve ['audiencia', 'evento_id', 'condiciones_json', 'error'].
+ */
+function notificaciones_audiencia_desde_post(array $post): array
+{
+    $audiencia = (string) ($post['audiencia'] ?? 'registrados');
+    if (!array_key_exists($audiencia, notificaciones_programadas_audiencias())) {
+        $audiencia = 'registrados';
+    }
+    $r = ['audiencia' => $audiencia, 'evento_id' => null, 'condiciones_json' => null, 'error' => ''];
+    if ($audiencia === 'inscritos') {
+        $r['evento_id'] = (int) ($post['evento_id'] ?? 0) ?: null;
+        if (!$r['evento_id']) $r['error'] = 'Elige el evento para notificar solo a sus inscritos.';
+    } elseif ($audiencia === 'inactivos') {
+        // Mismo motor de condiciones que "Personalizado" (inactivo_mas =
+        // días desde la última sesión, o desde el registro si nunca entró).
+        $dias = max(1, min(3650, (int) ($post['dias_inactivo'] ?? 30)));
+        $r['condiciones_json'] = json_encode(['operador_logico' => 'AND', 'condiciones' => [['campo' => 'inactivo_mas', 'valor' => $dias]]]);
+    } elseif ($audiencia === 'personalizado') {
+        [$condiciones, $operador] = email_condiciones_sanitizar($post);
+        if (!$condiciones) {
+            $r['error'] = 'Agrega al menos una condición válida para la audiencia personalizada.';
+        } else {
+            $r['condiciones_json'] = json_encode(['operador_logico' => $operador, 'condiciones' => $condiciones]);
+        }
+    }
+    return $r;
+}
+
+/** Cuántas personas recibirían el aviso y cuántas de ellas tienen la app. */
+function notificaciones_audiencia_contar(mysqli $conn, string $audiencia, ?int $eventoId, ?string $condicionesJson): array
+{
+    $ids = notificaciones_resolver_audiencia($conn, $audiencia, $eventoId, $condicionesJson);
+    $conApp = 0;
+    if ($ids) {
+        push_asegurar_esquema();
+        $lista = implode(',', array_map('intval', $ids));
+        $conApp = (int) $conn->query("SELECT COUNT(DISTINCT usuario_id) FROM push_dispositivos WHERE activo = 1 AND usuario_id IN ({$lista})")->fetch_row()[0];
+    }
+    return ['total' => count($ids), 'app' => $conApp];
+}
+
+/** Texto de la audiencia para el historial de Notificaciones (incluye los días de «inactivos»). */
+function notificaciones_audiencia_descripcion(string $audiencia, ?string $condicionesJson): string
+{
+    $etiquetas = notificaciones_programadas_audiencias();
+    if ($audiencia === 'inactivos') {
+        $datos = json_decode((string) $condicionesJson, true);
+        $dias = (int) ($datos['condiciones'][0]['valor'] ?? 0);
+        return $dias > 0 ? "Sin conectarse hace más de {$dias} días" : $etiquetas['inactivos'];
+    }
+    return $etiquetas[$audiencia] ?? $audiencia;
 }
 
 function notificacion_programada_crear(
@@ -95,7 +162,7 @@ function notificacion_programada_crear(
         $audiencia = 'registrados';
     }
     if ($audiencia !== 'inscritos') $eventoId = null;
-    if ($audiencia !== 'personalizado') $condicionesJson = null;
+    if (!notificaciones_audiencia_usa_condiciones($audiencia)) $condicionesJson = null;
     if (!$canalCorreo) $mensajeCorreoHtml = null;
 
     $stmt = $conn->prepare(
@@ -170,11 +237,13 @@ function notificacion_programada_cancelar(mysqli $conn, int $id): void
  */
 function notificaciones_resolver_audiencia(mysqli $conn, string $audiencia, ?int $eventoId, ?string $condicionesJson = null): array
 {
-    if ($audiencia === 'personalizado' && function_exists('email_campana_resolver_sql')) {
-        $sql = email_campana_resolver_sql($conn, 'personalizado', $condicionesJson);
-        return array_map('intval', array_column($conn->query("SELECT id FROM ({$sql}) t")->fetch_all(MYSQLI_ASSOC), 'id'));
-    }
-    if ($audiencia === 'app') {
+    // 'prueba' es solo para ensayar un aviso; todas las demás audiencias son
+    // de cuentas reales: activas y sin marca de prueba (antes "registrados"
+    // incluía cuentas desactivadas y de prueba, cuyos correos falsos rebotan).
+    $filtroCuenta = $audiencia === 'prueba' ? 'u.activo = 1 AND u.es_prueba = 1' : 'u.activo = 1 AND u.es_prueba = 0';
+    if (notificaciones_audiencia_usa_condiciones($audiencia) && function_exists('email_campana_resolver_sql')) {
+        $select = 'SELECT id FROM (' . email_campana_resolver_sql($conn, 'personalizado', $condicionesJson) . ') t';
+    } elseif ($audiencia === 'app') {
         push_asegurar_esquema();
         $select = 'SELECT DISTINCT u.id FROM usuarios_perfil u JOIN push_dispositivos pd ON pd.usuario_id=u.id AND pd.activo=1';
     } elseif ($audiencia === 'miembros') {
@@ -187,7 +256,8 @@ function notificaciones_resolver_audiencia(mysqli $conn, string $audiencia, ?int
     } else {
         $select = 'SELECT id FROM usuarios_perfil';
     }
-    return array_map('intval', array_column($conn->query($select)->fetch_all(MYSQLI_ASSOC), 'id'));
+    $sql = "SELECT u.id FROM usuarios_perfil u WHERE {$filtroCuenta} AND u.id IN ({$select}) ORDER BY u.id";
+    return array_map('intval', array_column($conn->query($sql)->fetch_all(MYSQLI_ASSOC), 'id'));
 }
 
 /**

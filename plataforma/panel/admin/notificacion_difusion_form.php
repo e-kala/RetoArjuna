@@ -17,9 +17,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $titulo = trim($_POST['titulo'] ?? '');
     $mensaje = trim($_POST['mensaje'] ?? '');
     $enlace = trim($_POST['enlace'] ?? '');
-    $audiencia = (string) ($_POST['audiencia'] ?? 'registrados');
-    if (!in_array($audiencia, array_keys($audienciaLabel), true)) $audiencia = 'registrados';
-    $eventoId = $audiencia === 'inscritos' ? (int) ($_POST['evento_id'] ?? 0) : null;
+    // "A quiénes": mismo helper que el contador de destinatarios
+    // (notificacion_audiencia_contar.php), para que se envíe a quien se contó.
+    $quienes = notificaciones_audiencia_desde_post($_POST);
+    $audiencia = $quienes['audiencia'];
+    $eventoId = $quienes['evento_id'];
+    $condicionesJson = $quienes['condiciones_json'];
+    $error = $quienes['error'];
     $canalBandeja = isset($_POST['canal_bandeja']);
     $canalPush = isset($_POST['canal_push']);
     $canalWhatsapp = isset($_POST['canal_whatsapp']);
@@ -29,20 +33,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $mensajeCorreoHtml = trim((string) ($_POST['mensaje_correo_html'] ?? ''));
     $cuando = (string) ($_POST['cuando'] ?? 'ahora');
 
-    $condicionesJson = null;
-    if ($audiencia === 'personalizado') {
-        [$condicionesValidas, $operadorLogico] = email_condiciones_sanitizar($_POST);
-        if (!$condicionesValidas) {
-            $error = 'Agrega al menos una condición válida para la audiencia personalizada.';
-        } else {
-            $condicionesJson = json_encode(['operador_logico' => $operadorLogico, 'condiciones' => $condicionesValidas]);
-        }
-    }
-
     if ($error === '' && $titulo === '') {
         $error = 'El título es obligatorio.';
-    } elseif ($error === '' && $audiencia === 'inscritos' && !$eventoId) {
-        $error = 'Elige el evento para notificar solo a sus inscritos.';
     } elseif ($error === '' && !$canalBandeja && !$canalPush && !$canalWhatsapp && !$canalCorreo) {
         $error = 'Elige al menos un canal (bandeja, push, WhatsApp o correo).';
     } elseif ($error === '' && $canalCorreo && ($mensajeCorreoHtml === '' || $mensajeCorreoHtml === '<p><br></p>')) {
@@ -136,6 +128,18 @@ include __DIR__ . '/_header.php';
       <?php endforeach; ?>
     </select>
   </div>
+  <div class="col-md-6 d-none" id="bloqueInactivos">
+    <label class="form-label" for="diasInactivo">Sin conectarse desde hace más de</label>
+    <div class="input-group" style="max-width:260px;">
+      <input type="number" class="form-control" name="dias_inactivo" id="diasInactivo" value="30" min="1" max="3650">
+      <span class="input-group-text">días</span>
+    </div>
+    <div class="d-flex gap-1 mt-1">
+      <?php foreach ([30, 60, 90, 180] as $d): ?>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-dias="<?= $d ?>"><?= $d ?></button>
+      <?php endforeach; ?>
+    </div>
+  </div>
   <div class="col-md-6 d-none" id="bloqueEventoAudiencia">
     <label class="form-label">Evento</label>
     <select class="form-select" name="evento_id">
@@ -155,6 +159,13 @@ include __DIR__ . '/_header.php';
     </div>
     <div id="listaCondiciones"></div>
     <button type="button" class="btn btn-sm btn-outline-secondary mt-1" id="btnAgregarCondicion"><i class="bi bi-plus-lg"></i> Agregar condición</button>
+  </div>
+  <div class="col-12">
+    <div class="alert alert-light border py-2 mb-0 small" id="conteoAudiencia" aria-live="polite">Calculando destinatarios…</div>
+    <div class="form-text d-none" id="avisoInactivos">
+      Quien lleva tiempo sin entrar no ve la bandeja interna: para que el aviso de verdad le llegue, marca
+      <strong>Correo electrónico</strong> (y push, si tiene la app).
+    </div>
   </div>
 
   <div class="col-12 mt-4">
@@ -242,9 +253,72 @@ include __DIR__ . '/_header.php';
 
   document.getElementById('selectAudiencia').addEventListener('change', function () {
     document.getElementById('bloqueEventoAudiencia').classList.toggle('d-none', this.value !== 'inscritos');
+    document.getElementById('bloqueInactivos').classList.toggle('d-none', this.value !== 'inactivos');
+    document.getElementById('avisoInactivos').classList.toggle('d-none', this.value !== 'inactivos');
     document.getElementById('bloqueCondiciones').classList.toggle('d-none', this.value !== 'personalizado');
     if (this.value === 'personalizado' && listaCondiciones.children.length === 0) agregarFilaCondicion();
   });
+  document.querySelectorAll('#bloqueInactivos [data-dias]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.getElementById('diasInactivo').value = b.dataset.dias;
+      contarAudiencia();
+    });
+  });
+
+  // Las filas de condiciones usan name="condiciones[i][campo|valor]" — se
+  // numeran aquí, antes de enviar o de contar destinatarios.
+  function nombrarCondiciones() {
+    listaCondiciones.querySelectorAll('.ra-condicion-fila').forEach(function (fila, i) {
+      fila.querySelector('.ra-condicion-campo').name = 'condiciones[' + i + '][campo]';
+      var valorInput = fila.querySelector('.ra-condicion-valor');
+      if (valorInput) valorInput.name = 'condiciones[' + i + '][valor]';
+    });
+  }
+
+  // «Llegará a N personas»: el servidor resuelve la audiencia con la misma
+  // función que el envío (notificacion_audiencia_contar.php).
+  var conteoEl = document.getElementById('conteoAudiencia');
+  var conteoTimer = null, conteoPeticion = 0;
+  function contarAudiencia() {
+    clearTimeout(conteoTimer);
+    conteoTimer = setTimeout(function () {
+      var id = ++conteoPeticion;
+      nombrarCondiciones();
+      var form = document.getElementById('formNotificacion');
+      var datos = new FormData();
+      ['csrf_token', 'audiencia', 'evento_id', 'dias_inactivo', 'operador_logico'].forEach(function (n) {
+        if (form.elements[n]) datos.append(n, form.elements[n].value);
+      });
+      listaCondiciones.querySelectorAll('[name^="condiciones["]').forEach(function (el) { datos.append(el.name, el.value); });
+      conteoEl.textContent = 'Calculando destinatarios…';
+      fetch('notificacion_audiencia_contar.php', { method: 'POST', body: datos, credentials: 'same-origin' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (d) {
+          if (id !== conteoPeticion) return;
+          conteoEl.classList.toggle('alert-warning', !!d.error || d.total === 0);
+          conteoEl.classList.toggle('alert-light', !d.error && d.total > 0);
+          if (d.error) { conteoEl.textContent = d.error; return; }
+          conteoEl.innerHTML = d.total === 0
+            ? 'Ninguna persona cumple esta audiencia.'
+            : 'Llegará a <strong>' + d.total + '</strong> ' + (d.total === 1 ? 'persona' : 'personas') +
+              ' · ' + d.app + ' con la app' + (d.solo_prueba ? ' · <strong>solo cuentas de prueba</strong>' : ' · sin cuentas de prueba ni desactivadas');
+        })
+        .catch(function () {
+          if (id === conteoPeticion) conteoEl.textContent = 'No se pudo calcular a cuántas personas llegará.';
+        });
+    }, 250);
+  }
+  var formAudiencia = document.getElementById('formNotificacion');
+  formAudiencia.addEventListener('change', function (e) {
+    if (e.target.closest('#selectAudiencia, #bloqueEventoAudiencia, #bloqueInactivos, #bloqueCondiciones')) contarAudiencia();
+  });
+  formAudiencia.addEventListener('input', function (e) {
+    if (e.target.closest('#bloqueInactivos, #bloqueCondiciones')) contarAudiencia();
+  });
+  formAudiencia.addEventListener('click', function (e) {
+    if (e.target.closest('.ra-condicion-quitar, #btnAgregarCondicion')) setTimeout(contarAudiencia, 0);
+  });
+  document.addEventListener('DOMContentLoaded', contarAudiencia);
   document.querySelectorAll('input[name="cuando"]').forEach(function (radio) {
     radio.addEventListener('change', function () {
       document.getElementById('bloqueFechaProgramada').classList.toggle('d-none', document.getElementById('cuandoProgramada').checked === false);
@@ -329,15 +403,7 @@ include __DIR__ . '/_header.php';
     if (window.pfEditorCorreo) {
       document.getElementById('mensajeCorreoHtmlOculto').value = window.pfEditorCorreo.sincronizar();
     }
-    // Las condiciones usan name="condiciones[][valor]" (sin índice explícito)
-    // para los <input>/<select> de valor — PHP los recibe como array
-    // secuencial. El campo "campo" de cada fila también necesita su propio
-    // name indexado en paralelo antes de enviar.
-    listaCondiciones.querySelectorAll('.ra-condicion-fila').forEach(function (fila, i) {
-      fila.querySelector('.ra-condicion-campo').name = 'condiciones[' + i + '][campo]';
-      var valorInput = fila.querySelector('.ra-condicion-valor');
-      if (valorInput) valorInput.name = 'condiciones[' + i + '][valor]';
-    });
+    nombrarCondiciones();
   });
 </script>
 <script src="../../assets/pf_editor.js?v=28"></script>

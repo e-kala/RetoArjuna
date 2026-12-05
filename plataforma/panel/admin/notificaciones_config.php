@@ -212,7 +212,6 @@ include __DIR__ . '/_header.php';
 <table class="table table-bordered bg-white mb-5">
   <thead><tr><th>Título</th><th>Audiencia</th><th>Canales</th><th>Enviar el</th><th>Estado</th><th>Destinatarios</th><th>Acciones</th></tr></thead>
   <tbody>
-    <?php $audienciasLabel = notificaciones_programadas_audiencias(); ?>
     <?php foreach ($notificacionesProgramadas as $np): ?>
       <?php
         $estadoBadgeNp = ['pendiente' => 'bg-warning text-dark', 'enviada' => 'bg-success', 'cancelada' => 'bg-secondary', 'error' => 'bg-danger'][$np['estado']] ?? 'bg-secondary';
@@ -225,7 +224,7 @@ include __DIR__ . '/_header.php';
       ?>
       <tr>
         <td><?= htmlspecialchars($np['titulo']) ?><?php if ($np['mensaje']): ?><br><span class="text-muted small"><?= htmlspecialchars($np['mensaje']) ?></span><?php endif; ?></td>
-        <td><?= htmlspecialchars($audienciasLabel[$np['audiencia']] ?? $np['audiencia']) ?><?php if ($np['evento_titulo']): ?><br><span class="text-muted small"><?= htmlspecialchars($np['evento_titulo']) ?></span><?php endif; ?></td>
+        <td><?= htmlspecialchars(notificaciones_audiencia_descripcion((string) $np['audiencia'], $np['condiciones_json'] ?? null)) ?><?php if ($np['evento_titulo']): ?><br><span class="text-muted small"><?= htmlspecialchars($np['evento_titulo']) ?></span><?php endif; ?></td>
         <td><?= htmlspecialchars(implode(', ', $canalesTexto)) ?></td>
         <td><?= htmlspecialchars(date('d/m/Y H:i', strtotime($np['enviar_en']))) ?></td>
         <td>

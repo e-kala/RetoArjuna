@@ -64,6 +64,8 @@ function email_condiciones_definicion(): array
         'no_inscrito_curso' => ['etiqueta' => 'NO inscrito a este curso', 'tipo' => 'curso'],
         'inscrito_evento' => ['etiqueta' => 'Inscrito a este evento', 'tipo' => 'evento'],
         'no_inscrito_evento' => ['etiqueta' => 'NO inscrito a este evento', 'tipo' => 'evento'],
+        'es_admin' => ['etiqueta' => 'Es administrador (todos)', 'tipo' => 'ninguno'],
+        'admin_especifico' => ['etiqueta' => 'Es este administrador', 'tipo' => 'admin'],
     ];
 }
 
@@ -91,6 +93,8 @@ function email_condicion_individual_sql(mysqli $conn, string $campo, $valor): ?s
         'no_inscrito_curso' => "NOT EXISTS (SELECT 1 FROM curso_inscripciones ci WHERE ci.usuario_id = u.id AND ci.curso_id = {$contenidoId})",
         'inscrito_evento' => "EXISTS (SELECT 1 FROM evento_inscripciones ei WHERE ei.usuario_id = u.id AND ei.evento_id = {$contenidoId})",
         'no_inscrito_evento' => "NOT EXISTS (SELECT 1 FROM evento_inscripciones ei WHERE ei.usuario_id = u.id AND ei.evento_id = {$contenidoId})",
+        'es_admin' => "u.rol = 'admin'",
+        'admin_especifico' => "(u.rol = 'admin' AND u.id = {$contenidoId})",
         default => null,
     };
 }

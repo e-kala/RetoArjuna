@@ -10,6 +10,7 @@ $condicionesDef = email_condiciones_definicion();
 $disenos = email_disenos_plantilla_catalogo();
 $eventosDisponibles = $conn->query("SELECT id, titulo FROM eventos WHERE activo = 1 ORDER BY fecha_inicio DESC")->fetch_all(MYSQLI_ASSOC);
 $cursosDisponibles = $conn->query('SELECT id, titulo FROM cursos ORDER BY titulo ASC')->fetch_all(MYSQLI_ASSOC);
+$adminsDisponibles = notificaciones_admins($conn);
 
 $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -163,6 +164,18 @@ include __DIR__ . '/_header.php';
     <div id="listaCondiciones"></div>
     <button type="button" class="btn btn-sm btn-outline-secondary mt-1" id="btnAgregarCondicion"><i class="bi bi-plus-lg"></i> Agregar condición</button>
   </div>
+  <div class="col-12" id="bloqueCopiaAdmins">
+    <label class="form-label mb-1">También enviar a administradores <span class="text-muted fw-normal small">(además de la audiencia, por los mismos canales)</span></label>
+    <div class="d-flex flex-wrap gap-3 align-items-center">
+      <?php foreach ($adminsDisponibles as $adm): ?>
+        <div class="form-check mb-0">
+          <input class="form-check-input" type="checkbox" name="copia_admins[]" value="<?= (int) $adm['id'] ?>" id="copiaAdmin<?= (int) $adm['id'] ?>">
+          <label class="form-check-label" for="copiaAdmin<?= (int) $adm['id'] ?>" title="<?= htmlspecialchars((string) $adm['email_cache']) ?>"><?= htmlspecialchars((string) $adm['username_cache']) ?></label>
+        </div>
+      <?php endforeach; ?>
+      <button type="button" class="btn btn-sm btn-link p-0" id="btnCopiaTodosAdmins">Todos</button>
+    </div>
+  </div>
   <div class="col-12">
     <div class="alert alert-light border py-2 mb-0 small" id="conteoAudiencia" aria-live="polite">Calculando destinatarios…</div>
     <div class="form-text d-none" id="avisoInactivos">
@@ -262,6 +275,7 @@ include __DIR__ . '/_header.php';
     pintar();
   })();
   var EVENTOS = <?= json_encode($eventosDisponibles) ?>;
+  var ADMINS = <?= json_encode(array_map(static fn ($a) => ['id' => (int) $a['id'], 'titulo' => $a['username_cache']], $adminsDisponibles)) ?>;
   var CONDICIONES_DEF = <?= json_encode($condicionesDef) ?>;
 
   document.getElementById('selectAudiencia').addEventListener('change', function () {
@@ -270,6 +284,13 @@ include __DIR__ . '/_header.php';
     document.getElementById('avisoInactivos').classList.toggle('d-none', this.value !== 'inactivos');
     document.getElementById('bloqueCondiciones').classList.toggle('d-none', this.value !== 'personalizado');
     if (this.value === 'personalizado' && listaCondiciones.children.length === 0) agregarFilaCondicion();
+  });
+  document.getElementById('btnCopiaTodosAdmins').addEventListener('click', function () {
+    var casillas = document.querySelectorAll('input[name="copia_admins[]"]');
+    var todas = Array.prototype.every.call(casillas, function (c) { return c.checked; });
+    casillas.forEach(function (c) { c.checked = !todas; });
+    this.textContent = todas ? 'Todos' : 'Ninguno';
+    contarAudiencia();
   });
   document.querySelectorAll('#bloqueInactivos [data-dias]').forEach(function (b) {
     b.addEventListener('click', function () {
@@ -302,6 +323,7 @@ include __DIR__ . '/_header.php';
       ['csrf_token', 'audiencia', 'evento_id', 'dias_inactivo', 'operador_logico'].forEach(function (n) {
         if (form.elements[n]) datos.append(n, form.elements[n].value);
       });
+      form.querySelectorAll('input[name="copia_admins[]"]:checked').forEach(function (c) { datos.append('copia_admins[]', c.value); });
       listaCondiciones.querySelectorAll('[name^="condiciones["]').forEach(function (el) { datos.append(el.name, el.value); });
       conteoEl.textContent = 'Calculando destinatarios…';
       fetch('notificacion_audiencia_contar.php', { method: 'POST', body: datos, credentials: 'same-origin' })
@@ -314,7 +336,9 @@ include __DIR__ . '/_header.php';
           conteoEl.innerHTML = d.total === 0
             ? 'Ninguna persona cumple esta audiencia.'
             : 'Llegará a <strong>' + d.total + '</strong> ' + (d.total === 1 ? 'persona' : 'personas') +
-              ' · ' + d.app + ' con la app' + (d.solo_prueba ? ' · <strong>solo cuentas de prueba</strong>' : ' · sin cuentas de prueba ni desactivadas');
+              ' · ' + d.app + ' con la app' +
+              (d.copia_admins ? ' · incluye copia a ' + d.copia_admins + (d.copia_admins === 1 ? ' admin' : ' admins') : '') +
+              (d.solo_prueba ? ' · <strong>solo cuentas de prueba</strong>' : ' · sin cuentas de prueba (los admins sí cuentan) ni desactivadas');
         })
         .catch(function () {
           if (id === conteoPeticion) conteoEl.textContent = 'No se pudo calcular a cuántas personas llegará.';
@@ -323,7 +347,7 @@ include __DIR__ . '/_header.php';
   }
   var formAudiencia = document.getElementById('formNotificacion');
   formAudiencia.addEventListener('change', function (e) {
-    if (e.target.closest('#selectAudiencia, #bloqueEventoAudiencia, #bloqueInactivos, #bloqueCondiciones')) contarAudiencia();
+    if (e.target.closest('#selectAudiencia, #bloqueEventoAudiencia, #bloqueInactivos, #bloqueCondiciones, #bloqueCopiaAdmins')) contarAudiencia();
   });
   formAudiencia.addEventListener('input', function (e) {
     if (e.target.closest('#bloqueInactivos, #bloqueCondiciones')) contarAudiencia();
@@ -364,15 +388,15 @@ include __DIR__ . '/_header.php';
       input.placeholder = 'días';
       input.name = 'condiciones[][valor]';
       wrap.appendChild(input);
-    } else if (tipo === 'curso' || tipo === 'evento') {
+    } else if (tipo === 'curso' || tipo === 'evento' || tipo === 'admin') {
       var select = document.createElement('select');
       select.className = 'form-select form-select-sm ra-condicion-valor';
       select.style.maxWidth = '280px';
       select.name = 'condiciones[][valor]';
-      var lista = tipo === 'curso' ? CURSOS : EVENTOS;
+      var lista = tipo === 'curso' ? CURSOS : (tipo === 'admin' ? ADMINS : EVENTOS);
       var opcionVacia = document.createElement('option');
       opcionVacia.value = '';
-      opcionVacia.textContent = tipo === 'curso' ? '— Elige un curso —' : '— Elige un evento —';
+      opcionVacia.textContent = { curso: '— Elige un curso —', evento: '— Elige un evento —', admin: '— Elige un administrador —' }[tipo];
       select.appendChild(opcionVacia);
       lista.forEach(function (item) {
         var opt = document.createElement('option');

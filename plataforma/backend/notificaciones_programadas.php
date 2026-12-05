@@ -123,7 +123,36 @@ function notificaciones_audiencia_desde_post(array $post): array
             $r['condiciones_json'] = json_encode(['operador_logico' => $operador, 'condiciones' => $condiciones]);
         }
     }
+    // «También enviar a administradores»: se guarda junto a las condiciones
+    // (sirve con cualquier audiencia; ver notificaciones_resolver_audiencia()).
+    $copia = array_values(array_unique(array_filter(array_map('intval', (array) ($post['copia_admins'] ?? [])))));
+    if ($copia) {
+        $datos = json_decode((string) $r['condiciones_json'], true) ?: [];
+        $datos['copia_admins'] = $copia;
+        $r['condiciones_json'] = json_encode($datos);
+    }
     return $r;
+}
+
+/** Cuentas admin activas (para «También enviar a administradores» y la condición «Es este administrador»). */
+function notificaciones_admins(mysqli $conn): array
+{
+    return $conn->query("SELECT id, username_cache, email_cache FROM usuarios_perfil WHERE rol = 'admin' AND activo = 1 ORDER BY username_cache")->fetch_all(MYSQLI_ASSOC);
+}
+
+/** Ids de admins elegidos en «También enviar a administradores». */
+function notificaciones_copia_admins(?string $condicionesJson): array
+{
+    $datos = json_decode((string) $condicionesJson, true);
+    return array_values(array_filter(array_map('intval', (array) ($datos['copia_admins'] ?? []))));
+}
+
+/** Lo que se guarda en condiciones_json: las condiciones solo si la audiencia las usa; la copia a admins, siempre. */
+function notificaciones_condiciones_para_guardar(string $audiencia, ?string $condicionesJson): ?string
+{
+    if (notificaciones_audiencia_usa_condiciones($audiencia)) return $condicionesJson;
+    $copia = notificaciones_copia_admins($condicionesJson);
+    return $copia ? json_encode(['copia_admins' => $copia]) : null;
 }
 
 /** Cuántas personas recibirían el aviso y cuántas de ellas tienen la app. */
@@ -136,7 +165,7 @@ function notificaciones_audiencia_contar(mysqli $conn, string $audiencia, ?int $
         $lista = implode(',', array_map('intval', $ids));
         $conApp = (int) $conn->query("SELECT COUNT(DISTINCT usuario_id) FROM push_dispositivos WHERE activo = 1 AND usuario_id IN ({$lista})")->fetch_row()[0];
     }
-    return ['total' => count($ids), 'app' => $conApp];
+    return ['total' => count($ids), 'app' => $conApp, 'copia_admins' => count(notificaciones_copia_admins($condicionesJson))];
 }
 
 /** Texto de la audiencia para el historial de Notificaciones (incluye los días de «inactivos»). */
@@ -146,9 +175,12 @@ function notificaciones_audiencia_descripcion(string $audiencia, ?string $condic
     if ($audiencia === 'inactivos') {
         $datos = json_decode((string) $condicionesJson, true);
         $dias = (int) ($datos['condiciones'][0]['valor'] ?? 0);
-        return $dias > 0 ? "Sin conectarse hace más de {$dias} días" : $etiquetas['inactivos'];
+        $texto = $dias > 0 ? "Sin conectarse hace más de {$dias} días" : $etiquetas['inactivos'];
+    } else {
+        $texto = $etiquetas[$audiencia] ?? $audiencia;
     }
-    return $etiquetas[$audiencia] ?? $audiencia;
+    $copia = count(notificaciones_copia_admins($condicionesJson));
+    return $copia ? $texto . ' + copia a ' . $copia . ($copia === 1 ? ' admin' : ' admins') : $texto;
 }
 
 function notificacion_programada_crear(
@@ -173,7 +205,7 @@ function notificacion_programada_crear(
         $audiencia = 'registrados';
     }
     if ($audiencia !== 'inscritos') $eventoId = null;
-    if (!notificaciones_audiencia_usa_condiciones($audiencia)) $condicionesJson = null;
+    $condicionesJson = notificaciones_condiciones_para_guardar($audiencia, $condicionesJson);
     if (!$canalCorreo) $mensajeCorreoHtml = null;
 
     $stmt = $conn->prepare(
@@ -251,7 +283,9 @@ function notificaciones_resolver_audiencia(mysqli $conn, string $audiencia, ?int
     // 'prueba' es solo para ensayar un aviso; todas las demás audiencias son
     // de cuentas reales: activas y sin marca de prueba (antes "registrados"
     // incluía cuentas desactivadas y de prueba, cuyos correos falsos rebotan).
-    $filtroCuenta = $audiencia === 'prueba' ? 'u.activo = 1 AND u.es_prueba = 1' : 'u.activo = 1 AND u.es_prueba = 0';
+    // Las cuentas admin son del equipo: reciben aunque estén marcadas como
+    // prueba (en producción EKALA y Eka lo están para no contar en métricas).
+    $filtroCuenta = $audiencia === 'prueba' ? 'u.activo = 1 AND u.es_prueba = 1' : "u.activo = 1 AND (u.es_prueba = 0 OR u.rol = 'admin')";
     if (notificaciones_audiencia_usa_condiciones($audiencia) && function_exists('email_campana_resolver_sql')) {
         $select = 'SELECT id FROM (' . email_campana_resolver_sql($conn, 'personalizado', $condicionesJson) . ') t';
     } elseif ($audiencia === 'app') {
@@ -267,8 +301,14 @@ function notificaciones_resolver_audiencia(mysqli $conn, string $audiencia, ?int
     } else {
         $select = 'SELECT id FROM usuarios_perfil';
     }
-    $sql = "SELECT u.id FROM usuarios_perfil u WHERE {$filtroCuenta} AND u.id IN ({$select}) ORDER BY u.id";
-    return array_map('intval', array_column($conn->query($sql)->fetch_all(MYSQLI_ASSOC), 'id'));
+    $sql = "SELECT u.id FROM usuarios_perfil u WHERE {$filtroCuenta} AND u.id IN ({$select})";
+    $copia = notificaciones_copia_admins($condicionesJson);
+    if ($copia) {
+        $sql .= " UNION SELECT u.id FROM usuarios_perfil u WHERE u.rol = 'admin' AND u.activo = 1 AND u.id IN (" . implode(',', $copia) . ')';
+    }
+    $ids = array_map('intval', array_column($conn->query($sql)->fetch_all(MYSQLI_ASSOC), 'id'));
+    sort($ids);
+    return $ids;
 }
 
 /**

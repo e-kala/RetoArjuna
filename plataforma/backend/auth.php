@@ -418,6 +418,22 @@ function usuario_tiene_membresia_activa(int $usuarioPerfilId): bool
     $activa = (bool) $stmt->get_result()->fetch_assoc();
     $stmt->close();
 
+    // Red de seguridad (2026-12-03): si una renovación de Stripe no llegó a la
+    // base (webhook perdido o con formato nuevo), la suscripción se ve vencida
+    // aunque Stripe siga cobrando. Antes de negar el acceso se le pregunta a
+    // Stripe — solo para filas de Stripe «activa/gracia» con fecha pasada, y
+    // como máximo una vez cada 10 min por fila (ver stripe_suscripcion_sync.php).
+    static $reparados = [];
+    if (!$activa && !isset($reparados[$usuarioPerfilId])) {
+        $reparados[$usuarioPerfilId] = true;
+        require_once __DIR__ . '/pagos/stripe_suscripcion_sync.php';
+        try {
+            $activa = membresia_stripe_reparar_usuario($conn, $usuarioPerfilId);
+        } catch (Throwable $e) {
+            ra_registrar_error_suave('Reparar membresía Stripe falló: ' . $e->getMessage());
+        }
+    }
+
     return $activa;
 }
 

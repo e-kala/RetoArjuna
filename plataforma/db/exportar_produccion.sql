@@ -1215,7 +1215,7 @@ ALTER TABLE navbar_links
 
 LOCK TABLES `navbar_links` WRITE;
 /*!40000 ALTER TABLE `navbar_links` DISABLE KEYS */;
-INSERT  IGNORE INTO `navbar_links` VALUES (1,'Cursos','plataforma/index.php?action=cursos','ambos',0,0,1,1,'2026-08-06 08:19:18'),(2,'Membresía','plataforma/index.php?action=membresia','ambos',0,1,1,1,'2026-08-06 08:19:18'),(3,'Actividades','plataforma/index.php?action=actividades','ambos',0,0,0,3,'2026-08-06 08:19:18'),(4,'Noticias','plataforma/index.php?action=noticias','ambos',0,0,0,4,'2026-08-06 08:19:18'),(5,'Eventos','plataforma/index.php?action=eventos','ambos',0,0,1,5,'2026-08-06 08:19:18'),(6,'Tienda','plataforma/index.php?action=tienda','ambos',0,0,1,6,'2026-08-06 08:19:18'),(7,'Foro','plataforma/foro/','ambos',0,0,1,7,'2026-08-06 08:19:18'),(8,'Reto Arjuna','reto-arjuna.html','ambos',0,0,1,8,'2026-08-06 08:19:18');
+INSERT  IGNORE INTO `navbar_links` VALUES (1,'Cursos','plataforma/index.php?action=cursos','ambos',0,0,1,1,'2026-08-06 08:19:18'),(2,'Membresía','plataforma/index.php?action=membresia','ambos',0,1,1,1,'2026-08-06 08:19:18'),(3,'Actividades','plataforma/index.php?action=actividades','ambos',0,0,0,3,'2026-08-06 08:19:18'),(4,'Noticias','plataforma/index.php?action=noticias','ambos',0,0,0,4,'2026-08-06 08:19:18'),(5,'Eventos','plataforma/index.php?action=eventos','ambos',0,0,1,5,'2026-08-06 08:19:18'),(6,'Tienda','plataforma/index.php?action=tienda','ambos',0,0,1,6,'2026-08-06 08:19:18'),(7,'Foro','plataforma/foro/','ambos',0,0,1,7,'2026-08-06 08:19:18'),(8,'Reto Arjuna','reto-arjuna.html','ambos',0,0,1,8,'2026-08-06 08:19:18'),(9,'Mi Proceso','plataforma/panel/dashboard.php?action=mis_quizzes','ambos',0,1,1,0,'2026-12-04 00:00:00');
 /*!40000 ALTER TABLE `navbar_links` ENABLE KEYS */;
 UNLOCK TABLES;
 

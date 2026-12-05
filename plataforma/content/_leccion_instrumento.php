@@ -121,4 +121,4 @@ $tituloInstrumento = (string) ($instrumentoLeccion['documento']['titulo'] ?? 'In
   }
 </style>
 <link rel="stylesheet" href="<?= htmlspecialchars(BASE_URL, ENT_QUOTES) ?>/assets/leccion_instrumento_html.css?v=2">
-<script src="<?= htmlspecialchars(BASE_URL, ENT_QUOTES) ?>/assets/leccion_instrumento.js?v=11"></script>
+<script src="<?= htmlspecialchars(BASE_URL, ENT_QUOTES) ?>/assets/leccion_instrumento.js?v=12"></script>

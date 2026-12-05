@@ -513,7 +513,7 @@ include __DIR__ . '/_header.php';
 </script>
 <?php endif; ?>
 <link rel="stylesheet" href="../../assets/leccion_instrumento_html.css?v=2">
-<script src="../../assets/leccion_instrumento_admin.js?v=11"></script>
+<script src="../../assets/leccion_instrumento_admin.js?v=12"></script>
 <script>
 // Aviso VISIBLE de cualquier error de JS sin capturar en esta página — la
 // vez pasada un bug real en el editor quedó invisible hasta que se abrió la

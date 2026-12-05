@@ -150,8 +150,11 @@ function wizard_procesos_opciones(string $dimension): array
         'satisfaccion' => ['satisfactoria' => 'Satisfactoria', 'insatisfactoria' => 'Insatisfactoria', 'no_seguro' => 'No estoy seguro'],
         'avance' => ['no_comenzado' => 'No ha comenzado', 'en_marcha' => 'Está en marcha', 'logrado' => 'Se ha logrado', 'no_seguro' => 'No estoy seguro'],
         'conveniencia' => ['conveniente' => 'Conveniente', 'inconveniente' => 'Inconveniente', 'no_seguro' => 'No estoy seguro'],
-        'estado' => ['activo' => 'Activo', 'pausado' => 'En pausa', 'soltado' => 'Soltado'],
-        'estado_todos' => ['activo' => 'Activo', 'pausado' => 'En pausa', 'soltado' => 'Soltado', 'completado' => 'Completado', 'archivado' => 'Archivado'],
+        // Estado de participación (wireframe Mi Proceso · Acciones, 2026-12-04):
+        // distinto del avance percibido; se elige en el encabezado del detalle
+        // y en las acciones rápidas de la lista (mismo campo, con historial).
+        'estado' => ['activo' => 'Sigo trabajando', 'pausado' => 'Lo puse en pausa', 'soltado' => 'Lo he soltado'],
+        'estado_todos' => ['activo' => 'Sigo trabajando', 'pausado' => 'Lo puse en pausa', 'soltado' => 'Lo he soltado', 'completado' => 'Completado', 'archivado' => 'Archivado'],
         'origen_foco' => [
             'elegido' => 'Lo elegí entre varias posibilidades.',
             'presentado' => 'La situación se presentó claramente y decidí trabajar con ella.',
@@ -432,3 +435,100 @@ function wizard_procesos_acciones_programadas(array $procesos, bool $incluirDesc
     usort($lista, static fn($x, $y) => [(string) $x['fecha'], (string) ($x['hora'] ?? '')] <=> [(string) $y['fecha'], (string) ($y['hora'] ?? '')]);
     return $lista;
 }
+
+/** «4 dic 2026 · 09:00» a partir de un DATETIME/TIMESTAMP. */
+function wizard_procesos_fecha_hora(string $momento): string
+{
+    $meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    $t = strtotime($momento);
+    return (int) date('j', $t) . ' ' . $meses[(int) date('n', $t) - 1] . ' ' . date('Y', $t) . ' · ' . date('H:i', $t);
+}
+
+/**
+ * Historial con fecha y hora del estado de participación y de la conveniencia
+ * de cada cambio: [proceso_id => ['estado' => [['fecha' => '4 dic 2026 · 09:00', 'valor' => 'Sigo trabajando'], …], 'conveniencia' => […]]]
+ * (más reciente primero). Sale de usuario_wizard_procesos_historial, que ya
+ * guardaba cada cambio; las etiquetas viejas (Activo / En pausa / Soltado)
+ * se muestran con las nuevas.
+ */
+function wizard_procesos_historial_valores(mysqli $conn, int $usuarioId, array $procesoIds): array
+{
+    $procesoIds = array_values(array_filter(array_map('intval', $procesoIds)));
+    if (!$procesoIds) return [];
+    wizard_procesos_asegurar_esquema($conn);
+    $lista = implode(',', $procesoIds);
+    $stmt = $conn->prepare("SELECT h.proceso_id, h.descripcion, h.created_at FROM usuario_wizard_procesos_historial h
+        JOIN usuario_wizard_procesos p ON p.id = h.proceso_id
+        WHERE p.usuario_id = ? AND h.proceso_id IN ($lista)
+          AND (h.descripcion LIKE 'Estado del proceso:%' OR h.descripcion LIKE 'Conveniencia percibida:%'
+               OR h.descripcion LIKE '%el estado del proceso (%' OR h.descripcion LIKE '%la conveniencia (%')
+        ORDER BY h.created_at DESC, h.id DESC");
+    $stmt->bind_param('i', $usuarioId);
+    $stmt->execute();
+    $filas = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+    $viejas = ['Activo' => 'Sigo trabajando', 'En pausa' => 'Lo puse en pausa', 'Soltado' => 'Lo he soltado'];
+    $salida = [];
+    foreach ($filas as $f) {
+        $d = (string) $f['descripcion'];
+        foreach (['estado' => ['/^Estado del proceso: (.+)\.$/u', '/el estado del proceso \(([^)]+)\)/u'],
+                  'conveniencia' => ['/^Conveniencia percibida: (.+)\.$/u', '/la conveniencia \(([^)]+)\)/u']] as $campo => $patrones) {
+            foreach ($patrones as $patron) {
+                if (preg_match($patron, $d, $m)) {
+                    $salida[(int) $f['proceso_id']][$campo][] = ['fecha' => wizard_procesos_fecha_hora((string) $f['created_at']), 'valor' => $viejas[$m[1]] ?? $m[1]];
+                    break;
+                }
+            }
+        }
+    }
+    return $salida;
+}
+
+/**
+ * Sugerencias de acciones para un cambio («Pedir ideas a Arjuna»). Usa el
+ * cambio, su área, su para qué y las acciones que ya tiene como contexto; no
+ * guarda nada: la persona elige cuáles añadir. Devuelve
+ * [['descripcion' => …, 'tipo' => 'tarea'|'evento', 'categoria' => …], …].
+ */
+function wizard_procesos_sugerir_acciones(mysqli $conn, array $proceso): array
+{
+    require_once __DIR__ . '/wizard_ia.php';
+    require_once __DIR__ . '/asistente_arjuna.php';
+    if (!wizard_ia_esta_lista()) throw new RuntimeException('El asistente no está disponible en este momento.');
+    $acciones = array_map(static fn($a) => ['descripcion' => (string) $a['descripcion'], 'estado' => wizard_procesos_etiqueta('accion_estado', (string) $a['estado'])],
+        array_values(array_filter($proceso['acciones'] ?? [], static fn($a) => $a['estado'] !== 'descartada')));
+    $entrada = [
+        'area' => (string) $proceso['area'],
+        'cambio' => (string) $proceso['cambio'],
+        'para_que' => (string) ($proceso['motivacion'] ?? ''),
+        'acciones_actuales' => array_slice($acciones, 0, 20),
+    ];
+    $schema = [
+        'type' => 'object', 'additionalProperties' => false, 'required' => ['ideas'],
+        'properties' => ['ideas' => ['type' => 'array', 'items' => [
+            'type' => 'object', 'additionalProperties' => false, 'required' => ['descripcion', 'tipo', 'categoria'],
+            'properties' => [
+                'descripcion' => ['type' => 'string'],
+                'tipo' => ['type' => 'string', 'enum' => ['tarea', 'evento']],
+                'categoria' => ['type' => 'string'],
+            ],
+        ]]],
+    ];
+    $instrucciones = asistente_arjuna_system_prompt($conn) . "\n\n"
+        . 'Tarea: la persona trabaja en un cambio de su vida y necesita ideas de acciones concretas para participar en él. '
+        . 'Propón entre 4 y 5 acciones pequeñas, concretas y realizables (una frase en infinitivo, máximo 110 caracteres cada una), '
+        . 'pertinentes al área, al cambio y a su para qué, y DISTINTAS de las acciones actuales. '
+        . '«tipo» es «evento» solo si es un encuentro o reunión con fecha; si no, «tarea». '
+        . '«categoria» es una palabra en minúsculas (p. ej. comunicación, invitación, organización, práctica, estudio, cuidado). '
+        . 'Responde en español de México, con un tono cálido y respetuoso; no inventes nombres de personas.';
+    $r = wizard_ia_solicitar_estructura($entrada, $schema, 'ideas_acciones', $instrucciones, 700);
+    $ideas = [];
+    foreach ((array) ($r['ideas'] ?? []) as $idea) {
+        $texto = mb_strimwidth(trim((string) ($idea['descripcion'] ?? '')), 0, 300, '…');
+        if ($texto === '') continue;
+        $ideas[] = ['descripcion' => $texto, 'tipo' => ($idea['tipo'] ?? '') === 'evento' ? 'evento' : 'tarea',
+            'categoria' => mb_strimwidth(mb_strtolower(trim((string) ($idea['categoria'] ?? ''))), 0, 40, '')];
+    }
+    return array_slice($ideas, 0, 6);
+}
+

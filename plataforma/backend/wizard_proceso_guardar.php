@@ -84,7 +84,9 @@ try {
         $cambio = $texto('cambio', 500);
         $motivacion = $texto('motivacion', 2000);
         $contexto = $texto('contexto', 2000);
-        $estado = (string)($_POST['estado'] ?? 'activo');
+        // El estado de participación ya no está en «Editar cambio» (vive en el
+        // encabezado del detalle y en acciones rápidas): si no llega, se conserva.
+        $estado = isset($_POST['estado']) ? (string)$_POST['estado'] : (string)$anterior['estado'];
         if (!array_key_exists($estado, wizard_procesos_opciones('estado_todos'))) throw new RuntimeException('Estado de proceso no válido.');
         $avance = $leerOpcion('avance', 'avance');
         $conveniencia = $leerOpcion('conveniencia', 'conveniencia');
@@ -117,6 +119,7 @@ try {
         if ($anterior[$campo] !== $valor) {
             $nombres = ['avance' => 'Avance del cambio: ', 'conveniencia' => 'Conveniencia percibida: ', 'estado' => 'Estado del proceso: '];
             wizard_procesos_registrar($conn, (int)$anterior['id'], $usuarioId, $nombres[$campo] . wizard_procesos_etiqueta($campo === 'estado' ? 'estado_todos' : $campo, $valor) . '.');
+            $respuesta['historial'] = ['fecha' => wizard_procesos_fecha_hora(date('Y-m-d H:i:s')), 'valor' => wizard_procesos_etiqueta($campo === 'estado' ? 'estado_todos' : $campo, $valor)];
         }
         $respuesta['etiqueta'] = wizard_procesos_etiqueta($campo === 'estado' ? 'estado_todos' : $campo, $valor);
     } elseif ($operacion === 'actualizar_origen') {
@@ -166,10 +169,13 @@ try {
         $proceso = $procesoPropio((int)($_POST['proceso_id'] ?? 0));
         $descripcion = $texto('descripcion', 700);
         if ($descripcion === '') throw new RuntimeException('Escribe una acción concreta.');
-        $estado = $leerOpcion('estado', 'accion_estado') ?? 'pendiente';
         $tipo = $leerOpcion('tipo', 'accion_tipo') ?? 'tarea';
         $fecha = $leerFecha('fecha');
         $hora = $fecha ? $leerHora('hora') : null;
+        // Sin fecha queda «En consideración»; con fecha, «Pendiente» (misma
+        // automatización que al programar una acción existente).
+        $estado = $leerOpcion('estado', 'accion_estado') ?? ($fecha ? 'pendiente' : 'en_consideracion');
+        if ($fecha && $estado === 'en_consideracion') $estado = 'pendiente';
         $stmt = $conn->prepare("INSERT INTO usuario_wizard_acciones(proceso_id,descripcion,estado,efectividad,tipo,fecha,hora) VALUES(?,?,?,'sin_evaluar',?,?,?)");
         $stmt->bind_param('isssss', $proceso['id'], $descripcion, $estado, $tipo, $fecha, $hora); $stmt->execute(); $accionId=(int)$stmt->insert_id; $stmt->close();
         $stmt = $conn->prepare("INSERT INTO usuario_wizard_acciones_historial(accion_id,usuario_id,estado_nuevo,efectividad_nueva) VALUES(?,?,?,'sin_evaluar')");
@@ -191,6 +197,16 @@ try {
         $hora = array_key_exists('hora', $_POST) ? $leerHora('hora') : $anterior['hora'];
         if ($fecha === null) $hora = null;
         if ($descripcion === '') throw new RuntimeException('Escribe una acción concreta.');
+        // Automatizaciones (wireframe Mi Proceso · Acciones): al asignar o cambiar
+        // la fecha de una acción «En consideración» pasa a «Pendiente»; no toca
+        // las que están En curso, Realizadas o Descartadas.
+        $automatica = false;
+        if ($fecha !== null && (string)$anterior['fecha'] !== (string)$fecha && $estado === 'en_consideracion' && !isset($_POST['estado'])) {
+            $estado = 'pendiente';
+            $automatica = true;
+        }
+        // Si deja de estar realizada, su efecto vuelve a «Todavía no sé».
+        if ($anterior['estado'] === 'realizada' && $estado !== 'realizada' && !isset($_POST['efectividad'])) $efectividad = 'sin_evaluar';
         $stmt = $conn->prepare("UPDATE usuario_wizard_acciones SET descripcion=?,estado=?,efectividad=?,notas=?,tipo=?,fecha=?,hora=?,completada_at=CASE WHEN ?='realizada' THEN COALESCE(completada_at,NOW()) ELSE NULL END WHERE id=?");
         $stmt->bind_param('ssssssssi', $descripcion, $estado, $efectividad, $notas, $tipo, $fecha, $hora, $estado, $accionId); $stmt->execute(); $stmt->close();
         if ((string)$anterior['fecha'] !== (string)$fecha || (string)$anterior['hora'] !== (string)$hora) {
@@ -203,6 +219,13 @@ try {
                 : 'Se quitó la fecha de la acción «' . mb_strimwidth($descripcion, 0, 60, '…') . '».');
         }
         $respuesta['fecha_texto'] = wizard_procesos_fecha_accion(['fecha' => $fecha, 'hora' => $hora]);
+        $respuesta['estado'] = $estado;
+        $respuesta['estado_texto'] = wizard_procesos_etiqueta('accion_estado', $estado);
+        $respuesta['efectividad'] = $efectividad;
+        $respuesta['efecto_texto'] = wizard_procesos_etiqueta('accion_efecto', $efectividad);
+        $respuesta['tipo'] = $tipo;
+        $respuesta['tipo_texto'] = wizard_procesos_etiqueta('accion_tipo', $tipo);
+        $respuesta['automatica'] = $automatica;
         if ($anterior['estado'] !== $estado || $anterior['efectividad'] !== $efectividad || trim((string)$anterior['notas']) !== $notas) {
             $stmt = $conn->prepare('INSERT INTO usuario_wizard_acciones_historial(accion_id,usuario_id,estado_anterior,estado_nuevo,efectividad_anterior,efectividad_nueva,notas) VALUES(?,?,?,?,?,?,?)');
             $stmt->bind_param('iisssss', $accionId, $usuarioId, $anterior['estado'], $estado, $anterior['efectividad'], $efectividad, $notas); $stmt->execute(); $stmt->close();
@@ -211,6 +234,43 @@ try {
             wizard_procesos_registrar($conn, (int)$anterior['proceso_id'], $usuarioId, 'Se reescribió la acción «' . mb_strimwidth($descripcion, 0, 80, '…') . '».');
         }
         $tocar((int)$anterior['proceso_id']);
+    } elseif ($operacion === 'ideas_acciones') {
+        // «Pedir ideas a Arjuna»: solo sugiere, no guarda. Límite por sesión
+        // para no disparar la API sin control.
+        $proceso = $procesoPropio((int)($_POST['proceso_id'] ?? 0));
+        $ahora = time();
+        $_SESSION['mp_ideas'] = array_values(array_filter((array)($_SESSION['mp_ideas'] ?? []), static fn($t) => $t > $ahora - 3600));
+        if (count($_SESSION['mp_ideas']) >= 12) throw new RuntimeException('Ya pediste muchas ideas en la última hora. Intenta un poco más tarde.');
+        $_SESSION['mp_ideas'][] = $ahora;
+        $conAcciones = wizard_procesos_usuario($conn, $usuarioId);
+        foreach ($conAcciones as $c) if ((int)$c['id'] === (int)$proceso['id']) { $proceso = $c; break; }
+        try {
+            $respuesta['ideas'] = wizard_procesos_sugerir_acciones($conn, $proceso);
+        } catch (RuntimeException $e) {
+            error_log('[MiProceso ideas] ' . $e->getMessage());
+            throw new RuntimeException('Arjuna no pudo generar ideas en este momento. Intenta de nuevo en un momento.');
+        }
+        $respuesta['message'] = '';
+    } elseif ($operacion === 'crear_acciones') {
+        // Ideas elegidas: se añaden todas juntas como «En consideración».
+        $proceso = $procesoPropio((int)($_POST['proceso_id'] ?? 0));
+        $descripciones = array_slice((array)($_POST['descripcion'] ?? []), 0, 10);
+        $tipos = (array)($_POST['tipo'] ?? []);
+        $n = 0;
+        foreach ($descripciones as $i => $d) {
+            $descripcion = mb_strimwidth(trim((string)$d), 0, 700, '…');
+            if ($descripcion === '') continue;
+            $tipo = ($tipos[$i] ?? '') === 'evento' ? 'evento' : 'tarea';
+            $stmt = $conn->prepare("INSERT INTO usuario_wizard_acciones(proceso_id,descripcion,estado,efectividad,tipo) VALUES(?,?,'en_consideracion','sin_evaluar',?)");
+            $stmt->bind_param('iss', $proceso['id'], $descripcion, $tipo); $stmt->execute(); $accionId=(int)$stmt->insert_id; $stmt->close();
+            $stmt = $conn->prepare("INSERT INTO usuario_wizard_acciones_historial(accion_id,usuario_id,estado_nuevo,efectividad_nueva) VALUES(?,?,'en_consideracion','sin_evaluar')");
+            $stmt->bind_param('ii', $accionId, $usuarioId); $stmt->execute(); $stmt->close();
+            wizard_procesos_registrar($conn, (int)$proceso['id'], $usuarioId, 'Se añadió la acción «' . mb_strimwidth($descripcion, 0, 80, '…') . '» (idea de Arjuna).');
+            $n++;
+        }
+        if (!$n) throw new RuntimeException('Selecciona al menos una idea.');
+        $tocar((int)$proceso['id']);
+        $respuesta['creadas'] = $n;
     } else {
         throw new RuntimeException('Operación no válida.');
     }

@@ -32,7 +32,7 @@ $mpAcciones = static function (array $p): string {
 };
 $mpChipEstado = static function (array $p) use ($mpH): string {
     $clase = ['activo' => 'text-bg-primary', 'pausado' => 'text-bg-secondary', 'soltado' => 'text-bg-light border', 'completado' => 'text-bg-success'][$p['estado']] ?? 'text-bg-light border';
-    return '<span class="badge rounded-pill ' . $clase . '">Proceso: ' . $mpH(wizard_procesos_etiqueta('estado_todos', $p['estado'])) . '</span>';
+    return '<span class="badge rounded-pill ' . $clase . '">' . $mpH(wizard_procesos_etiqueta('estado_todos', $p['estado'])) . '</span>';
 };
 $mpOpciones = static function (string $dimension, ?string $actual, bool $sinValorar = true) use ($mpH): string {
     $html = $sinValorar ? '<option value="">Sin valorar</option>' : '';
@@ -40,6 +40,22 @@ $mpOpciones = static function (string $dimension, ?string $actual, bool $sinValo
         $html .= '<option value="' . $mpH($valor) . '"' . ((string) $actual === (string) $valor ? ' selected' : '') . '>' . $mpH($texto) . '</option>';
     }
     return $html;
+};
+/** Opciones del estado de participación (sin «Sin valorar»; conserva estados viejos como Completado). */
+$mpOpcionesEstado = static function (string $actual) use ($mpH): string {
+    $estados = wizard_procesos_opciones('estado');
+    if (!isset($estados[$actual])) $estados[$actual] = wizard_procesos_etiqueta('estado_todos', $actual);
+    $html = '';
+    foreach ($estados as $v => $t) $html .= '<option value="' . $mpH($v) . '"' . ($actual === $v ? ' selected' : '') . '>' . $mpH($t) . '</option>';
+    return $html;
+};
+/** Botón «Ver historial…» + lista (fecha y hora — valor) de estado o conveniencia. */
+$mpHistorialHtml = static function (string $campo, int $procesoId, array $lineas, string $boton) use ($mpH): string {
+    $lista = '';
+    foreach ($lineas as $l) $lista .= '<li>' . $mpH($l['fecha']) . ' — ' . $mpH($l['valor']) . '</li>';
+    return '<button class="btn btn-link btn-sm p-0 mt-1" type="button" data-mp-hist-boton="' . $campo . '-' . $procesoId . '" aria-expanded="false">' . $mpH($boton) . '</button>'
+        . '<ul class="pf-mp-hist list-unstyled small text-muted mb-0 mt-1" data-mp-hist="' . $campo . '-' . $procesoId . '" hidden>'
+        . ($lista ?: '<li data-mp-hist-vacio>Sin cambios registrados todavía.</li>') . '</ul>';
 };
 /** Selector de área: lista oficial + «Otra» con nombre propio. */
 $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): string {
@@ -68,6 +84,17 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
   .pf-mp-panel { background: #f6faff; border: 1px solid #c8dcef; border-radius: 14px; padding: 1rem; }
   .pf-mp-titulo-detalle { font-size: clamp(1.5rem, 4vw, 2.2rem); font-weight: 800; letter-spacing: -.02em; overflow-wrap: anywhere; }
   .pf-mp-aviso { min-height: 1.3rem; }
+  .pf-mp-aviso.pf-mp-toast { position: fixed; left: 50%; bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 1085; max-width: min(92vw, 520px); background: #1f2328; color: #fff !important; padding: .65rem 1rem; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.25); min-height: 0; }
+  .pf-mp-aviso.pf-mp-toast.pf-mp-toast-error { background: #b02a37; }
+  .pf-mp-estado-chip { display: inline-flex; align-items: center; gap: .35rem; font-weight: 700; color: var(--bs-body-color); }
+  .pf-mp-estado-chip::before { content: ""; width: .55rem; height: .55rem; border-radius: 50%; background: #2f9e5b; }
+  .pf-mp-estado-chip[data-estado="pausado"]::before { background: #e0a800; }
+  .pf-mp-estado-chip[data-estado="soltado"]::before, .pf-mp-estado-chip[data-estado="archivado"]::before { background: #adb5bd; }
+  .pf-mp-hist li { padding: .1rem 0; }
+  .pf-mp-efecto-pend { color: #9a6700; }
+  .pf-mp-automatiza { background: #fff8e1; border: 1px solid #f3dca8; border-radius: 12px; }
+  .pf-mp-idea { border: 1px solid var(--bs-border-color); border-radius: 10px; padding: .6rem .75rem; cursor: pointer; }
+  .pf-mp-idea:has(input:checked) { border-color: var(--bs-primary); background: #f6faff; }
   .pf-mp-acciones td, .pf-mp-acciones th { font-size: .9rem; }
   .pf-mp-accion-nombre:hover { text-decoration: underline !important; text-decoration-color: #d9ac21 !important; }
   .pf-mp-accion-nombre::after { content: " ↗"; font-size: .75rem; color: var(--bs-secondary-color); opacity: .6; }
@@ -168,6 +195,16 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
   $historial = wizard_procesos_historial($conn, (int) $p['id'], $usuarioPerfilId);
   $agenda = array_slice(array_values(array_filter(wizard_procesos_acciones_programadas([$p]), static fn($a) => $a['fecha'] >= date('Y-m-d') && $a['estado'] !== 'realizada')), 0, 4);
   $nAcciones = count(array_filter($p['acciones'], static fn($a) => $a['estado'] !== 'descartada'));
+  require_once __DIR__ . '/../../backend/wizard_ia.php';
+  $mpIaLista = wizard_ia_esta_lista();
+  /** «Efecto: Ayudó» (realizada con efecto) / «Efecto pendiente de registrar» (realizada sin efecto) / nada. */
+  $mpEfecto = static function (array $a) use ($mpH): string {
+      $aid = (int) $a['id'];
+      if ($a['estado'] !== 'realizada') return '<button class="btn btn-link btn-sm p-0 d-none small" type="button" data-mp-efecto="' . $aid . '"></button>';
+      $pend = $a['efectividad'] === 'sin_evaluar';
+      return '<button class="btn btn-link btn-sm p-0 d-block small text-start text-decoration-none' . ($pend ? ' pf-mp-efecto-pend' : ' text-muted') . '" type="button" data-mp-efecto="' . $aid . '" title="Registrar o cambiar el efecto">'
+          . ($pend ? '<i class="bi bi-exclamation-circle" aria-hidden="true"></i> Efecto pendiente de registrar' : 'Efecto: ' . $mpH(wizard_procesos_etiqueta('accion_efecto', $a['efectividad']))) . '</button>';
+  };
 ?>
   <div class="small text-muted mb-2">Mi Espacio → <a href="<?= $mpDesde ? $mpH($mpUrlArea($p['area'])) : $mpBase ?>"><?= $mpDesde ? $mpH($p['area']) : 'Mi Proceso' ?></a> → Detalle del cambio</div>
   <div class="row g-3">
@@ -178,14 +215,19 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
             <div class="pf-mp-kicker"><a class="text-reset text-decoration-none" href="<?= $mpH($mpUrlArea($p['area'])) ?>"><?= $mpH($p['area']) ?></a> <span class="text-muted">·</span> Detalle del cambio</div>
             <h1 class="pf-mp-titulo-detalle my-2"><?= $mpH($p['cambio']) ?></h1>
             <div class="d-flex flex-wrap align-items-center gap-2 small">
-              <?= $mpChipEstado($p) ?>
+              <span class="text-muted">Proceso: <span data-mp-estado-texto="<?= (int) $p['id'] ?>"><?= $mpH(wizard_procesos_etiqueta('estado_todos', $p['estado'])) ?></span> · <?= $nAcciones ?> <?= $nAcciones === 1 ? 'acción contemplada' : 'acciones contempladas' ?></span>
               <?php if (empty($p['confirmado_at'])): ?><span class="badge text-bg-warning">Por confirmar</span><?php endif; ?>
-              <span class="text-muted"><?= $nAcciones ?> <?= $nAcciones === 1 ? 'acción contemplada' : 'acciones contempladas' ?></span>
             </div>
           </div>
-          <div class="d-flex gap-2 flex-shrink-0">
-            <button class="btn btn-sm btn-outline-secondary" type="button" data-mp-panel="mpEditar">Editar cambio</button>
-            <a class="btn btn-sm btn-outline-secondary" href="<?= $mpDesde ? $mpH($mpUrlArea($p['area'])) : $mpBase ?>">← <?= $mpDesde ? 'Área' : 'Mi Proceso' ?></a>
+          <div class="d-flex flex-column align-items-stretch gap-2 flex-shrink-0">
+            <label class="d-flex align-items-center gap-2 border rounded-pill ps-3 pe-1 py-1 small fw-semibold mb-0">
+              <span class="text-nowrap">Mi estado:</span>
+              <select class="form-select form-select-sm border-0 bg-transparent fw-semibold" aria-label="Mi estado en este proceso" data-mp-auto="valor_rapido" data-proceso-id="<?= (int) $p['id'] ?>" data-campo="estado"><?= $mpOpcionesEstado((string) $p['estado']) ?></select>
+            </label>
+            <div class="d-flex gap-2 justify-content-end">
+              <button class="btn btn-sm btn-outline-secondary" type="button" data-mp-panel="mpEditar">Editar cambio</button>
+              <a class="btn btn-sm btn-outline-secondary" href="<?= $mpDesde ? $mpH($mpUrlArea($p['area'])) : $mpBase ?>">← <?= $mpDesde ? 'Área' : 'Mi Proceso' ?></a>
+            </div>
           </div>
         </div>
 
@@ -198,11 +240,7 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
           <div class="row g-3">
             <div class="col-12"><label class="form-label small fw-semibold" for="mpCambioTxt">Cambio</label><input class="form-control" name="cambio" id="mpCambioTxt" maxlength="500" required value="<?= $mpH($p['cambio']) ?>"></div>
             <div class="col-md-6"><label class="form-label small fw-semibold" for="mpArea">Área</label><?= $mpCampoArea((string) $p['area'], 'mpArea') ?></div>
-            <div class="col-md-6"><label class="form-label small fw-semibold" for="mpEstado">Estado de mi proceso</label>
-              <select class="form-select" name="estado" id="mpEstado"><?php
-                $estados = wizard_procesos_opciones('estado');
-                if (!isset($estados[$p['estado']])) $estados[$p['estado']] = wizard_procesos_etiqueta('estado_todos', $p['estado']);
-                foreach ($estados as $v => $t): ?><option value="<?= $mpH($v) ?>"<?= $p['estado'] === $v ? ' selected' : '' ?>><?= $mpH($t) ?></option><?php endforeach; ?></select></div>
+            <div class="col-md-6 small text-muted align-self-end">Tu estado en este proceso se cambia arriba, en «Mi estado».</div>
             <div class="col-12"><label class="form-label small fw-semibold" for="mpContexto">Contexto adicional <span class="text-muted fw-normal">(opcional)</span></label><textarea class="form-control" name="contexto" id="mpContexto" rows="2" maxlength="2000"><?= $mpH($p['contexto']) ?></textarea></div>
           </div>
           <div class="d-flex gap-2 mt-3"><button class="btn btn-primary" type="submit">Guardar cambios</button><button class="btn btn-outline-secondary" type="button" data-mp-cerrar>Cancelar</button></div>
@@ -229,9 +267,37 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
 
         <div class="border-top mt-4 pt-3">
           <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
-            <div><h2 class="h5 fw-bold mb-1">Menú de acciones para participar</h2><p class="small text-muted mb-0">Toca el nombre para editar toda la acción; usa la fecha para programarla aquí mismo.</p></div>
-            <button class="btn btn-primary" type="button" data-bs-toggle="collapse" data-bs-target="#mpNuevaAccion" aria-expanded="false" aria-controls="mpNuevaAccion">+ Añadir acción</button>
+            <div><h2 class="h5 fw-bold mb-1">Menú de acciones para participar</h2><p class="small text-muted mb-0">Toca el nombre para editar toda la acción; usa fecha y hora para programarla aquí mismo.</p></div>
+            <div class="d-flex flex-wrap gap-2">
+              <?php if ($mpIaLista): ?><button class="btn btn-outline-primary" type="button" id="mpPedirIdeas" aria-expanded="false" aria-controls="mpIdeas">✦ Pedir ideas a Arjuna</button><?php endif; ?>
+              <button class="btn btn-primary" type="button" data-bs-toggle="collapse" data-bs-target="#mpNuevaAccion" aria-expanded="false" aria-controls="mpNuevaAccion">+ Añadir acción</button>
+            </div>
           </div>
+          <?php if ($mpIaLista): ?>
+          <section class="pf-mp-panel mb-3" id="mpIdeas" data-proceso-id="<?= (int) $p['id'] ?>" hidden aria-labelledby="mpIdeasTitulo">
+            <div class="d-flex justify-content-between align-items-start gap-2">
+              <div>
+                <h3 class="h6 fw-bold mb-1" id="mpIdeasTitulo">Ideas para participar en este cambio</h3>
+                <p class="small text-muted mb-2">Selecciona una o varias. Solo se agregarán cuando confirmes.</p>
+                <div class="d-flex flex-wrap gap-1 mb-2">
+                  <span class="badge rounded-pill text-bg-light border"><?= $mpH($p['area']) ?></span>
+                  <?php if (trim((string) $p['motivacion']) !== ''): ?><span class="badge rounded-pill text-bg-light border text-wrap text-start"><?= $mpH(mb_strimwidth(trim((string) $p['motivacion']), 0, 60, '…')) ?></span><?php endif; ?>
+                  <span class="badge rounded-pill text-bg-light border"><?= $nAcciones ?> <?= $nAcciones === 1 ? 'acción actual' : 'acciones actuales' ?></span>
+                </div>
+              </div>
+              <button class="btn btn-sm btn-outline-secondary" type="button" data-mp-ideas-cerrar>Cerrar</button>
+            </div>
+            <div class="d-grid gap-2" data-mp-ideas-lista></div>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+              <p class="small text-muted mb-0">Arjuna usa el cambio, su para qué y tus acciones actuales como contexto.</p>
+              <div class="d-flex gap-2">
+                <button class="btn btn-sm btn-outline-secondary" type="button" data-mp-ideas-otra>Otras ideas</button>
+                <button class="btn btn-sm btn-primary" type="button" data-mp-ideas-anadir disabled>Añadir seleccionadas</button>
+              </div>
+            </div>
+          </section>
+          <?php endif; ?>
+          <div class="pf-mp-automatiza small p-2 px-3 mb-3"><span aria-hidden="true">✦</span> <strong>Automatizaciones activas:</strong> al asignar fecha a una acción «En consideración» pasa a «Pendiente»; al marcarla como realizada se registra su efecto.</div>
           <div class="collapse" id="mpNuevaAccion">
             <form class="pf-mp-panel pf-mp-form mb-3" data-operacion="crear_accion">
               <input type="hidden" name="proceso_id" value="<?= (int) $p['id'] ?>">
@@ -248,35 +314,51 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
           <?php if (!$p['acciones']): ?>
             <div class="border rounded-3 p-4 text-center text-muted small">Todavía no hay acciones registradas. Puedes añadir una sin programarla.</div>
           <?php else: ?>
-          <div class="table-responsive border rounded-3">
+          <div class="table-responsive border rounded-3 position-relative">
             <table class="table align-middle mb-0 pf-mp-acciones">
-              <thead class="table-light"><tr><th style="width:48%">Acción considerada</th><th style="width:30%">Fecha y hora</th><th style="width:22%">Estado</th></tr></thead>
+              <thead class="table-light"><tr><th style="width:38%">Acción considerada</th><th style="width:22%">Fecha y hora</th><th style="width:22%">Estado</th><th class="text-center" style="width:10%">Realizada</th><th class="text-center" style="width:8%"><span class="visually-hidden">Acciones</span></th></tr></thead>
               <tbody>
               <?php foreach ($p['acciones'] as $a): $aid = (int) $a['id']; $tieneFecha = !empty($a['fecha']); ?>
-                <tr>
+                <tr data-mp-accion="<?= $aid ?>" data-descripcion="<?= $mpH($a['descripcion']) ?>"<?= $a['estado'] === 'descartada' ? ' class="opacity-50"' : '' ?>>
                   <td>
                     <button class="btn btn-link p-0 text-start fw-semibold text-body text-decoration-none pf-mp-accion-nombre" type="button" data-mp-editar-accion="<?= $aid ?>" aria-expanded="false" aria-controls="mpAccEd<?= $aid ?>" title="Editar toda la acción"><?= $mpH($a['descripcion']) ?></button>
-                    <?php if ($a['tipo'] === 'evento'): ?><span class="small text-muted"> · Evento</span><?php endif; ?>
+                    <div class="small text-muted" data-mp-tipo-texto><?= $mpH(wizard_procesos_etiqueta('accion_tipo', $a['tipo'])) ?></div>
                   </td>
                   <td class="position-relative">
-                    <button class="btn btn-sm w-100 text-start pf-mp-fecha-btn<?= $tieneFecha ? '' : ' text-muted' ?>" type="button" data-mp-fecha="<?= $aid ?>" data-fecha="<?= $mpH($a['fecha']) ?>" data-hora="<?= $mpH($a['hora'] ? substr((string) $a['hora'], 0, 5) : '') ?>" aria-haspopup="dialog" aria-expanded="false">
+                    <button class="btn btn-sm w-100 text-start pf-mp-fecha-btn<?= $tieneFecha ? '' : ' text-muted' ?>" type="button" data-mp-fecha="<?= $aid ?>" data-fecha="<?= $mpH($a['fecha']) ?>" data-hora="<?= $mpH($a['hora'] ? substr((string) $a['hora'], 0, 5) : '') ?>" data-tipo="<?= $mpH($a['tipo']) ?>" aria-haspopup="dialog" aria-expanded="false">
                       <i class="bi bi-calendar3 me-1" aria-hidden="true"></i><span data-mp-fecha-texto><?= $tieneFecha ? $mpH(wizard_procesos_fecha_accion($a)) : 'Asignar fecha' ?></span>
                     </button>
                   </td>
-                  <td><select class="form-select form-select-sm border-0 bg-transparent px-1" aria-label="Estado de <?= $mpH($a['descripcion']) ?>" data-mp-auto="actualizar_accion" data-accion-id="<?= $aid ?>" name="estado"><?= $mpOpciones('accion_estado', $a['estado'], false) ?></select></td>
+                  <td>
+                    <select class="form-select form-select-sm border-0 bg-transparent px-1" aria-label="Estado de <?= $mpH($a['descripcion']) ?>" data-mp-estado-accion="<?= $aid ?>"><?= $mpOpciones('accion_estado', $a['estado'], false) ?></select>
+                    <?= $mpEfecto($a) ?>
+                  </td>
+                  <td class="text-center"><input class="form-check-input" type="checkbox" data-mp-realizada="<?= $aid ?>" aria-label="Marcar como realizada: <?= $mpH($a['descripcion']) ?>"<?= $a['estado'] === 'realizada' ? ' checked' : '' ?>></td>
+                  <td class="text-center">
+                    <div class="dropdown">
+                      <button class="pf-mp-icono mx-auto" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" aria-label="Acciones rápidas para <?= $mpH($a['descripcion']) ?>" title="Acciones rápidas"><i class="bi bi-sliders" aria-hidden="true"></i></button>
+                      <div class="dropdown-menu dropdown-menu-end p-2 shadow" style="min-width:240px">
+                        <div class="small fw-bold px-2">Acciones rápidas</div>
+                        <div class="small text-muted px-2 mb-1">Elige solo los cambios que requieren una decisión consciente.</div>
+                        <button class="dropdown-item rounded" type="button" data-mp-menu="en_curso" data-accion-id="<?= $aid ?>"><i class="bi bi-play-fill me-2" aria-hidden="true"></i>Marcar en curso</button>
+                        <button class="dropdown-item rounded text-danger" type="button" data-mp-menu="descartar" data-accion-id="<?= $aid ?>"><i class="bi bi-x-lg me-2" aria-hidden="true"></i>Descartar acción</button>
+                        <button class="dropdown-item rounded" type="button" data-mp-editar-accion="<?= $aid ?>"><i class="bi bi-pencil me-2" aria-hidden="true"></i>Editar acción completa</button>
+                      </div>
+                    </div>
+                  </td>
                 </tr>
                 <tr id="mpAccEd<?= $aid ?>" hidden>
-                  <td colspan="3" class="bg-body-tertiary">
+                  <td colspan="5" class="bg-body-tertiary">
                     <form class="pf-mp-form" data-operacion="actualizar_accion">
                       <input type="hidden" name="accion_id" value="<?= $aid ?>">
                       <label class="form-label small fw-semibold" for="mpAccD<?= $aid ?>">Editar acción</label>
                       <input class="form-control" id="mpAccD<?= $aid ?>" name="descripcion" required maxlength="700" value="<?= $mpH($a['descripcion']) ?>">
                       <div class="row g-2 mt-1">
-                        <div class="col-sm-6 col-lg-3"><label class="form-label small fw-semibold" for="mpAccT<?= $aid ?>">Tipo</label><select class="form-select" id="mpAccT<?= $aid ?>" name="tipo"><?= $mpOpciones('accion_tipo', $a['tipo'], false) ?></select></div>
-                        <div class="col-sm-6 col-lg-3"><label class="form-label small fw-semibold" for="mpAccF<?= $aid ?>">Fecha</label><input class="form-control" type="date" id="mpAccF<?= $aid ?>" name="fecha" value="<?= $mpH($a['fecha']) ?>"></div>
-                        <div class="col-sm-6 col-lg-3"><label class="form-label small fw-semibold" for="mpAccH<?= $aid ?>">Hora</label><input class="form-control" type="time" id="mpAccH<?= $aid ?>" name="hora" value="<?= $mpH($a['hora'] ? substr((string) $a['hora'], 0, 5) : '') ?>"></div>
-                        <div class="col-sm-6 col-lg-3"><label class="form-label small fw-semibold" for="mpAccE<?= $aid ?>">Efecto percibido</label><select class="form-select" id="mpAccE<?= $aid ?>" name="efectividad"><?= $mpOpciones('accion_efecto', $a['efectividad'], false) ?></select></div>
+                        <div class="col-sm-4"><label class="form-label small fw-semibold" for="mpAccT<?= $aid ?>">Tipo</label><select class="form-select" id="mpAccT<?= $aid ?>" name="tipo"><?= $mpOpciones('accion_tipo', $a['tipo'], false) ?></select></div>
+                        <div class="col-sm-4"><label class="form-label small fw-semibold" for="mpAccF<?= $aid ?>">Fecha</label><input class="form-control" type="date" id="mpAccF<?= $aid ?>" name="fecha" value="<?= $mpH($a['fecha']) ?>"></div>
+                        <div class="col-sm-4"><label class="form-label small fw-semibold" for="mpAccH<?= $aid ?>">Hora</label><input class="form-control" type="time" id="mpAccH<?= $aid ?>" name="hora" value="<?= $mpH($a['hora'] ? substr((string) $a['hora'], 0, 5) : '') ?>"></div>
                       </div>
+                      <p class="form-text mb-0">El efecto percibido se registra al marcar la acción como realizada.</p>
                       <div class="d-flex flex-wrap gap-2 mt-3">
                         <button class="btn btn-sm btn-primary" type="submit">Guardar cambios</button>
                         <button class="btn btn-sm btn-outline-secondary" type="button" data-mp-editar-accion="<?= $aid ?>">Cerrar</button>
@@ -304,12 +386,8 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
           <div class="collapse" id="mpValoraciones">
             <div class="row g-3 mt-1">
               <div class="col-md-6"><label class="form-label small fw-semibold" for="mpVSat">Satisfacción con esta área de mi vida</label><select class="form-select" id="mpVSat" data-mp-auto="valorar_area" data-area="<?= $mpH($p['area']) ?>"><?= $mpOpciones('satisfaccion', $mpSatisfaccion((string) $p['area'])) ?></select></div>
-              <div class="col-md-6"><label class="form-label small fw-semibold" for="mpVAv">¿En qué estado considero que está este cambio?</label><select class="form-select" id="mpVAv" data-mp-auto="valor_rapido" data-proceso-id="<?= (int) $p['id'] ?>" data-campo="avance"><?= $mpOpciones('avance', $p['avance']) ?></select></div>
-              <div class="col-md-6"><label class="form-label small fw-semibold" for="mpVCo">¿Qué tan conveniente me parece este cambio?</label><select class="form-select" id="mpVCo" data-mp-auto="valor_rapido" data-proceso-id="<?= (int) $p['id'] ?>" data-campo="conveniencia"><?= $mpOpciones('conveniencia', $p['conveniencia']) ?></select></div>
-              <div class="col-md-6"><label class="form-label small fw-semibold" for="mpVEs">Estado de mi proceso</label><select class="form-select" id="mpVEs" data-mp-auto="valor_rapido" data-proceso-id="<?= (int) $p['id'] ?>" data-campo="estado"><?php
-                $estados = wizard_procesos_opciones('estado');
-                if (!isset($estados[$p['estado']])) $estados[$p['estado']] = wizard_procesos_etiqueta('estado_todos', $p['estado']);
-                foreach ($estados as $v => $t): ?><option value="<?= $mpH($v) ?>"<?= $p['estado'] === $v ? ' selected' : '' ?>><?= $mpH($t) ?></option><?php endforeach; ?></select></div>
+              <div class="col-md-6"><label class="form-label small fw-semibold" for="mpVAv">¿Cómo veo este cambio ahora?</label><select class="form-select" id="mpVAv" data-mp-auto="valor_rapido" data-proceso-id="<?= (int) $p['id'] ?>" data-campo="avance"><?= $mpOpciones('avance', $p['avance']) ?></select></div>
+              <div class="col-md-6"><label class="form-label small fw-semibold" for="mpVCo">¿Qué tan conveniente me parece este cambio ahora?</label><select class="form-select" id="mpVCo" data-mp-auto="valor_rapido" data-proceso-id="<?= (int) $p['id'] ?>" data-campo="conveniencia"><?= $mpOpciones('conveniencia', $p['conveniencia']) ?></select></div>
             </div>
           </div>
         </div>
@@ -342,6 +420,30 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
           <?php endforeach; ?>
         </div>
       </section>
+    </div>
+
+    <div class="modal fade" id="mpEfectoModal" tabindex="-1" aria-labelledby="mpEfectoTitulo" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header border-0 pb-0">
+            <h2 class="modal-title h5 fw-bold" id="mpEfectoTitulo">¿Qué efecto tuvo esta acción?</h2>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+          </div>
+          <div class="modal-body">
+            <p class="small text-muted" id="mpEfectoAccion"></p>
+            <p class="small">Registrar el efecto ayuda a saber si la acción contribuyó al cambio que estás buscando.</p>
+            <div class="d-grid gap-2">
+              <?php foreach (['efectiva', 'parcial', 'no_efectiva', 'negativa', 'sin_evaluar'] as $ef): ?>
+                <label class="pf-mp-idea d-flex align-items-center gap-2 mb-0"><input class="form-check-input m-0" type="radio" name="mpEfecto" value="<?= $ef ?>"> <?= $mpH(wizard_procesos_etiqueta('accion_efecto', $ef)) ?></label>
+              <?php endforeach; ?>
+            </div>
+          </div>
+          <div class="modal-footer border-0 pt-0">
+            <button type="button" class="btn btn-outline-secondary" id="mpEfectoDespues">Registrar después</button>
+            <button type="button" class="btn btn-primary" id="mpEfectoGuardar">Guardar efecto</button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <aside class="col-lg-4">
@@ -425,15 +527,22 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
   /* -------------------------------- LISTA ------------------------------- */
   $areasLista = [];
   foreach ($mpProcesos as $p) $areasLista[(string) $p['area']] = true;
+  $nActivos = count(array_filter($mpProcesos, static fn($p) => $p['estado'] === 'activo'));
+  $mpHistVal = wizard_procesos_historial_valores($conn, $usuarioPerfilId, array_column($mpProcesos, 'id'));
 ?>
-  <div class="pf-mp-kicker">Mi espacio</div>
-  <h1 class="h2 fw-bold mt-1 mb-2">Mi Proceso</h1>
-  <p class="text-muted mb-4">Reúne los cambios en los que estás trabajando y las acciones que has considerado para hacerlos posibles.</p>
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+    <div>
+      <div class="pf-mp-kicker">Mi espacio</div>
+      <h1 class="h2 fw-bold mt-1 mb-2">Mi Proceso</h1>
+      <p class="text-muted mb-4">Los cambios en los que estás trabajando y las acciones disponibles para participar.</p>
+    </div>
+    <span class="badge rounded-pill text-bg-light border fs-6 fw-semibold mt-2"><?= $nActivos ?> <?= $nActivos === 1 ? 'cambio activo' : 'cambios activos' ?></span>
+  </div>
 
   <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 border-top pt-4">
     <div>
       <h2 class="h4 fw-bold mb-1">Cambios en los que estoy trabajando</h2>
-      <p class="text-muted small mb-0">Abre un cambio para ver su detalle, o usa ⋮ para valorarlo rápido.</p>
+      <p class="text-muted small mb-0">Abre un cambio para ver su detalle, o usa <i class="bi bi-sliders" aria-hidden="true"></i> para valorarlo rápido.</p>
     </div>
     <div class="d-flex gap-2 flex-wrap">
       <a class="btn btn-outline-secondary" href="<?= $mpBase ?>&amp;vista=calendario"><i class="bi bi-calendar3" aria-hidden="true"></i> Calendario</a>
@@ -467,31 +576,39 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
     <div class="border rounded-4 p-4 text-center text-muted">Cuando un instrumento o un Wizard identifique un área, un cambio y acciones, aparecerán aquí. También puedes registrar un cambio con «+ Añadir cambio».</div>
   <?php endif; ?>
   <div class="d-grid gap-2" id="mpLista">
-    <?php foreach ($mpProcesos as $p): $id = (int) $p['id']; ?>
+    <?php foreach ($mpProcesos as $p): $id = (int) $p['id']; $hv = $mpHistVal[$id] ?? [];
+      $paraQue = trim(strtok((string) $p['motivacion'], "\n") ?: ''); ?>
       <article class="pf-mp-fila p-3" id="proceso-<?= $id ?>" data-area="<?= $mpH($p['area']) ?>" style="scroll-margin-top:7rem">
         <div class="d-flex align-items-start justify-content-between gap-2">
           <div style="min-width:0">
-            <a class="pf-mp-fila-titulo" href="<?= $mpH($mpUrlCambio($id)) ?>"><?= $mpH($p['cambio']) ?></a>
-            <div class="d-flex flex-wrap align-items-center column-gap-2 row-gap-1 mt-1 small">
-              <a class="pf-mp-area-link" href="<?= $mpH($mpUrlArea((string) $p['area'])) ?>"><?= $mpH($p['area']) ?></a>
-              <span class="text-muted" aria-hidden="true">·</span>
+            <a class="pf-mp-area-link small fw-semibold" href="<?= $mpH($mpUrlArea((string) $p['area'])) ?>"><i class="bi bi-diamond-half" aria-hidden="true"></i> <?= $mpH($p['area']) ?></a>
+            <a class="pf-mp-fila-titulo d-block mt-1" href="<?= $mpH($mpUrlCambio($id)) ?>"><?= $mpH($p['cambio']) ?></a>
+            <div class="d-flex flex-wrap align-items-center column-gap-2 row-gap-1 mt-2 small">
+              <span class="pf-mp-estado-chip" data-mp-estado-chip="<?= $id ?>" data-estado="<?= $mpH($p['estado']) ?>"><?= $mpH(wizard_procesos_etiqueta('estado_todos', $p['estado'])) ?></span>
               <span class="text-muted text-nowrap"><?= $mpH($mpAcciones($p)) ?></span>
-              <?php if ($p['estado'] !== 'activo'): ?><?= $mpChipEstado($p) ?><?php endif; ?>
+              <?php if ($paraQue !== ''): ?><span class="text-muted" aria-hidden="true">·</span><span class="text-muted pf-mp-para-que-corto" title="<?= $mpH($p['motivacion']) ?>"><?= $mpH(mb_strimwidth($paraQue, 0, 70, '…')) ?></span><?php endif; ?>
               <?php if (empty($p['confirmado_at'])): ?><span class="badge text-bg-warning">Por confirmar</span><?php endif; ?>
             </div>
           </div>
-          <div class="d-flex flex-shrink-0 gap-1">
-            <button class="pf-mp-icono" type="button" data-bs-toggle="collapse" data-bs-target="#mpRapido<?= $id ?>" aria-expanded="false" aria-controls="mpRapido<?= $id ?>" aria-label="Acciones rápidas para <?= $mpH($p['cambio']) ?>">⋮</button>
-            <a class="pf-mp-icono text-primary fs-3" href="<?= $mpH($mpUrlCambio($id)) ?>" aria-label="Abrir <?= $mpH($p['cambio']) ?>">›</a>
+          <div class="d-flex flex-shrink-0 align-items-center gap-1">
+            <button class="pf-mp-icono" type="button" data-bs-toggle="collapse" data-bs-target="#mpRapido<?= $id ?>" aria-expanded="false" aria-controls="mpRapido<?= $id ?>" aria-label="Acciones rápidas para <?= $mpH($p['cambio']) ?>" title="Acciones rápidas"><i class="bi bi-sliders" aria-hidden="true"></i></button>
+            <a class="btn btn-sm btn-outline-secondary text-nowrap" href="<?= $mpH($mpUrlCambio($id)) ?>">Ver detalle <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a>
           </div>
         </div>
         <div class="collapse" id="mpRapido<?= $id ?>">
-          <div class="border-top mt-3 pt-3 row g-2">
-            <div class="small text-uppercase fw-bold text-muted col-12">Acciones rápidas</div>
-            <div class="col-md-6"><label class="form-label small fw-semibold mb-1" for="mpRA<?= $id ?>">¿En qué estado considero que está este cambio?</label>
-              <select class="form-select form-select-sm" id="mpRA<?= $id ?>" data-mp-auto="valor_rapido" data-proceso-id="<?= $id ?>" data-campo="avance"><?= $mpOpciones('avance', $p['avance']) ?></select></div>
-            <div class="col-md-6"><label class="form-label small fw-semibold mb-1" for="mpRC<?= $id ?>">¿Qué tan conveniente me parece este cambio?</label>
-              <select class="form-select form-select-sm" id="mpRC<?= $id ?>" data-mp-auto="valor_rapido" data-proceso-id="<?= $id ?>" data-campo="conveniencia"><?= $mpOpciones('conveniencia', $p['conveniencia']) ?></select></div>
+          <div class="border-top mt-3 pt-3">
+            <div class="small text-uppercase fw-bold text-muted">Acciones rápidas</div>
+            <p class="small text-muted mb-2">Estas valoraciones se guardan sin abrir el detalle.</p>
+            <div class="row g-3">
+              <div class="col-md-4"><label class="form-label small fw-semibold mb-1" for="mpRE<?= $id ?>">Mi estado en este proceso</label>
+                <select class="form-select form-select-sm" id="mpRE<?= $id ?>" data-mp-auto="valor_rapido" data-proceso-id="<?= $id ?>" data-campo="estado"><?= $mpOpcionesEstado($p['estado']) ?></select>
+                <?= $mpHistorialHtml('estado', $id, $hv['estado'] ?? [], 'Ver historial del proceso') ?></div>
+              <div class="col-md-4"><label class="form-label small fw-semibold mb-1" for="mpRA<?= $id ?>">¿Cómo veo este cambio ahora?</label>
+                <select class="form-select form-select-sm" id="mpRA<?= $id ?>" data-mp-auto="valor_rapido" data-proceso-id="<?= $id ?>" data-campo="avance"><?= $mpOpciones('avance', $p['avance']) ?></select></div>
+              <div class="col-md-4"><label class="form-label small fw-semibold mb-1" for="mpRC<?= $id ?>">¿Qué tan conveniente me parece este cambio ahora?</label>
+                <select class="form-select form-select-sm" id="mpRC<?= $id ?>" data-mp-auto="valor_rapido" data-proceso-id="<?= $id ?>" data-campo="conveniencia"><?= $mpOpciones('conveniencia', $p['conveniencia']) ?></select>
+                <?= $mpHistorialHtml('conveniencia', $id, $hv['conveniencia'] ?? [], 'Ver historial de conveniencia') ?></div>
+            </div>
           </div>
         </div>
       </article>
@@ -510,9 +627,13 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
   var csrf = <?= json_encode(csrf_token()) ?>;
   var base = <?= json_encode($mpBase) ?>;
 
+  // Aviso flotante (como el toast del wireframe): se ve aunque la acción esté lejos del pie.
+  var avisoTimer = null;
   function avisar(texto, error) {
     aviso.textContent = texto;
-    aviso.className = 'pf-mp-aviso small mt-2 ' + (error ? 'text-danger' : 'text-success');
+    aviso.className = 'pf-mp-aviso small pf-mp-toast' + (error ? ' pf-mp-toast-error' : '');
+    clearTimeout(avisoTimer);
+    avisoTimer = setTimeout(function () { aviso.textContent = ''; aviso.className = 'pf-mp-aviso small mt-2'; }, error ? 6000 : 3500);
   }
   function enviar(datos) {
     datos.set('csrf_token', csrf);
@@ -559,7 +680,6 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
       }).catch(function (err) {
         if (boton) boton.disabled = false;
         avisar(err.message || 'No se pudo guardar.', true);
-        aviso.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       });
     });
   });
@@ -578,9 +698,11 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
         datos.set('accion_id', sel.dataset.accionId); datos.set(sel.name, sel.value);
       }
       sel.disabled = true;
-      enviar(datos).then(function () {
+      enviar(datos).then(function (j) {
         previo = sel.value; sel.disabled = false;
-        avisar('Guardado: ' + sel.options[sel.selectedIndex].text + '.', false);
+        var texto = sel.options[sel.selectedIndex].text;
+        if (sel.dataset.mpAuto === 'valor_rapido') sincronizarValor(sel.dataset.procesoId, sel.dataset.campo, sel.value, texto, j.historial, sel);
+        avisar(sel.dataset.campo === 'estado' || sel.dataset.campo === 'conveniencia' ? 'Guardado con fecha y hora: ' + texto + '.' : 'Guardado: ' + texto + '.', false);
       }).catch(function (err) {
         sel.value = previo; sel.disabled = false;
         avisar(err.message || 'No se pudo guardar.', true);
@@ -634,7 +756,8 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
       b.classList.toggle('text-muted', !fecha);
       var fila = document.getElementById('mpAccEd' + b.dataset.mpFecha);
       if (fila) { fila.querySelector('input[name=fecha]').value = fecha; fila.querySelector('input[name=hora]').value = fecha ? hora : ''; }
-      avisar(fecha ? 'Acción programada: ' + j.fecha_texto + '.' : 'Se quitó la fecha.', false);
+      pintarAccion(b.dataset.mpFecha, j);
+      avisar(j.automatica ? 'Fecha guardada: la acción pasó automáticamente a Pendiente.' : (fecha ? 'Acción programada: ' + j.fecha_texto + '.' : 'Se quitó la fecha.'), false);
     }).catch(function (err) { avisar(err.message || 'No se pudo guardar la fecha.', true); });
   }
   function pintarPop() {
@@ -655,6 +778,10 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
       '<div class="border-top mt-2 pt-2 d-grid gap-2 small">' +
       '<label class="d-flex justify-content-between align-items-center">Incluir la hora <input type="checkbox" class="form-check-input m-0" data-pop-con-hora' + (hora ? ' checked' : '') + (fecha ? '' : ' disabled') + '></label>' +
       (hora ? '<div class="d-flex align-items-center gap-2"><span class="text-muted">Hora</span><input type="time" class="form-control form-control-sm" data-pop-hora value="' + hora + '"></div>' : '') +
+      '<div><span class="text-muted d-block mb-1">Tipo</span><div class="btn-group btn-group-sm w-100" role="group" aria-label="Tipo de acción">' +
+      '<button type="button" class="btn ' + (b.dataset.tipo === 'evento' ? 'btn-outline-secondary' : 'btn-dark') + '" data-pop-tipo="tarea" aria-pressed="' + (b.dataset.tipo !== 'evento') + '"><i class="bi bi-check2-square"></i> Tarea</button>' +
+      '<button type="button" class="btn ' + (b.dataset.tipo === 'evento' ? 'btn-dark' : 'btn-outline-secondary') + '" data-pop-tipo="evento" aria-pressed="' + (b.dataset.tipo === 'evento') + '"><i class="bi bi-calendar-event"></i> Evento</button></div></div>' +
+      '<div class="text-muted" style="font-size:.75rem">Al poner fecha a una acción en consideración, pasa automáticamente a pendiente.</div>' +
       '<div class="d-flex justify-content-between"><button type="button" class="btn btn-link btn-sm p-0" data-pop="borrar">Borrar fecha y hora</button><button type="button" class="btn btn-sm btn-outline-secondary" data-pop="cerrar">Cerrar</button></div></div>';
   }
   function ubicarPop() {
@@ -664,6 +791,12 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
     pop.style.top = (r.bottom + window.scrollY + 4) + 'px';
   }
   function clicEnPop(e) {
+    var tipoBtn = e.target.closest('[data-pop-tipo]');
+    if (tipoBtn) {
+      var b = popBoton;
+      guardarAccion(b.dataset.mpFecha, { tipo: tipoBtn.dataset.popTipo }).then(function () { if (pop) pintarPop(); });
+      return;
+    }
     var dia = e.target.closest('[data-dia]');
     if (dia) { guardarFecha(dia.dataset.dia, popBoton.dataset.hora).then(pintarPop); return; }
     var accion = e.target.closest('[data-pop]');
@@ -709,6 +842,157 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
   document.addEventListener('mousedown', function (e) {
     if (pop && !pop.contains(e.target) && !e.target.closest('[data-mp-fecha]')) cerrarPop(false);
   });
+
+  // ---- Estado de participación y conveniencia: una sola fuente, todas las vistas al día ----
+  function sincronizarValor(procesoId, campo, valor, texto, historial, origen) {
+    raiz.querySelectorAll('[data-mp-auto="valor_rapido"][data-proceso-id="' + procesoId + '"][data-campo="' + campo + '"]').forEach(function (s) { if (s !== origen) s.value = valor; });
+    if (campo === 'estado') {
+      raiz.querySelectorAll('[data-mp-estado-chip="' + procesoId + '"]').forEach(function (c) { c.textContent = texto; c.dataset.estado = valor; });
+      raiz.querySelectorAll('[data-mp-estado-texto="' + procesoId + '"]').forEach(function (c) { c.textContent = texto; });
+    }
+    if (historial) {
+      var lista = raiz.querySelector('[data-mp-hist="' + campo + '-' + procesoId + '"]');
+      if (lista) {
+        var vacio = lista.querySelector('[data-mp-hist-vacio]'); if (vacio) vacio.remove();
+        var li = document.createElement('li'); li.textContent = historial.fecha + ' — ' + historial.valor;
+        lista.insertBefore(li, lista.firstChild);
+      }
+    }
+  }
+  raiz.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-mp-hist-boton]');
+    if (!b) return;
+    var lista = raiz.querySelector('[data-mp-hist="' + b.dataset.mpHistBoton + '"]');
+    lista.hidden = !lista.hidden;
+    b.setAttribute('aria-expanded', lista.hidden ? 'false' : 'true');
+  });
+
+  // ---- Acciones del cambio: estado, Realizada, efecto y menú rápido ----
+  var ETIQ_EFECTO = <?= json_encode(wizard_procesos_opciones('accion_efecto'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?>;
+  function filaAccion(aid) { return raiz.querySelector('tr[data-mp-accion="' + aid + '"]'); }
+  function guardarAccion(aid, campos) {
+    var datos = new FormData();
+    datos.set('operacion', 'actualizar_accion');
+    datos.set('accion_id', aid);
+    Object.keys(campos).forEach(function (k) { datos.set(k, campos[k]); });
+    return enviar(datos).then(function (j) { pintarAccion(aid, j); return j; })
+      .catch(function (err) { avisar(err.message || 'No se pudo guardar.', true); pintarAccion(aid, null); throw err; });
+  }
+  function pintarAccion(aid, j) {
+    var tr = filaAccion(aid);
+    if (!tr) return;
+    var sel = tr.querySelector('[data-mp-estado-accion]'), chk = tr.querySelector('[data-mp-realizada]'), ef = tr.querySelector('[data-mp-efecto]');
+    if (!j) { sel.value = tr.dataset.estado || sel.value; chk.checked = sel.value === 'realizada'; return; }
+    tr.dataset.estado = j.estado; tr.dataset.efectividad = j.efectividad;
+    sel.value = j.estado;
+    chk.checked = j.estado === 'realizada';
+    tr.classList.toggle('opacity-50', j.estado === 'descartada');
+    var tipo = tr.querySelector('[data-mp-tipo-texto]'); if (tipo && j.tipo_texto) tipo.textContent = j.tipo_texto;
+    var fb = tr.querySelector('[data-mp-fecha]'); if (fb && j.tipo) fb.dataset.tipo = j.tipo;
+    if (ef) {
+      var pend = j.efectividad === 'sin_evaluar';
+      // d-none / d-block (Bootstrap usa !important: el atributo hidden no bastaría).
+      ef.className = 'btn btn-link btn-sm p-0 small text-start text-decoration-none ' + (j.estado === 'realizada' ? 'd-block ' : 'd-none ') + (pend ? 'pf-mp-efecto-pend' : 'text-muted');
+      ef.innerHTML = pend ? '<i class="bi bi-exclamation-circle" aria-hidden="true"></i> Efecto pendiente de registrar' : '';
+      if (!pend) ef.textContent = 'Efecto: ' + j.efecto_texto;
+    }
+  }
+  raiz.querySelectorAll('tr[data-mp-accion]').forEach(function (tr) {
+    var sel = tr.querySelector('[data-mp-estado-accion]');
+    tr.dataset.estado = sel.value;
+  });
+
+  var efectoModalEl = document.getElementById('mpEfectoModal'), efectoAid = null;
+  function abrirEfecto(aid) {
+    if (!efectoModalEl || !window.bootstrap) return;
+    efectoAid = aid;
+    var tr = filaAccion(aid);
+    if (efectoModalEl.parentNode !== document.body) document.body.appendChild(efectoModalEl);
+    document.getElementById('mpEfectoAccion').textContent = tr ? '«' + tr.dataset.descripcion + '»' : '';
+    var actual = tr && tr.dataset.efectividad && tr.dataset.efectividad !== 'sin_evaluar' ? tr.dataset.efectividad : '';
+    efectoModalEl.querySelectorAll('input[name=mpEfecto]').forEach(function (r) { r.checked = r.value === actual; });
+    bootstrap.Modal.getOrCreateInstance(efectoModalEl).show();
+  }
+  if (efectoModalEl) {
+    document.getElementById('mpEfectoGuardar').addEventListener('click', function () {
+      var r = efectoModalEl.querySelector('input[name=mpEfecto]:checked');
+      if (!r) { avisar('Elige un efecto, o usa «Registrar después».', true); return; }
+      var aid = efectoAid;
+      bootstrap.Modal.getOrCreateInstance(efectoModalEl).hide();
+      guardarAccion(aid, { efectividad: r.value }).then(function () { avisar('Acción realizada y efecto registrado.', false); }).catch(function () {});
+    });
+    document.getElementById('mpEfectoDespues').addEventListener('click', function () {
+      bootstrap.Modal.getOrCreateInstance(efectoModalEl).hide();
+      avisar('Acción realizada; el efecto quedó pendiente de registrar.', false);
+    });
+  }
+  function marcarRealizada(aid) {
+    return guardarAccion(aid, { estado: 'realizada' }).then(function () { abrirEfecto(aid); }).catch(function () {});
+  }
+  raiz.addEventListener('change', function (e) {
+    var chk = e.target.closest('[data-mp-realizada]');
+    if (chk) {
+      if (chk.checked) marcarRealizada(chk.dataset.mpRealizada);
+      else guardarAccion(chk.dataset.mpRealizada, { estado: 'en_progreso' }).then(function () { avisar('La acción volvió a En curso.', false); }).catch(function () {});
+      return;
+    }
+    var sel = e.target.closest('[data-mp-estado-accion]');
+    if (!sel) return;
+    var aid = sel.dataset.mpEstadoAccion, tr = filaAccion(aid);
+    if (sel.value === 'descartada' && !confirm('¿Descartar esta acción? Seguirá en el historial.')) { sel.value = tr.dataset.estado; return; }
+    if (sel.value === 'realizada') { marcarRealizada(aid); return; }
+    guardarAccion(aid, { estado: sel.value }).then(function (j) { avisar('Estado actualizado: ' + j.estado_texto + '.', false); }).catch(function () {});
+  });
+  raiz.addEventListener('click', function (e) {
+    var ef = e.target.closest('[data-mp-efecto]');
+    if (ef) { abrirEfecto(ef.dataset.mpEfecto); return; }
+    var m = e.target.closest('[data-mp-menu]');
+    if (!m) return;
+    var aid = m.dataset.accionId;
+    if (m.dataset.mpMenu === 'en_curso') guardarAccion(aid, { estado: 'en_progreso' }).then(function () { avisar('Acción marcada como En curso.', false); }).catch(function () {});
+    else if (m.dataset.mpMenu === 'descartar' && confirm('¿Descartar esta acción? Seguirá en el historial.')) guardarAccion(aid, { estado: 'descartada' }).then(function () { avisar('Acción descartada.', false); }).catch(function () {});
+  });
+
+  // ---- «Pedir ideas a Arjuna» ----
+  var ideas = document.getElementById('mpIdeas'), pedir = document.getElementById('mpPedirIdeas');
+  if (ideas && pedir) {
+    var listaIdeas = ideas.querySelector('[data-mp-ideas-lista]'), anadir = ideas.querySelector('[data-mp-ideas-anadir]');
+    var esc = function (t) { var d = document.createElement('div'); d.textContent = t; return d.innerHTML; };
+    var cargarIdeas = function () {
+      listaIdeas.innerHTML = '<div class="small text-muted py-2"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Arjuna está pensando ideas para este cambio…</div>';
+      anadir.disabled = true;
+      var datos = new FormData();
+      datos.set('operacion', 'ideas_acciones');
+      datos.set('proceso_id', ideas.dataset.procesoId);
+      enviar(datos).then(function (j) {
+        if (!j.ideas || !j.ideas.length) { listaIdeas.innerHTML = '<div class="small text-muted py-2">No surgieron ideas esta vez. Prueba «Otras ideas».</div>'; return; }
+        listaIdeas.innerHTML = j.ideas.map(function (idea, i) {
+          return '<label class="pf-mp-idea d-flex gap-2 align-items-start mb-0"><input class="form-check-input mt-1" type="checkbox" data-mp-idea data-tipo="' + (idea.tipo === 'evento' ? 'evento' : 'tarea') + '" value="' + esc(idea.descripcion) + '">' +
+            '<span><strong class="d-block small">' + esc(idea.descripcion) + '</strong><small class="text-muted">' + (idea.tipo === 'evento' ? 'Evento' : 'Tarea pendiente') + (idea.categoria ? ' · ' + esc(idea.categoria) : '') + '</small></span></label>';
+        }).join('');
+      }).catch(function (err) {
+        listaIdeas.innerHTML = '<div class="small text-danger py-2">' + esc(err.message || 'No se pudieron traer ideas.') + '</div>';
+      });
+    };
+    pedir.addEventListener('click', function () {
+      ideas.hidden = !ideas.hidden;
+      pedir.setAttribute('aria-expanded', ideas.hidden ? 'false' : 'true');
+      if (!ideas.hidden && !listaIdeas.querySelector('[data-mp-idea]')) cargarIdeas();
+    });
+    ideas.querySelector('[data-mp-ideas-cerrar]').addEventListener('click', function () { ideas.hidden = true; pedir.setAttribute('aria-expanded', 'false'); pedir.focus(); });
+    ideas.querySelector('[data-mp-ideas-otra]').addEventListener('click', cargarIdeas);
+    listaIdeas.addEventListener('change', function () { anadir.disabled = !listaIdeas.querySelector('[data-mp-idea]:checked'); });
+    anadir.addEventListener('click', function () {
+      var elegidas = [].slice.call(listaIdeas.querySelectorAll('[data-mp-idea]:checked'));
+      if (!elegidas.length) return;
+      anadir.disabled = true;
+      var datos = new FormData();
+      datos.set('operacion', 'crear_acciones');
+      datos.set('proceso_id', ideas.dataset.procesoId);
+      elegidas.forEach(function (c) { datos.append('descripcion[]', c.value); datos.append('tipo[]', c.dataset.tipo); });
+      enviar(datos).then(function () { location.reload(); }).catch(function (err) { anadir.disabled = false; avisar(err.message || 'No se pudieron añadir.', true); });
+    });
+  }
 
   // Filtro por área (pantalla principal).
   var filtro = document.getElementById('mpFiltro');

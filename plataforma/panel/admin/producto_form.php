@@ -165,7 +165,7 @@ include __DIR__ . '/_header.php';
   <?php $promocionTipoItem = 'producto'; $promocionPrecioRegular = (float) $producto['precio']; include __DIR__ . '/_promocion_embebida.php'; ?>
   <div class="col-12"><button class="btn btn-success">Guardar</button></div>
 </form>
-<script src="../../assets/pf_editor.js?v=28"></script>
+<script src="../../assets/pf_editor.js?v=29"></script>
 <script>
   const editorProducto = PfEditor.crear({
     contenedor: '#editorDescripcionProducto',

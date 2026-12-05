@@ -675,6 +675,118 @@ window.PfEditor = (function () {
     grupo.style.position = 'relative';
   }
 
+  // === «Elegir imagen ya subida» (Biblioteca de imágenes del admin) ===
+  // Un solo modal por página, compartido por todos los editores; se arma la
+  // primera vez que se abre (Bootstrap ya está cargado para entonces) y la
+  // lista se vuelve a pedir en cada apertura para incluir subidas recientes.
+  // Resuelve la promesa con {url, alt} o null si se cierra sin elegir.
+  let bibliotecaModal = null;
+  function abrirSelectorBiblioteca(endpoint, csrfToken) {
+    return new Promise(function (resolver) {
+      if (!window.bootstrap || !bootstrap.Modal) {
+        avisarError('No se pudo abrir la biblioteca de imágenes.');
+        resolver(null);
+        return;
+      }
+      if (!bibliotecaModal) {
+        const el = document.createElement('div');
+        el.className = 'modal fade';
+        el.tabIndex = -1;
+        el.innerHTML =
+          '<div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">' +
+          '<div class="modal-header"><h2 class="modal-title fs-5">Elegir imagen ya subida</h2>' +
+          '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>' +
+          '<div class="modal-body">' +
+          '<div class="row g-2 mb-3"><div class="col-md-7"><input type="search" class="form-control" data-bib="buscar" placeholder="Buscar por título, etiqueta, carpeta o nombre…" autocomplete="off"></div>' +
+          '<div class="col-md-5"><select class="form-select" data-bib="carpeta"></select></div></div>' +
+          '<p class="small text-muted mb-2" data-bib="estado">Cargando imágenes…</p>' +
+          '<div data-bib="grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px"></div>' +
+          '</div>' +
+          '<div class="modal-footer"><a class="btn btn-outline-secondary" href="imagenes.php" target="_blank" rel="noopener"><i class="bi bi-gear"></i> Organizar biblioteca</a>' +
+          '<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button></div>' +
+          '</div></div>';
+        document.body.appendChild(el);
+        bibliotecaModal = { el: el, modal: new bootstrap.Modal(el), resolver: null, imagenes: [] };
+        const q = el.querySelector('[data-bib="buscar"]');
+        const carpeta = el.querySelector('[data-bib="carpeta"]');
+        const quitarAcentos = function (s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); };
+        bibliotecaModal.filtrar = function () {
+          const texto = quitarAcentos(q.value.trim());
+          const c = carpeta.value;
+          let visibles = 0;
+          el.querySelectorAll('[data-bib-item]').forEach(function (b) {
+            const im = bibliotecaModal.imagenes[Number(b.dataset.bibItem)];
+            const ok = (!texto || quitarAcentos(im.buscar).indexOf(texto) !== -1) && (c === '' || String(im.carpeta_id) === c);
+            b.hidden = !ok;
+            if (ok) visibles++;
+          });
+          el.querySelector('[data-bib="estado"]').textContent = visibles + ' de ' + bibliotecaModal.imagenes.length + ' imágenes';
+        };
+        q.addEventListener('input', bibliotecaModal.filtrar);
+        carpeta.addEventListener('change', bibliotecaModal.filtrar);
+        el.addEventListener('hidden.bs.modal', function () {
+          if (bibliotecaModal.resolver) { bibliotecaModal.resolver(null); bibliotecaModal.resolver = null; }
+        });
+      }
+      const bm = bibliotecaModal;
+      bm.resolver = resolver;
+      const grid = bm.el.querySelector('[data-bib="grid"]');
+      const estado = bm.el.querySelector('[data-bib="estado"]');
+      const carpetaSel = bm.el.querySelector('[data-bib="carpeta"]');
+      grid.innerHTML = '';
+      estado.textContent = 'Cargando imágenes…';
+      bm.modal.show();
+      const datos = new FormData();
+      datos.append('accion', 'listar');
+      datos.append('csrf_token', csrfToken);
+      fetch(endpoint, { method: 'POST', body: datos, credentials: 'same-origin' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (d) {
+          if (!d.success) throw new Error(d.message || 'Respuesta inválida');
+          bm.imagenes = d.imagenes || [];
+          const elegida = carpetaSel.value;
+          carpetaSel.innerHTML = '';
+          [['', 'Todas las carpetas'], ['0', 'Sin carpeta']].concat((d.carpetas || []).map(function (c) { return [String(c.id), c.nombre]; }))
+            .forEach(function (par) {
+              const o = document.createElement('option');
+              o.value = par[0];
+              o.textContent = par[1];
+              carpetaSel.appendChild(o);
+            });
+          carpetaSel.value = elegida;
+          bm.imagenes.forEach(function (im, i) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.dataset.bibItem = String(i);
+            b.className = 'btn btn-light border text-start p-1 d-grid gap-1';
+            b.title = im.titulo;
+            const img = document.createElement('img');
+            img.src = im.url;
+            img.alt = '';
+            img.loading = 'lazy';
+            img.style.cssText = 'width:100%;height:105px;object-fit:cover;border-radius:6px';
+            const t = document.createElement('span');
+            t.className = 'small text-truncate';
+            t.textContent = im.titulo;
+            b.appendChild(img);
+            b.appendChild(t);
+            b.addEventListener('click', function () {
+              const r = bm.resolver;
+              bm.resolver = null;
+              bm.modal.hide();
+              if (r) r({ url: im.url, alt: im.alt || '' });
+            });
+            grid.appendChild(b);
+          });
+          if (!bm.imagenes.length) estado.textContent = 'Todavía no hay imágenes subidas.';
+          else bm.filtrar();
+        })
+        .catch(function () {
+          estado.textContent = 'No se pudo cargar la biblioteca. Cierra y vuelve a intentarlo.';
+        });
+    });
+  }
+
   /**
    * Crea un editor configurado según capacidades, con paste-imagen (archivo
    * real + HTML), contador de subidas pendientes, deshacer/rehacer propio,
@@ -698,7 +810,12 @@ window.PfEditor = (function () {
     const cap = Object.assign({
       video: false, colapsables: false, audio: false, adjuntos: false,
       tamanoAlineacion: false, familiasFuente: false, colorTexto: false, copiarFormato: false, undoRedo: false, codeBlock: false,
+      // «Elegir imagen ya subida»: activo por defecto en el admin (lo
+      // desactiva quien ya tiene su propio selector, ej. landing_form.php).
+      biblioteca: contexto === 'admin',
     }, opciones.capacidades || {});
+    if (contexto !== 'admin') cap.biblioteca = false;
+    const endpointBiblioteca = opciones.endpointBiblioteca || 'biblioteca_imagenes_api.php';
 
     if (contexto !== 'admin' && (cap.audio || cap.adjuntos || cap.tamanoAlineacion)) {
       throw new Error('PfEditor.crear: audio/adjuntos/tamanoAlineacion son exclusivos de contexto "admin" (no sanitizados/soportados en el foro).');
@@ -810,6 +927,29 @@ window.PfEditor = (function () {
         }
       });
       input.click();
+    }
+
+    // El modal quita el foco del editor: se guarda el cursor antes de abrirlo
+    // y se restaura al elegir, para insertar la imagen donde estaba.
+    function insertarImagenDeBiblioteca() {
+      const actual = obtenerRangoActual(raiz);
+      const rangoGuardado = actual ? actual.cloneRange() : null;
+      abrirSelectorBiblioteca(endpointBiblioteca, opciones.csrfToken).then(function (elegida) {
+        if (!elegida) return;
+        if (rangoGuardado && contieneNodo(raiz, rangoGuardado.commonAncestorContainer)) {
+          raiz.focus();
+          const seleccion = window.getSelection();
+          seleccion.removeAllRanges();
+          seleccion.addRange(rangoGuardado);
+        }
+        historial.registrarCheckpoint();
+        const img = document.createElement('img');
+        img.src = elegida.url;
+        if (elegida.alt) img.alt = elegida.alt;
+        insertarNodoEnCursor(raiz, img);
+        historial.registrarCheckpoint();
+        dispararTextChange();
+      });
     }
 
     async function manejarImagenPegadaComoArchivo(archivo) {
@@ -1786,7 +1926,8 @@ window.PfEditor = (function () {
       });
     }
     agregarBoton(grupoInsercion, '🔗', 'Crear o editar hipervínculo y su texto visible', insertarOEditarEnlace);
-    agregarBoton(grupoInsercion, '🖼', 'Insertar imagen', insertarImagenPorBoton);
+    agregarBoton(grupoInsercion, '🖼', 'Subir imagen nueva', insertarImagenPorBoton);
+    if (cap.biblioteca) agregarBoton(grupoInsercion, '🗂', 'Elegir imagen ya subida (Biblioteca de imágenes)', insertarImagenDeBiblioteca);
     if (cap.video) agregarBoton(grupoInsercion, '▶', 'Insertar video de YouTube', insertarVideoPorBoton);
 
     if (cap.audio || cap.adjuntos || cap.colapsables) {

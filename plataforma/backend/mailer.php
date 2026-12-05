@@ -15,9 +15,35 @@
 //   sigue registrando el destinatario original para que quede claro para quién era).
 //   Pensado para probar en local/pruebas sin arriesgar mandarle algo a un usuario
 //   real — nunca se define en el config.local.php de producción.
+/**
+ * Completa con el dominio las rutas relativas de imágenes y enlaces
+ * (src/href que empiezan con "/" o "../"). El editor guarda las imágenes
+ * como /plataforma/uploads/…, que dentro de la plataforma funciona, pero un
+ * cliente de correo (Gmail, Outlook) no tiene página contra qué resolverla
+ * y la muestra rota.
+ */
+function email_urls_absolutas(string $html): string
+{
+    $p = parse_url(SITE_URL);
+    if (empty($p['host'])) return $html;
+    $origen = ($p['scheme'] ?? 'https') . '://' . $p['host'] . (isset($p['port']) ? ':' . $p['port'] : '');
+    $html = preg_replace_callback(
+        '~\b(src|href)=(["\'])(/(?!/)[^"\']*)\2~i',
+        static fn (array $m): string => $m[1] . '=' . $m[2] . $origen . $m[3] . $m[2],
+        $html
+    ) ?? $html;
+    return preg_replace_callback(
+        '~\b(src|href)=(["\'])(?:\.\./)+([^"\']*)\2~i',
+        static fn (array $m): string => $m[1] . '=' . $m[2] . rtrim(SITE_URL, '/') . '/' . $m[3] . $m[2],
+        $html
+    ) ?? $html;
+}
+
 function enviar_email(?int $usuarioPerfilId, string $destinatario, string $asunto, string $cuerpoHtml, string $tipo): bool
 {
     global $conn;
+
+    $cuerpoHtml = email_urls_absolutas($cuerpoHtml);
 
     $destinatarioEnvio = $destinatario;
     $asuntoEnvio = $asunto;

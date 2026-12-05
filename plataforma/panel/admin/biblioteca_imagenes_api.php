@@ -8,6 +8,22 @@ biblioteca_imagenes_asegurar_esquema($conn);
 
 try {
     $accion = $_POST['accion'] ?? '';
+    if ($accion === 'listar') {
+        // Para «Elegir imagen ya subida» del editor (assets/pf_editor.js).
+        // url = BASE_URL/ruta, el mismo formato que deja una subida nueva
+        // (backend/quill_imagen_subir.php); el correo la completa con el
+        // dominio al enviar (email_urls_absolutas en mailer.php).
+        $imagenes = array_map(static fn (array $im): array => [
+            'url' => BASE_URL . '/' . ltrim($im['ruta'], '/'),
+            'titulo' => $im['titulo'] !== '' ? $im['titulo'] : $im['nombre'],
+            'alt' => $im['alt_text'],
+            'carpeta_id' => $im['carpeta_id'],
+            'grupo' => $im['grupo_nombre'],
+            'buscar' => mb_strtolower(implode(' ', [$im['nombre'], $im['titulo'], $im['etiquetas'], $im['carpeta_nombre'], $im['grupo_nombre']])),
+        ], biblioteca_imagenes_listar($conn));
+        echo json_encode(['success' => true, 'imagenes' => $imagenes, 'carpetas' => biblioteca_carpetas_listar($conn)]);
+        exit;
+    }
     if ($accion === 'crear_carpeta') {
         $nombre = mb_substr(trim($_POST['nombre'] ?? ''), 0, 100);
         if ($nombre === '') throw new RuntimeException('Escribe un nombre para la carpeta.');

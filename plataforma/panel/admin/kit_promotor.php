@@ -354,7 +354,7 @@ include __DIR__ . '/_header.php';
         </div>
       </div>
     </div>
-    <script src="../../assets/pf_editor.js?v=28"></script>
+    <script src="../../assets/pf_editor.js?v=29"></script>
     <script>
     (function () {
       var f = document.getElementById('docForm'), oculto = document.getElementById('docHtml'), marco = document.getElementById('docMarco'), ifr = document.getElementById('docPrevia');

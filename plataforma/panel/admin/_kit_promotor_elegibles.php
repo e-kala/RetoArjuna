@@ -19,10 +19,11 @@ $keEstados = [
 $keEditar = ['curso' => 'contenido_form.php?tipo=curso&id=', 'evento' => 'contenido_form.php?tipo=evento&id=', 'producto' => 'producto_form.php?id='];
 $keConteo = array_count_values(array_column($keTodos, 'estado'));
 usort($keTodos, fn($a, $b) => [$a['estado'] !== 'elegible', $a['_tipo'], mb_strtolower($a['titulo'])] <=> [$b['estado'] !== 'elegible', $b['_tipo'], mb_strtolower($b['titulo'])]);
-$keAbierta = ($_POST['accion'] ?? '') === 'elegible';
+$keAbierta = true; // Abierta siempre, como en el wireframe del programa.
 ?>
-<div class="accordion-item" id="elegibles"><h2 class="accordion-header"><button class="accordion-button<?= $keAbierta ? '' : ' collapsed' ?>" data-bs-toggle="collapse" data-bs-target="#ele">Contenidos para promotores <span class="badge bg-success ms-2"><?= (int) ($keConteo['elegible'] ?? 0) ?> elegibles</span><?php if (!empty($keConteo['excluido'])): ?> <span class="badge bg-danger ms-1"><?= (int) $keConteo['excluido'] ?> excluidos</span><?php endif; ?></button></h2>
+<div class="accordion-item" id="elegibles"><h2 class="accordion-header"><button class="accordion-button<?= $keAbierta ? '' : ' collapsed' ?>" data-bs-toggle="collapse" data-bs-target="#ele">Contenidos para promotores <span class="badge bg-success ms-2"><?= (int) ($keConteo['elegible'] ?? 0) ?> elegibles · <?= (int) ($keConteo['excluido'] ?? 0) ?> excluido<?= (int) ($keConteo['excluido'] ?? 0) === 1 ? '' : 's' ?></span></button></h2>
 <div id="ele" class="accordion-collapse collapse<?= $keAbierta ? ' show' : '' ?>"><div class="accordion-body">
+  <p class="small fw-semibold mb-1">Un solo switch maestro determina la presencia en el kit y en los enlaces para compartir.</p>
   <p class="small text-muted mb-2">Decide qué cursos, eventos y productos pueden promover los usuarios en <strong>Mi espacio → Promueve y gana → Kit de promotor</strong>. Excluir uno lo oculta para los promotores <strong>y</strong> hace que no pague comisión. Lo gratuito nunca es elegible.</p>
   <div class="d-flex flex-wrap gap-2 align-items-center mb-2" id="keFiltros">
     <input type="search" class="form-control form-control-sm" id="keBuscar" style="max-width:240px" placeholder="Buscar por nombre…" autocomplete="off" aria-label="Buscar">
@@ -46,12 +47,12 @@ $keAbierta = ($_POST['accion'] ?? '') === 'elegible';
     <button type="button" class="btn btn-sm btn-outline-danger" data-ke-lote="0">Excluir los filtrados</button>
     <button type="button" class="btn btn-sm btn-outline-success" data-ke-lote="1">Hacer elegibles los filtrados</button>
   </form>
-  <div class="table-responsive"><table class="table table-sm align-middle small mb-0">
-    <thead><tr><th>Contenido</th><th>Estado</th><th>Comisión</th><th class="text-center">Elegible</th><th></th></tr></thead>
+  <div class="table-responsive"><table class="table table-sm align-middle small mb-0" data-sin-filtros>
+    <thead><tr><th>Contenido</th><th>Estado</th><th>Comisión aplicable</th><th class="text-center">Elegible</th><th></th></tr></thead>
     <tbody id="keFilas">
       <?php foreach ($keTodos as $f): $clave = $f['_tipo'] . ':' . (int) $f['id']; [$et, $ec, $ed] = $keEstados[$f['estado']]; $bloqueado = $f['estado'] === 'gratis'; $esExcluido = $f['estado'] === 'excluido'; ?>
         <tr class="pf-ke-fila" data-tipo="<?= $f['_tipo'] ?>" data-estado="<?= $f['estado'] ?>" data-publicado="<?= (int) $f['activo'] ?>" data-buscar="<?= $keH(mb_strtolower($f['titulo'])) ?>" data-clave="<?= $clave ?>" data-gratis="<?= $bloqueado ? 1 : 0 ?>">
-          <td><span class="badge bg-light text-dark border"><?= KIT_PROMOTOR_TIPOS[$f['_tipo']] ?></span> <a href="<?= $keEditar[$f['_tipo']] . (int) $f['id'] ?>"><?= $keH($f['titulo']) ?></a></td>
+          <td><a href="<?= $keEditar[$f['_tipo']] . (int) $f['id'] ?>" class="fw-semibold text-decoration-none"><?= $keH($f['titulo']) ?></a><div class="text-muted" style="font-size:.75rem;"><?= KIT_PROMOTOR_TIPOS[$f['_tipo']] ?><?= $bloqueado ? ' · <i class="bi bi-lock"></i> candado' : '' ?></div></td>
           <td><span class="badge" style="background:<?= $ec ?>;color:#fff;" title="<?= $keH($ed) ?>"><?= $et ?></span></td>
           <td><?= $f['comision_pct'] !== null ? rtrim(rtrim(number_format((float) $f['comision_pct'], 2), '0'), '.') . '%' : '—' ?></td>
           <td class="text-center">

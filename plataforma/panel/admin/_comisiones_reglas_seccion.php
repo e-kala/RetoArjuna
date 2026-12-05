@@ -49,7 +49,7 @@ usort($crFilas, fn($a, $b) => [$crOrden[$a['estado']], -$a['publicado'], mb_strt
 $crConEspecifica = count(array_filter($crFilas, fn($f) => in_array($f['estado'], ['vigente', 'programada'], true)));
 $crHuerfanas = count(array_filter($crFilas, fn($f) => $f['estado'] === 'eliminado'));
 $crPre = (string) ($_GET['regla'] ?? ($_POST['contenido'] ?? ''));
-$crAbierta = in_array($_POST['accion'] ?? '', ['regla', 'regla_switch', 'regla_quitar'], true) || $crPre !== '';
+$crAbierta = true; // Abierta siempre, como en el wireframe del programa.
 // Datos que el panel lateral necesita por contenido (se rellenan al pulsar «Editar regla»).
 $crDatos = [];
 foreach ($crFilas as $f) {
@@ -83,7 +83,7 @@ foreach ($crFilas as $f) {
         <div class="form-check form-switch mb-0 ms-1"><input class="form-check-input" type="checkbox" id="crPublicados" checked><label class="form-check-label small" for="crPublicados">Solo publicados</label></div>
         <span class="small text-muted ms-auto" id="crContador"></span>
       </div>
-      <div class="table-responsive" style="max-height:640px;overflow:auto;"><table class="table table-sm align-middle small mb-0">
+      <div class="table-responsive" style="max-height:640px;overflow:auto;"><table class="table table-sm align-middle small mb-0" data-sin-filtros>
         <thead class="sticky-top bg-white"><tr><th>Contenido</th><th>Estado</th><th>% ahora</th><th>Vigencia</th><th class="text-center" title="Activar o pausar la comisión específica">Activa</th><th></th></tr></thead>
         <tbody>
           <?php foreach ($crFilas as $f): [$et, $ebg, $efg] = $crEstados[$f['estado']]; $r = $f['regla']; ?>
@@ -98,7 +98,7 @@ foreach ($crFilas as $f) {
               <td style="min-width:110px;"><?php
                 if ($r && ($r['vigencia_desde'] || $r['vigencia_hasta']) && !(int) $r['excluir']) echo $crH(($crFecha($r['vigencia_desde']) ?: 'Ya') . ' → ' . ($crFecha($r['vigencia_hasta']) ?: 'sin fin'));
                 elseif (in_array($f['estado'], ['vigente'], true)) echo 'Sin fecha de término';
-                elseif (in_array($f['estado'], ['general', 'vencida', 'sin_comision'], true)) echo '<span class="text-muted">Con la general</span>';
+                elseif (in_array($f['estado'], ['general', 'vencida', 'sin_comision'], true)) echo '<span class="text-muted">Mientras esté activa la general</span>';
                 else echo '—';
               ?></td>
               <td class="text-center">

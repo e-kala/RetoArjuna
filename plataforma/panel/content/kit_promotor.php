@@ -15,7 +15,7 @@ $kitTipoTxt = mb_strtolower(KIT_PROMOTOR_TIPOS[$kitTipo]);
 $kitPromotor = comisiones_obtener_o_crear_promotor($conn, $usuarioPerfilId);
 $kitEvento = kit_promotor_item($conn, $kitTipo, $kitEventoId);
 ?>
-<a href="dashboard.php?action=comisiones#kitPromotor" class="d-inline-block mb-3">&larr; Kit de promotor</a>
+<?php if (empty($kitEmbebido)): ?><a href="dashboard.php?action=comisiones#kitPromotor" class="d-inline-block mb-3">&larr; Kit de promotor</a><?php endif; ?>
 <?php if (($kitPromotor['estado'] ?? '') !== 'activo'): ?>
   <div class="alert alert-warning">Tu cuenta de promotor está bloqueada. Escríbenos si crees que es un error.</div>
 <?php elseif (!$kitEvento): ?>

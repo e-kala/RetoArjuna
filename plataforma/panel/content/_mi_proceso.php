@@ -330,7 +330,7 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
                     </button>
                   </td>
                   <td>
-                    <select class="form-select form-select-sm border-0 bg-transparent px-1" aria-label="Estado de <?= $mpH($a['descripcion']) ?>" data-mp-estado-accion="<?= $aid ?>"><?= $mpOpciones('accion_estado', $a['estado'], false) ?></select>
+                    <select class="form-select form-select-sm border-0 bg-transparent ps-1" style="min-width:10.5rem" aria-label="Estado de <?= $mpH($a['descripcion']) ?>" data-mp-estado-accion="<?= $aid ?>"><?= $mpOpciones('accion_estado', $a['estado'], false) ?></select>
                     <?= $mpEfecto($a) ?>
                   </td>
                   <td class="text-center"><input class="form-check-input" type="checkbox" data-mp-realizada="<?= $aid ?>" aria-label="Marcar como realizada: <?= $mpH($a['descripcion']) ?>"<?= $a['estado'] === 'realizada' ? ' checked' : '' ?>></td>

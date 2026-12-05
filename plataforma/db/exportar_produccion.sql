@@ -451,7 +451,7 @@ CREATE TABLE IF NOT EXISTS `notificaciones` (
   `usuario_id` int(10) unsigned NOT NULL COMMENT 'destinatario',
   `tipo` enum('respuesta','mencion','nuevo_curso','nuevo_evento','nuevo_producto','nueva_noticia','aviso_admin') NOT NULL,
   `titulo` varchar(200) NOT NULL,
-  `mensaje` varchar(500) DEFAULT NULL,
+  `mensaje` varchar(1000) DEFAULT NULL,
   `enlace` varchar(300) NOT NULL COMMENT 'relativo a BASE_URL',
   `actor_usuario_id` int(10) unsigned DEFAULT NULL COMMENT 'quién generó la notificación; NULL si es del sistema (contenido nuevo)',
   `difusion_id` int(10) unsigned DEFAULT NULL COMMENT 'NULL si es 1-a-1 (respuesta/mención); si no, referencia la campaña masiva que la creó',
@@ -551,7 +551,7 @@ CREATE TABLE IF NOT EXISTS `notificaciones_difusiones` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `tipo` enum('nuevo_curso','nuevo_evento','nuevo_producto','nueva_noticia','aviso_admin') NOT NULL,
   `titulo` varchar(200) NOT NULL,
-  `mensaje` varchar(500) DEFAULT NULL,
+  `mensaje` varchar(1000) DEFAULT NULL,
   `enlace` varchar(300) NOT NULL,
   `creado_por` int(10) unsigned DEFAULT NULL COMMENT 'NULL si fue un disparador automático (contenido nuevo), no una acción manual del admin',
   `total_destinatarios` int(10) unsigned NOT NULL DEFAULT 0,
@@ -569,7 +569,7 @@ CREATE TABLE IF NOT EXISTS `notificaciones_difusiones` (
 CREATE TABLE IF NOT EXISTS `notificaciones_programadas` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `titulo` varchar(200) NOT NULL,
-  `mensaje` varchar(500) DEFAULT NULL,
+  `mensaje` varchar(1000) DEFAULT NULL,
   `mensaje_correo_html` text DEFAULT NULL COMMENT 'contenido propio del canal correo, si distinto del mensaje corto',
   `enlace` varchar(300) NOT NULL DEFAULT '',
   `audiencia` varchar(20) NOT NULL DEFAULT 'registrados',
@@ -608,6 +608,13 @@ ALTER TABLE notificaciones_programadas
 -- "Notificaciones enviadas" lo muestre igual que bandeja/push/WhatsApp.
 ALTER TABLE notificaciones_difusiones
   ADD COLUMN IF NOT EXISTS canal_correo TINYINT(1) NOT NULL DEFAULT 0 AFTER enlace;
+
+-- Mensaje corto de avisos (bandeja/push/WhatsApp) de 500 a 1000 caracteres
+-- (2026-12-05): WhatsApp corta cerca de 1024. Idempotente; ver también
+-- notificaciones_unificacion_asegurar_esquema() (migración en caliente).
+ALTER TABLE notificaciones MODIFY COLUMN mensaje VARCHAR(1000) DEFAULT NULL;
+ALTER TABLE notificaciones_difusiones MODIFY COLUMN mensaje VARCHAR(1000) DEFAULT NULL;
+ALTER TABLE notificaciones_programadas MODIFY COLUMN mensaje VARCHAR(1000) DEFAULT NULL;
 
 -- La FK de notificaciones.difusion_id espera a que esta tabla ya exista.
 ALTER TABLE notificaciones DROP FOREIGN KEY IF EXISTS fk_notificaciones_difusion;

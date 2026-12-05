@@ -10,7 +10,7 @@ function notificaciones_programadas_asegurar_esquema(mysqli $conn): void
         "CREATE TABLE IF NOT EXISTS notificaciones_programadas (
             id INT UNSIGNED NOT NULL AUTO_INCREMENT,
             titulo VARCHAR(200) NOT NULL,
-            mensaje VARCHAR(500) NULL,
+            mensaje VARCHAR(1000) NULL,
             mensaje_correo_html TEXT NULL COMMENT 'contenido propio del canal correo, si distinto del mensaje corto',
             enlace VARCHAR(300) NOT NULL DEFAULT '',
             audiencia VARCHAR(20) NOT NULL DEFAULT 'registrados',
@@ -44,6 +44,9 @@ function notificaciones_programadas_asegurar_esquema(mysqli $conn): void
  * canal_correo/diseno. Sin esto, la primera notificación con audiencia
  * "Personalizado" o canal correo en un entorno viejo fallaría el INSERT.
  */
+/** Largo máximo del mensaje corto (bandeja/push/WhatsApp); WhatsApp corta cerca de 1024. */
+const NOTIFICACION_MENSAJE_MAX = 1000;
+
 function notificaciones_unificacion_asegurar_esquema(mysqli $conn): void
 {
     static $listo = false;
@@ -55,6 +58,14 @@ function notificaciones_unificacion_asegurar_esquema(mysqli $conn): void
         $conn->query("ALTER TABLE notificaciones_programadas MODIFY COLUMN audiencia VARCHAR(20) NOT NULL DEFAULT 'registrados'");
     }
     $conn->query('ALTER TABLE notificaciones_programadas ADD COLUMN IF NOT EXISTS mensaje_correo_html TEXT DEFAULT NULL AFTER mensaje');
+    // Mensaje corto de 500 a 1000 caracteres (2026-12-05) — solo si aún es
+    // el tamaño viejo, para no correr un ALTER en cada carga.
+    foreach (['notificaciones', 'notificaciones_difusiones', 'notificaciones_programadas'] as $tablaMensaje) {
+        $col = $conn->query("SHOW COLUMNS FROM {$tablaMensaje} LIKE 'mensaje'")->fetch_assoc();
+        if ($col && strtolower((string) $col['Type']) === 'varchar(500)') {
+            $conn->query("ALTER TABLE {$tablaMensaje} MODIFY COLUMN mensaje VARCHAR(" . NOTIFICACION_MENSAJE_MAX . ') DEFAULT NULL');
+        }
+    }
     $conn->query('ALTER TABLE notificaciones_programadas ADD COLUMN IF NOT EXISTS condiciones_json TEXT DEFAULT NULL AFTER evento_id');
     $conn->query('ALTER TABLE notificaciones_programadas ADD COLUMN IF NOT EXISTS canal_correo TINYINT(1) NOT NULL DEFAULT 0 AFTER canal_whatsapp');
     $conn->query("ALTER TABLE notificaciones_programadas ADD COLUMN IF NOT EXISTS diseno VARCHAR(40) DEFAULT 'clasico' AFTER canal_correo");

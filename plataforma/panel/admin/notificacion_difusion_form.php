@@ -15,7 +15,7 @@ $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $esAjax = es_peticion_ajax();
     $titulo = trim($_POST['titulo'] ?? '');
-    $mensaje = trim($_POST['mensaje'] ?? '');
+    $mensaje = mb_substr(trim($_POST['mensaje'] ?? ''), 0, NOTIFICACION_MENSAJE_MAX);
     $enlace = trim($_POST['enlace'] ?? '');
     // "A quiénes": mismo helper que el contador de destinatarios
     // (notificacion_audiencia_contar.php), para que se envíe a quien se contó.
@@ -108,8 +108,11 @@ include __DIR__ . '/_header.php';
   </div>
   <div class="col-12">
     <label class="form-label">Mensaje (bandeja/push/WhatsApp)</label>
-    <textarea class="form-control" name="mensaje" rows="3" maxlength="500"></textarea>
-    <div class="form-text">Texto corto y plano — lo que se ve en la campana, la notificación push y WhatsApp.</div>
+    <textarea class="form-control" name="mensaje" id="mensajeCorto" rows="4" maxlength="<?= NOTIFICACION_MENSAJE_MAX ?>"></textarea>
+    <div class="form-text d-flex justify-content-between gap-3">
+      <span>Texto plano — lo que se ve en la campana, la notificación push y WhatsApp. En el celular, el push solo muestra las primeras líneas; para un texto largo con formato usa el canal <strong>Correo electrónico</strong>.</span>
+      <span class="text-nowrap" id="mensajeCortoConteo">0 / <?= NOTIFICACION_MENSAJE_MAX ?></span>
+    </div>
   </div>
   <div class="col-12">
     <label class="form-label">A dónde lleva al hacer click (opcional)</label>
@@ -248,6 +251,16 @@ include __DIR__ . '/_header.php';
 
 <script>
   var CURSOS = <?= json_encode($cursosDisponibles) ?>;
+  (function () {
+    var campo = document.getElementById('mensajeCorto'), conteo = document.getElementById('mensajeCortoConteo');
+    var max = Number(campo.getAttribute('maxlength'));
+    function pintar() {
+      conteo.textContent = campo.value.length + ' / ' + max;
+      conteo.classList.toggle('text-danger', campo.value.length >= max);
+    }
+    campo.addEventListener('input', pintar);
+    pintar();
+  })();
   var EVENTOS = <?= json_encode($eventosDisponibles) ?>;
   var CONDICIONES_DEF = <?= json_encode($condicionesDef) ?>;
 

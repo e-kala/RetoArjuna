@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__.'/../../backend/auth.php';
 require_once __DIR__.'/../../backend/landing_pages.php';
+require_once __DIR__.'/../../backend/slug.php';
 require_once __DIR__.'/../../backend/uploads.php';
 require_once __DIR__.'/../../backend/biblioteca_imagenes.php';
 require_role('admin'); requerir_csrf_form(); landing_asegurar_esquema($conn);
@@ -21,7 +22,7 @@ if(($landing['modo']??'dinamica')==='dinamica'){
 $error='';
 if($_SERVER['REQUEST_METHOD']==='POST'){
  $ajax=es_peticion_ajax();$autosave=($_POST['accion_autosave']??'')==='1';
- $titulo=mb_substr(trim($_POST['titulo']??''),0,200);$tituloInterno=mb_substr(trim($_POST['titulo_interno']??''),0,200);if($tituloInterno==='')$tituloInterno=$titulo;$slug=trim($_POST['slug']??'');if($slug==='')$slug=strtolower(trim(preg_replace('/[^a-z0-9]+/i','-',$titulo),'-'));
+ $titulo=mb_substr(trim($_POST['titulo']??''),0,200);$tituloInterno=mb_substr(trim($_POST['titulo_interno']??''),0,200);if($tituloInterno==='')$tituloInterno=$titulo;$slug=ra_slug_de_formulario($conn,'landing_pages',(string)($_POST['slug']??''),$titulo,$id,'landing');
  $modo=($_POST['modo']??'dinamica')==='html'?'html':'dinamica';$itemTipo=in_array($_POST['item_tipo']??'', ['curso','evento','producto'],true)?$_POST['item_tipo']:null;$itemId=(int)($_POST['item_id']??0);if(!$itemTipo||$itemId<1)$itemId=null;
  $activo=$autosave?($id?(int)($landing['activo']??0):0):(isset($_POST['activo'])?1:0);
  $contenidoHtml=(string)$landing['contenido_html'];$contenidoSecundario=(string)($landing['contenido_secundario']??'');

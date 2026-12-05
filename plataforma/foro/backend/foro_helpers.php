@@ -686,10 +686,10 @@ function foro_resolver_o_crear_etiqueta(string $nombre, int $usuarioId): ?int
 
 function foro_slugify(string $titulo): string
 {
-    $slug = strtolower(trim($titulo));
-    $slug = iconv('UTF-8', 'ASCII//TRANSLIT', $slug) ?: $slug;
-    $slug = preg_replace('/[^a-z0-9]+/', '-', $slug);
-    return trim($slug, '-') ?: 'tema';
+    // Tabla fija de acentos de backend/slug.php: iconv TRANSLIT daba
+    // «introducci-on» según la librería del servidor.
+    require_once __DIR__ . '/../../backend/slug.php';
+    return ra_slug($titulo, 'tema');
 }
 
 /**

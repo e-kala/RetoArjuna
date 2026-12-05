@@ -7,6 +7,7 @@
 // que migra los datos en vez de tener que volver a capturarlos aquí.
 require_once __DIR__ . '/../../backend/auth.php';
 require_once __DIR__ . '/../../backend/uploads.php';
+require_once __DIR__ . '/../../backend/slug.php';
 require_once __DIR__ . '/../../backend/landing_pages.php';
 require_once __DIR__ . '/../../backend/certificados.php';
 require_once __DIR__ . '/../../backend/eventos_recurrentes.php';
@@ -86,10 +87,7 @@ $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $esAjax = es_peticion_ajax();
     $titulo = trim($_POST['titulo'] ?? '');
-    $slug = trim($_POST['slug'] ?? '');
-    if ($slug === '') {
-        $slug = strtolower(trim(preg_replace('/[^a-z0-9]+/i', '-', $titulo), '-'));
-    }
+    $slug = ra_slug_de_formulario($conn, $tipo === 'evento' ? 'eventos' : 'cursos', (string) ($_POST['slug'] ?? ''), $titulo, $id, $tipo);
     $descripcion = trim($_POST['descripcion'] ?? '');
     // El editor Quill vacío manda "<p><br></p>" en vez de una cadena vacía
     // — se normaliza para no guardar ese HTML como si fuera una descripción real.

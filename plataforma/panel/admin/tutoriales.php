@@ -3,6 +3,7 @@
 // motor content/_tutoriales.php. ?id=N edita, ?id=nuevo crea.
 require_once __DIR__ . '/../../backend/auth.php';
 require_once __DIR__ . '/../../backend/tutoriales.php';
+require_once __DIR__ . '/../../backend/slug.php';
 require_once __DIR__ . '/../../backend/notificaciones.php';
 require_role('admin');
 requerir_csrf_form();
@@ -17,8 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $id = (int) ($_POST['id'] ?? 0);
             $titulo = trim(mb_substr((string) ($_POST['titulo'] ?? ''), 0, 160));
             if ($titulo === '') throw new RuntimeException('El tutorial necesita un título.');
-            $slug = strtolower(trim(preg_replace('/[^a-z0-9]+/i', '-', iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', (string) ($_POST['slug'] ?? '') ?: $titulo)), '-'));
-            $slug = mb_substr($slug ?: 'tutorial', 0, 80);
+            $slug = mb_substr(ra_slug(trim((string) ($_POST['slug'] ?? '')) ?: $titulo, 'tutorial'), 0, 80);
             $s = $conn->prepare('SELECT id FROM tutoriales WHERE slug = ? AND id <> ?'); $s->bind_param('si', $slug, $id); $s->execute();
             if ($s->get_result()->fetch_row()) throw new RuntimeException('Ya existe otro tutorial con el identificador «' . $slug . '».');
             $s->close();

@@ -1,6 +1,7 @@
 <?php
-// Compartido por cursos.php (render inicial) y cursos_buscar.php (Ajax en
-// vivo) — arma $cursos según $_GET['q']. Deja $busqueda y $cursos listos.
+// Consulta de cursos.php — arma $cursos según $_GET['q']. Deja $busqueda y
+// $cursos listos. La búsqueda en vivo la hace pf_tablas_admin.js (zonas
+// [data-filtro-region]) pidiendo la misma página con ?q=.
 $busqueda = trim($_GET['q'] ?? '');
 
 if ($busqueda !== '') {

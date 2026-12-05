@@ -1,7 +1,6 @@
 <?php
-// Filas de la tabla de eventos — compartido por eventos.php (render inicial,
-// dentro de <tbody>) y eventos_buscar.php (respuesta Ajax del buscador en
-// vivo, que reemplaza el <tbody> completo). Espera $eventos ya definido.
+// Filas de la tabla de eventos — se incluye dentro del <tbody> de eventos.php.
+// Espera $eventos ya definido.
 foreach ($eventos as $ev): ?>
   <tr>
     <td><a href="../../index.php?action=evento&slug=<?= urlencode($ev['slug']) ?>" target="_blank"><?= htmlspecialchars($ev['titulo']) ?></a></td>

@@ -1,7 +1,6 @@
 <?php
-// Filas de la tabla de productos — compartido por productos.php (render
-// inicial, dentro de <tbody>) y productos_buscar.php (respuesta Ajax del
-// buscador en vivo, que reemplaza el <tbody> completo). Espera $productos ya
+// Filas de la tabla de productos — se incluye dentro del <tbody> de productos.php.
+// Espera $productos ya
 // definido.
 foreach ($productos as $p): ?>
   <tr>

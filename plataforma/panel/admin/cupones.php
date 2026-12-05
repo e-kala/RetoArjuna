@@ -1,41 +1,17 @@
 <?php
 require_once __DIR__ . '/../../backend/auth.php';
+require_once __DIR__ . '/_listado_acciones.php';
 require_role('admin');
 requerir_csrf_form();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $esAjax = es_peticion_ajax();
-    $id = (int) ($_POST['id'] ?? 0);
-    if (($_POST['accion'] ?? '') === 'eliminar_cupon') {
-        $stmt = $conn->prepare('DELETE FROM cupones WHERE id = ?');
-        $stmt->bind_param('i', $id);
-        $stmt->execute();
-        $stmt->close();
-        if ($esAjax) {
-            echo json_encode(['success' => true, 'eliminado' => true, 'mensaje' => 'Cupón eliminado.']);
-            exit;
-        }
-    } elseif (($_POST['accion'] ?? '') === 'toggle_activo') {
-        $stmt = $conn->prepare('UPDATE cupones SET activo = 1 - activo WHERE id = ?');
-        $stmt->bind_param('i', $id);
-        $stmt->execute();
-        $stmt->close();
-        if ($esAjax) {
-            $stmt = $conn->prepare('SELECT activo FROM cupones WHERE id = ?');
-            $stmt->bind_param('i', $id);
-            $stmt->execute();
-            $activo = (int) ($stmt->get_result()->fetch_assoc()['activo'] ?? 0);
-            $stmt->close();
-            echo json_encode([
-                'success' => true,
-                'mensaje' => $activo ? 'Cupón activado.' : 'Cupón desactivado.',
-                'boton_texto' => $activo ? 'Desactivar' : 'Activar',
-                'boton_accion' => 'toggle_activo',
-                'estado_html' => $activo ? '<span class="badge bg-success">Activo</span>' : '<span class="badge bg-secondary">Desactivado</span>',
-            ]);
-            exit;
-        }
-    }
+    admin_listado_acciones_basicas($conn, 'cupones', [
+        'eliminar' => 'eliminar_cupon',
+        'eliminado' => 'Cupón eliminado.',
+        'mensajes' => ['Cupón activado.', 'Cupón desactivado.'],
+        'botones' => ['Desactivar', 'Activar'],
+        'estados' => ['<span class="badge bg-success">Activo</span>', '<span class="badge bg-secondary">Desactivado</span>'],
+    ]);
     header('Location: cupones.php');
     exit;
 }

@@ -1,41 +1,17 @@
 <?php
 require_once __DIR__ . '/../../backend/auth.php';
+require_once __DIR__ . '/_listado_acciones.php';
 require_role('admin');
 requerir_csrf_form();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $esAjax = es_peticion_ajax();
-    $id = (int) ($_POST['id'] ?? 0);
-    if (($_POST['accion'] ?? '') === 'eliminar_noticia') {
-        $stmt = $conn->prepare('DELETE FROM noticias WHERE id = ?');
-        $stmt->bind_param('i', $id);
-        $stmt->execute();
-        $stmt->close();
-        if ($esAjax) {
-            echo json_encode(['success' => true, 'eliminado' => true, 'mensaje' => 'Noticia eliminada.']);
-            exit;
-        }
-    } elseif (($_POST['accion'] ?? '') === 'toggle_activo') {
-        $stmt = $conn->prepare('UPDATE noticias SET activo = 1 - activo WHERE id = ?');
-        $stmt->bind_param('i', $id);
-        $stmt->execute();
-        $stmt->close();
-        if ($esAjax) {
-            $stmt = $conn->prepare('SELECT activo FROM noticias WHERE id = ?');
-            $stmt->bind_param('i', $id);
-            $stmt->execute();
-            $activo = (int) ($stmt->get_result()->fetch_assoc()['activo'] ?? 0);
-            $stmt->close();
-            echo json_encode([
-                'success' => true,
-                'mensaje' => $activo ? 'Noticia publicada.' : 'Noticia oculta.',
-                'boton_texto' => $activo ? 'Ocultar' : 'Publicar',
-                'boton_accion' => 'toggle_activo',
-                'estado_html' => $activo ? 'Publicada' : 'Oculta',
-            ]);
-            exit;
-        }
-    }
+    admin_listado_acciones_basicas($conn, 'noticias', [
+        'eliminar' => 'eliminar_noticia',
+        'eliminado' => 'Noticia eliminada.',
+        'mensajes' => ['Noticia publicada.', 'Noticia oculta.'],
+        'botones' => ['Ocultar', 'Publicar'],
+        'estados' => ['Publicada', 'Oculta'],
+    ]);
     header('Location: noticias.php');
     exit;
 }

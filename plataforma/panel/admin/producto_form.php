@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../../backend/auth.php';
 require_once __DIR__ . '/../../backend/uploads.php';
+require_once __DIR__ . '/../../backend/slug.php';
 require_once __DIR__ . '/_promocion_embebida_helper.php';
 require_role('admin');
 requerir_csrf_form();
@@ -25,10 +26,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $esAjax = es_peticion_ajax();
     $tipo = $_POST['tipo'] ?? 'fisico';
     $nombre = trim($_POST['nombre'] ?? '');
-    $slug = trim($_POST['slug'] ?? '');
-    if ($slug === '') {
-        $slug = strtolower(trim(preg_replace('/[^a-z0-9]+/i', '-', $nombre), '-'));
-    }
+    $slug = ra_slug_de_formulario($conn, 'productos', (string) ($_POST['slug'] ?? ''), $nombre, $id, 'producto');
     $descripcion = trim($_POST['descripcion'] ?? '');
     // El editor Quill vacío manda "<p><br></p>" en vez de una cadena vacía
     // — se normaliza para no guardar ese HTML como si fuera una descripción real.

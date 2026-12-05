@@ -1,43 +1,19 @@
 <?php
 require_once __DIR__ . '/../../backend/auth.php';
+require_once __DIR__ . '/_listado_acciones.php';
 require_once __DIR__ . '/../../backend/landing_pages.php';
 require_role('admin');
 requerir_csrf_form();
 landing_asegurar_esquema($conn);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $esAjax = es_peticion_ajax();
-    $id = (int) ($_POST['id'] ?? 0);
-    if (($_POST['accion'] ?? '') === 'eliminar_landing') {
-        $stmt = $conn->prepare('DELETE FROM landing_pages WHERE id = ?');
-        $stmt->bind_param('i', $id);
-        $stmt->execute();
-        $stmt->close();
-        if ($esAjax) {
-            echo json_encode(['success' => true, 'eliminado' => true, 'mensaje' => 'Landing page eliminada.']);
-            exit;
-        }
-    } elseif (($_POST['accion'] ?? '') === 'toggle_activo') {
-        $stmt = $conn->prepare('UPDATE landing_pages SET activo = 1 - activo WHERE id = ?');
-        $stmt->bind_param('i', $id);
-        $stmt->execute();
-        $stmt->close();
-        if ($esAjax) {
-            $stmt = $conn->prepare('SELECT activo FROM landing_pages WHERE id = ?');
-            $stmt->bind_param('i', $id);
-            $stmt->execute();
-            $activo = (int) ($stmt->get_result()->fetch_assoc()['activo'] ?? 0);
-            $stmt->close();
-            echo json_encode([
-                'success' => true,
-                'mensaje' => $activo ? 'Landing page publicada.' : 'Landing page oculta.',
-                'boton_texto' => $activo ? 'Ocultar' : 'Publicar',
-                'boton_accion' => 'toggle_activo',
-                'estado_html' => $activo ? '<span class="badge bg-success">Publicada</span>' : '<span class="badge bg-secondary">Oculta</span>',
-            ]);
-            exit;
-        }
-    }
+    admin_listado_acciones_basicas($conn, 'landing_pages', [
+        'eliminar' => 'eliminar_landing',
+        'eliminado' => 'Landing page eliminada.',
+        'mensajes' => ['Landing page publicada.', 'Landing page oculta.'],
+        'botones' => ['Ocultar', 'Publicar'],
+        'estados' => ['<span class="badge bg-success">Publicada</span>', '<span class="badge bg-secondary">Oculta</span>'],
+    ]);
     header('Location: landing_pages.php');
     exit;
 }

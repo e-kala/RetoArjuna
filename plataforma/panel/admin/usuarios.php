@@ -49,7 +49,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt->bind_param('si', $hash, $id);
         $stmt->execute();
         $stmt->close();
-        $_SESSION['usuarios_admin_password_temporal'] = ['id' => $id, 'password' => $temporal];
+        // Por Ajax la contraseña ya sale en el aviso flotante de abajo; la
+        // sesión solo se usa en el respaldo sin Ajax (recarga completa), para
+        // que no quede guardada ni vuelva a mostrarse en la siguiente visita.
+        if (!$esAjax) {
+            $_SESSION['usuarios_admin_password_temporal'] = ['id' => $id, 'password' => $temporal];
+        }
         $mensajeAjax = 'Contraseña temporal: ' . $temporal . ' — cópiala ahora, no se volverá a mostrar.';
         $toastOpciones = ['autoHide' => false];
     } elseif ($accion === 'toggle_prueba' && $id > 0) {
@@ -168,7 +173,7 @@ $listaEventosModal = $conn->query('SELECT id, titulo FROM eventos WHERE activo =
 // El aviso de contraseña temporal necesita poder buscar por id sin importar
 // el filtro de búsqueda actual, por eso se resuelve aparte de $usuarios.
 $usuariosPorId = [];
-if (!empty($_SESSION['usuarios_admin_password_temporal'])) {
+if (!empty($passwordGenerada)) {
     foreach ($conn->query('SELECT id, username_cache FROM usuarios_perfil')->fetch_all(MYSQLI_ASSOC) as $u) {
         $usuariosPorId[(int) $u['id']] = $u;
     }
@@ -181,17 +186,18 @@ include __DIR__ . '/_header.php';
   <h1 class="h4">Usuarios</h1>
   <a href="usuario_form.php" class="btn btn-success btn-sm">+ Nuevo usuario</a>
 </div>
-<form method="get" id="usuariosBuscarForm" class="mb-3 d-flex gap-2 flex-wrap" style="max-width:560px;">
-  <input type="search" name="q" id="usuariosBuscarQ" class="form-control" placeholder="Buscar por usuario o correo" value="<?= htmlspecialchars($busqueda) ?>" style="max-width:280px;" autocomplete="off">
+<form method="get" class="mb-3 d-flex gap-2 flex-wrap" style="max-width:560px;">
+  <input type="search" name="q" class="form-control" placeholder="Buscar por usuario o correo" value="<?= htmlspecialchars($busqueda) ?>" style="max-width:280px;" autocomplete="off">
   <input type="hidden" name="tipo" value="<?= htmlspecialchars($tipo) ?>">
   <button class="btn btn-outline-secondary">Buscar</button>
   <?php if ($busqueda !== ''): ?><a href="usuarios.php?tipo=<?= urlencode($tipo) ?>" class="btn btn-outline-secondary">Limpiar</a><?php endif; ?>
-  <span id="usuariosBuscarCargando" class="spinner-border spinner-border-sm text-secondary align-self-center" style="display:none;" aria-hidden="true"></span>
 </form>
-<div class="btn-group mb-3" role="group" id="usuariosTipo">
+<div data-filtro-region>
+<div class="btn-group mb-3" role="group">
   <a href="?tipo=todos<?= $busqueda !== '' ? '&q=' . urlencode($busqueda) : '' ?>" class="btn btn-sm <?= $tipo === 'todos' ? 'btn-dark' : 'btn-outline-dark' ?>">Todos</a>
   <a href="?tipo=reales<?= $busqueda !== '' ? '&q=' . urlencode($busqueda) : '' ?>" class="btn btn-sm <?= $tipo === 'reales' ? 'btn-dark' : 'btn-outline-dark' ?>">Reales</a>
   <a href="?tipo=prueba<?= $busqueda !== '' ? '&q=' . urlencode($busqueda) : '' ?>" class="btn btn-sm <?= $tipo === 'prueba' ? 'btn-dark' : 'btn-outline-dark' ?>">Prueba</a>
+</div>
 </div>
 <p class="text-muted small">Usuario, correo, rol, membresía y contraseña se administran aquí directamente. Marca "Prueba" en cuentas dummy/testing para separarlas de las reales.</p>
 
@@ -203,73 +209,16 @@ include __DIR__ . '/_header.php';
   </div>
 <?php endif; ?>
 
+<div data-filtro-region>
 <div class="table-responsive">
 <table class="table table-bordered bg-white">
   <thead><tr><th>Usuario</th><th>Correo</th><th>Registrado</th><th>Tipo</th><th>Rol</th><th>Membresía</th><th>Estado</th><th>Acciones</th></tr></thead>
-  <tbody id="usuariosTbody">
+  <tbody>
     <?php include __DIR__ . '/_usuarios_filas.php'; ?>
   </tbody>
 </table>
 </div>
-<script>
-(function () {
-  var form = document.getElementById('usuariosBuscarForm');
-  var input = document.getElementById('usuariosBuscarQ');
-  var tbody = document.getElementById('usuariosTbody');
-  var cargando = document.getElementById('usuariosBuscarCargando');
-  var timer = null;
-  var ultimaPeticion = 0;
-
-  form.addEventListener('submit', function (e) { e.preventDefault(); buscar(); });
-
-  // Todos / Reales / Prueba sin recargar: cambia el tipo y repite la búsqueda.
-  document.getElementById('usuariosTipo').addEventListener('click', function (e) {
-    var a = e.target.closest('a[href]');
-    if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    e.preventDefault();
-    var tipo = new URL(a.href, location.href).searchParams.get('tipo') || 'reales';
-    form.elements.tipo.value = tipo;
-    this.querySelectorAll('a').forEach(function (b) {
-      var activo = b === a;
-      b.classList.toggle('btn-dark', activo);
-      b.classList.toggle('btn-outline-dark', !activo);
-    });
-    buscar();
-  });
-
-  input.addEventListener('input', function () {
-    clearTimeout(timer);
-    timer = setTimeout(buscar, 250);
-  });
-
-  function buscar() {
-    var idPeticion = ++ultimaPeticion;
-    cargando.style.display = 'inline-block';
-    var params = new URLSearchParams(new FormData(form));
-    fetch('usuarios_buscar.php?' + params.toString())
-      .then(function (r) { return r.text(); })
-      .then(function (html) {
-        if (idPeticion !== ultimaPeticion) return; // respuesta obsoleta, llegó otra después
-        tbody.innerHTML = html;
-        var url = new URL(location.href);
-        url.searchParams.set('tipo', form.elements.tipo.value);
-        if (input.value.trim() !== '') url.searchParams.set('q', input.value.trim()); else url.searchParams.delete('q');
-        history.replaceState(history.state, '', url);
-        document.querySelectorAll('#usuariosTipo a').forEach(function (b) {
-          var u = new URL(b.href, location.href);
-          if (input.value.trim() !== '') u.searchParams.set('q', input.value.trim()); else u.searchParams.delete('q');
-          b.href = u.toString();
-        });
-      })
-      .catch(function () {
-        $.notify && $.notify('No se pudo actualizar la lista. Intenta de nuevo.', 'error');
-      })
-      .finally(function () {
-        if (idPeticion === ultimaPeticion) cargando.style.display = 'none';
-      });
-  }
-})();
-</script>
+</div>
 <?php include __DIR__ . '/_membresia_modal.php'; ?>
 <?php include __DIR__ . '/_acceso_modal.php'; ?>
 <?php

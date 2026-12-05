@@ -1,7 +1,6 @@
 <?php
-// Filas de la tabla de cursos — compartido por cursos.php (render inicial,
-// dentro de <tbody>) y cursos_buscar.php (respuesta Ajax del buscador en
-// vivo, que reemplaza el <tbody> completo). Espera $cursos ya definido.
+// Filas de la tabla de cursos — se incluye dentro del <tbody> de cursos.php.
+// Espera $cursos ya definido.
 foreach ($cursos as $c): ?>
   <tr>
     <td><a href="../../index.php?action=curso&slug=<?= urlencode($c['slug']) ?>" target="_blank"><?= htmlspecialchars($c['titulo']) ?></a></td>

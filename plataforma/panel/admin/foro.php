@@ -8,6 +8,7 @@
 // también el formulario, solo enlaza a él.
 require_once __DIR__ . '/../../backend/auth.php';
 require_once __DIR__ . '/../../foro/backend/foro_helpers.php';
+require_once __DIR__ . '/../../backend/slug.php';
 require_role('admin');
 requerir_csrf_form();
 
@@ -119,21 +120,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         case 'renombrar':
             $nombre = trim($_POST['nombre'] ?? '');
             if ($nombre !== '' && mb_strlen($nombre) <= 100) {
-                $slug = foro_slugify($nombre);
-                $slugBase = $slug;
-                $sufijo = 1;
-                while (true) {
-                    $stmt = $conn->prepare('SELECT id FROM foro_categorias_libres WHERE slug = ? AND id <> ? LIMIT 1');
-                    $stmt->bind_param('si', $slug, $id);
-                    $stmt->execute();
-                    if (!$stmt->get_result()->fetch_assoc()) {
-                        $stmt->close();
-                        break;
-                    }
-                    $stmt->close();
-                    $sufijo++;
-                    $slug = $slugBase . '-' . $sufijo;
-                }
+                $slug = ra_slug_unico($conn, 'foro_categorias_libres', foro_slugify($nombre), $id);
                 $stmt = $conn->prepare('UPDATE foro_categorias_libres SET nombre = ?, slug = ? WHERE id = ?');
                 $stmt->bind_param('ssi', $nombre, $slug, $id);
                 $stmt->execute();

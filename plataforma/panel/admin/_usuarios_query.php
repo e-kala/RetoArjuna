@@ -1,6 +1,6 @@
 <?php
-// Compartido por usuarios.php (render inicial) y usuarios_buscar.php (AJAX en
-// vivo) — arma la lista de usuarios según $_GET['q']/$_GET['tipo']. Deja
+// Consulta de usuarios.php (la búsqueda en vivo la hace pf_tablas_admin.js
+// pidiendo la misma página con ?q=&tipo=) — arma la lista de usuarios según $_GET['q']/$_GET['tipo']. Deja
 // $busqueda, $tipo, $usuarios y $membresiasDisponibles listos para quien lo
 // incluya.
 $busqueda = trim($_GET['q'] ?? '');

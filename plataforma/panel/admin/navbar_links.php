@@ -1,41 +1,17 @@
 <?php
 require_once __DIR__ . '/../../backend/auth.php';
+require_once __DIR__ . '/_listado_acciones.php';
 require_role('admin');
 requerir_csrf_form();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $esAjax = es_peticion_ajax();
-    $id = (int) ($_POST['id'] ?? 0);
-    if (($_POST['accion'] ?? '') === 'eliminar_link') {
-        $stmt = $conn->prepare('DELETE FROM navbar_links WHERE id = ?');
-        $stmt->bind_param('i', $id);
-        $stmt->execute();
-        $stmt->close();
-        if ($esAjax) {
-            echo json_encode(['success' => true, 'eliminado' => true, 'mensaje' => 'Link eliminado.']);
-            exit;
-        }
-    } elseif (($_POST['accion'] ?? '') === 'toggle_activo') {
-        $stmt = $conn->prepare('UPDATE navbar_links SET activo = 1 - activo WHERE id = ?');
-        $stmt->bind_param('i', $id);
-        $stmt->execute();
-        $stmt->close();
-        if ($esAjax) {
-            $stmt = $conn->prepare('SELECT activo FROM navbar_links WHERE id = ?');
-            $stmt->bind_param('i', $id);
-            $stmt->execute();
-            $activo = (int) ($stmt->get_result()->fetch_assoc()['activo'] ?? 0);
-            $stmt->close();
-            echo json_encode([
-                'success' => true,
-                'mensaje' => $activo ? 'Link visible.' : 'Link oculto.',
-                'boton_texto' => $activo ? 'Ocultar' : 'Mostrar',
-                'boton_accion' => 'toggle_activo',
-                'estado_html' => $activo ? 'Visible' : 'Oculto',
-            ]);
-            exit;
-        }
-    }
+    admin_listado_acciones_basicas($conn, 'navbar_links', [
+        'eliminar' => 'eliminar_link',
+        'eliminado' => 'Link eliminado.',
+        'mensajes' => ['Link visible.', 'Link oculto.'],
+        'botones' => ['Ocultar', 'Mostrar'],
+        'estados' => ['Visible', 'Oculto'],
+    ]);
     header('Location: navbar_links.php');
     exit;
 }

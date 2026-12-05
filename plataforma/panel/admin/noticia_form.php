@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../../backend/auth.php';
 require_once __DIR__ . '/../../backend/uploads.php';
+require_once __DIR__ . '/../../backend/slug.php';
 require_role('admin');
 requerir_csrf_form();
 
@@ -21,10 +22,7 @@ $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $esAjax = es_peticion_ajax();
     $titulo = trim($_POST['titulo'] ?? '');
-    $slug = trim($_POST['slug'] ?? '');
-    if ($slug === '') {
-        $slug = strtolower(trim(preg_replace('/[^a-z0-9]+/i', '-', $titulo), '-'));
-    }
+    $slug = ra_slug_de_formulario($conn, 'noticias', (string) ($_POST['slug'] ?? ''), $titulo, $id, 'noticia');
     $resumen = trim($_POST['resumen'] ?? '');
     $contenido = $_POST['contenido'] ?? '';
     $publicadaAt = $_POST['publicada_at'] !== '' ? str_replace('T', ' ', $_POST['publicada_at']) . ':00' : date('Y-m-d H:i:s');

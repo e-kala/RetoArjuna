@@ -1,46 +1,25 @@
 <?php
 require_once __DIR__ . '/../../backend/auth.php';
+require_once __DIR__ . '/_listado_acciones.php';
 require_role('admin');
 requerir_csrf_form();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $esAjax = es_peticion_ajax();
-    $id = (int) ($_POST['id'] ?? 0);
-    if (($_POST['accion'] ?? '') === 'eliminar_promocion') {
-        $stmt = $conn->prepare('DELETE FROM promociones WHERE id = ?');
-        $stmt->bind_param('i', $id);
-        $stmt->execute();
-        $stmt->close();
-        if ($esAjax) {
-            echo json_encode(['success' => true, 'eliminado' => true, 'mensaje' => 'Promoción eliminada.']);
-            exit;
-        }
-    } elseif (($_POST['accion'] ?? '') === 'toggle_activo') {
-        $stmt = $conn->prepare('UPDATE promociones SET activo = 1 - activo WHERE id = ?');
-        $stmt->bind_param('i', $id);
-        $stmt->execute();
-        $stmt->close();
-        if ($esAjax) {
-            $stmt = $conn->prepare('SELECT activo, fecha_inicio, fecha_fin FROM promociones WHERE id = ?');
-            $stmt->bind_param('i', $id);
-            $stmt->execute();
-            $p = $stmt->get_result()->fetch_assoc();
-            $stmt->close();
-            $activo = (int) $p['activo'];
-            $vigente = $activo && $p['fecha_inicio'] <= date('Y-m-d H:i:s') && date('Y-m-d H:i:s') <= $p['fecha_fin'];
-            $estadoHtml = $vigente
-                ? '<span class="badge bg-success">Vigente ahora</span>'
-                : ($activo ? '<span class="badge bg-warning text-dark">Activa, fuera de fecha</span>' : '<span class="badge bg-secondary">Desactivada</span>');
-            echo json_encode([
-                'success' => true,
-                'mensaje' => $activo ? 'Promoción activada.' : 'Promoción desactivada.',
-                'boton_texto' => $activo ? 'Desactivar' : 'Activar',
-                'boton_accion' => 'toggle_activo',
-                'estado_html' => $estadoHtml,
-            ]);
-            exit;
-        }
-    }
+    admin_listado_acciones_basicas($conn, 'promociones', [
+        'eliminar' => 'eliminar_promocion',
+        'eliminado' => 'Promoción eliminada.',
+        'mensajes' => ['Promoción activada.', 'Promoción desactivada.'],
+        'botones' => ['Desactivar', 'Activar'],
+        'estados' => static function (array $p): string {
+            $ahora = date('Y-m-d H:i:s');
+            if ((int) $p['activo'] && $p['fecha_inicio'] <= $ahora && $ahora <= $p['fecha_fin']) {
+                return '<span class="badge bg-success">Vigente ahora</span>';
+            }
+            return (int) $p['activo']
+                ? '<span class="badge bg-warning text-dark">Activa, fuera de fecha</span>'
+                : '<span class="badge bg-secondary">Desactivada</span>';
+        },
+    ]);
     header('Location: promociones.php');
     exit;
 }

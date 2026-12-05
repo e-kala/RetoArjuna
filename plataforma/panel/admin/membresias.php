@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../../backend/auth.php';
+require_once __DIR__ . '/_listado_acciones.php';
 require_once __DIR__ . '/../../backend/mailer.php';
 require_once __DIR__ . '/_filtro_tipo_usuario.php';
 require_role('admin');
@@ -8,40 +9,18 @@ requerir_csrf_form();
 $miId = (int) $_SESSION['usuario_perfil_id'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    admin_listado_acciones_basicas($conn, 'membresias', [
+        'eliminar' => 'eliminar_membresia',
+        'eliminado' => 'Membresía eliminada.',
+        'mensajes' => ['Membresía activada.', 'Membresía oculta.'],
+        'botones' => ['Ocultar', 'Mostrar'],
+        'estados' => ['Activa', 'Oculta'],
+    ]);
     $esAjax = es_peticion_ajax();
     $id = (int) ($_POST['id'] ?? 0);
     $accion = $_POST['accion'] ?? '';
 
-    if ($accion === 'eliminar_membresia') {
-        $stmt = $conn->prepare('DELETE FROM membresias WHERE id = ?');
-        $stmt->bind_param('i', $id);
-        $stmt->execute();
-        $stmt->close();
-        if ($esAjax) {
-            echo json_encode(['success' => true, 'eliminado' => true, 'mensaje' => 'Membresía eliminada.']);
-            exit;
-        }
-    } elseif ($accion === 'toggle_activo') {
-        $stmt = $conn->prepare('UPDATE membresias SET activo = 1 - activo WHERE id = ?');
-        $stmt->bind_param('i', $id);
-        $stmt->execute();
-        $stmt->close();
-        if ($esAjax) {
-            $stmt = $conn->prepare('SELECT activo FROM membresias WHERE id = ?');
-            $stmt->bind_param('i', $id);
-            $stmt->execute();
-            $activo = (int) ($stmt->get_result()->fetch_assoc()['activo'] ?? 0);
-            $stmt->close();
-            echo json_encode([
-                'success' => true,
-                'mensaje' => $activo ? 'Membresía activada.' : 'Membresía oculta.',
-                'boton_texto' => $activo ? 'Ocultar' : 'Mostrar',
-                'boton_accion' => 'toggle_activo',
-                'estado_html' => $activo ? 'Activa' : 'Oculta',
-            ]);
-            exit;
-        }
-    } elseif ($accion === 'sincronizar_stripe') {
+    if ($accion === 'sincronizar_stripe') {
         // Trae de Stripe el estado y la fecha de fin reales de todas las
         // membresías de Stripe activas (ver backend/pagos/stripe_suscripcion_sync.php).
         require_once __DIR__ . '/../../backend/pagos/stripe_suscripcion_sync.php';

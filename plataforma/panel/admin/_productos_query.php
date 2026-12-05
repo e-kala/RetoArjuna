@@ -1,6 +1,7 @@
 <?php
-// Compartido por productos.php (render inicial) y productos_buscar.php (Ajax
-// en vivo) — arma $productos según $_GET['q']. Deja $busqueda y $productos listos.
+// Consulta de productos.php — arma $productos según $_GET['q']. Deja $busqueda
+// y $productos listos. La búsqueda en vivo la hace pf_tablas_admin.js (zonas
+// [data-filtro-region]) pidiendo la misma página con ?q=.
 $busqueda = trim($_GET['q'] ?? '');
 
 if ($busqueda !== '') {

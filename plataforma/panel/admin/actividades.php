@@ -1,41 +1,17 @@
 <?php
 require_once __DIR__ . '/../../backend/auth.php';
+require_once __DIR__ . '/_listado_acciones.php';
 require_role('admin');
 requerir_csrf_form();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $esAjax = es_peticion_ajax();
-    $id = (int) ($_POST['id'] ?? 0);
-    if (($_POST['accion'] ?? '') === 'eliminar_actividad') {
-        $stmt = $conn->prepare('DELETE FROM actividades WHERE id = ?');
-        $stmt->bind_param('i', $id);
-        $stmt->execute();
-        $stmt->close();
-        if ($esAjax) {
-            echo json_encode(['success' => true, 'eliminado' => true, 'mensaje' => 'Actividad eliminada.']);
-            exit;
-        }
-    } elseif (($_POST['accion'] ?? '') === 'toggle_activo') {
-        $stmt = $conn->prepare('UPDATE actividades SET activo = 1 - activo WHERE id = ?');
-        $stmt->bind_param('i', $id);
-        $stmt->execute();
-        $stmt->close();
-        if ($esAjax) {
-            $stmt = $conn->prepare('SELECT activo FROM actividades WHERE id = ?');
-            $stmt->bind_param('i', $id);
-            $stmt->execute();
-            $activo = (int) ($stmt->get_result()->fetch_assoc()['activo'] ?? 0);
-            $stmt->close();
-            echo json_encode([
-                'success' => true,
-                'mensaje' => $activo ? 'Actividad activada.' : 'Actividad oculta.',
-                'boton_texto' => $activo ? 'Ocultar' : 'Mostrar',
-                'boton_accion' => 'toggle_activo',
-                'estado_html' => $activo ? 'Activa' : 'Oculta',
-            ]);
-            exit;
-        }
-    }
+    admin_listado_acciones_basicas($conn, 'actividades', [
+        'eliminar' => 'eliminar_actividad',
+        'eliminado' => 'Actividad eliminada.',
+        'mensajes' => ['Actividad activada.', 'Actividad oculta.'],
+        'botones' => ['Ocultar', 'Mostrar'],
+        'estados' => ['Activa', 'Oculta'],
+    ]);
     header('Location: actividades.php');
     exit;
 }

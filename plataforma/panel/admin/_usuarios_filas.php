@@ -1,7 +1,6 @@
 <?php
-// Filas de la tabla de usuarios — compartido por usuarios.php (render inicial,
-// dentro de <tbody>) y usuarios_buscar.php (respuesta AJAX del buscador en
-// vivo, que reemplaza el <tbody> completo). Espera $usuarios,
+// Filas de la tabla de usuarios — se incluye dentro del <tbody> de usuarios.php.
+// Espera $usuarios,
 // $membresiasDisponibles, $miId, $busqueda, $tipo ya definidos.
 require_once __DIR__ . '/_usuarios_fila_render.php';
 foreach ($usuarios as $u) {

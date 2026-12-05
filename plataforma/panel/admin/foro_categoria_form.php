@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../../backend/auth.php';
 require_once __DIR__ . '/../../foro/backend/foro_helpers.php';
+require_once __DIR__ . '/../../backend/slug.php';
 require_role('admin');
 requerir_csrf_form();
 
@@ -66,25 +67,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($error === '') {
-        $slugBase = strtolower(trim($nombre));
-        $slugBase = iconv('UTF-8', 'ASCII//TRANSLIT', $slugBase) ?: $slugBase;
-        $slugBase = preg_replace('/[^a-z0-9]+/', '-', $slugBase);
-        $slugBase = trim($slugBase, '-') ?: 'categoria';
-
-        $slug = $slugBase;
-        $sufijo = 1;
-        while (true) {
-            $stmt = $conn->prepare('SELECT id FROM foro_categorias WHERE slug = ? AND id <> ?');
-            $stmt->bind_param('si', $slug, $id);
-            $stmt->execute();
-            $existe = $stmt->get_result()->fetch_assoc();
-            $stmt->close();
-            if (!$existe) {
-                break;
-            }
-            $sufijo++;
-            $slug = $slugBase . '-' . $sufijo;
-        }
+        $slug = ra_slug_unico($conn, 'foro_categorias', ra_slug($nombre, 'categoria'), $id);
 
         if ($id) {
             $stmt = $conn->prepare('UPDATE foro_categorias SET nombre=?, slug=?, descripcion=?, orden=?, parent_id=? WHERE id=?');

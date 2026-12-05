@@ -4,8 +4,12 @@
  * (cursos, eventos, compras, membresía, reconocimientos, Mi Proceso, Wizards,
  * foro, notificaciones, comisiones, actividad), para ver la plataforma «en uso».
  *
- * SOLO para local o pruebas.arjuna.mx — nunca producción (se niega si el host
- * es arjuna.mx/www.arjuna.mx). Crea dos cuentas es_prueba=1:
+ * Pensado para local o pruebas.arjuna.mx. En arjuna.mx solo corre si el
+ * archivo temporal además define SEED_DEMO_PRODUCCION (decisión de Eka,
+ * 2026-12-05), y entonces en MODO PRODUCCIÓN: sin foro (sería público), sin
+ * pagos/comisiones/retiros (cuentan como dinero en Admin), sin calificaciones
+ * ni likes (se ven en las fichas públicas) y solo en eventos sin cupo (no
+ * ocupa lugares reales). Crea dos cuentas es_prueba=1:
  *   - demo.pruebas@pruebas.arjuna.mx      (la cuenta a visualizar)
  *   - companero.demo@pruebas.arjuna.mx    (comprador/actor: compras con su
  *     enlace de comisiones, respuestas en el foro)
@@ -31,8 +35,9 @@ if (PHP_SAPI !== 'cli') {
     }
 }
 $host = strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
-if (in_array($host, ['arjuna.mx', 'www.arjuna.mx'], true)) {
-    exit("Este script no se ejecuta en producción.\n");
+$modoProd = in_array($host, ['arjuna.mx', 'www.arjuna.mx'], true);
+if ($modoProd && !defined('SEED_DEMO_PRODUCCION')) {
+    exit("En producción falta SEED_DEMO_PRODUCCION (modo producción: sin foro ni dinero).\n");
 }
 
 $base = is_dir(__DIR__ . '/backend') ? __DIR__ : __DIR__ . '/../plataforma';
@@ -107,25 +112,26 @@ $password = (PHP_SAPI === 'cli' ? ($argv[1] ?? '') : (string) ($_GET['p'] ?? '')
 if ($password === '') $password = 'Demo-' . bin2hex(random_bytes(4)) . '!';
 $hash = password_hash($password, PASSWORD_DEFAULT);
 $demo = $ins('usuarios_perfil', [
-    'rol' => 'estudiante', 'password_hash' => $hash, 'telefono' => '5500000000', 'activo' => 1, 'es_prueba' => 1,
+    'rol' => 'estudiante', 'password_hash' => $hash, 'activo' => 1, 'es_prueba' => 1,
     'perfil_publico' => 1, 'username_cache' => 'DemoPruebas', 'email_cache' => DEMO_EMAIL,
     'email_verificado_at' => $hace('-75 days'), 'created_at' => $hace('-75 days'), 'ultimo_login' => $hace('-1 hour'),
     'registro_origen' => 'seed_usuario_demo', 'registro_utm' => 'whatsapp/demo',
 ]);
-$comp = $ins('usuarios_perfil', [
+$comp = $modoProd ? 0 : $ins('usuarios_perfil', [
     'rol' => 'estudiante', 'password_hash' => $hash, 'activo' => 1, 'es_prueba' => 1, 'perfil_publico' => 1,
     'username_cache' => 'CompaneroDemo', 'email_cache' => COMP_EMAIL, 'email_verificado_at' => $hace('-40 days'),
     'created_at' => $hace('-40 days'), 'ultimo_login' => $hace('-2 days'), 'registro_origen' => 'seed_usuario_demo',
 ]);
-$say("Cuenta demo #$demo y compañero #$comp creadas (es_prueba=1).");
+$say($modoProd ? "Cuenta demo #$demo creada (es_prueba=1; sin compañero en producción)." : "Cuenta demo #$demo y compañero #$comp creadas (es_prueba=1).");
 
 // ---------- 2. contenido disponible en este entorno ----------
 $cursos = $filas("SELECT c.id, c.titulo, c.precio, c.gratuito, (SELECT COUNT(*) FROM lecciones l WHERE l.curso_id = c.id) n
                   FROM cursos c WHERE c.activo = 1 ORDER BY n DESC, c.id DESC LIMIT 3");
+$sinCupo = $modoProd ? ' AND (e.cupo_maximo IS NULL OR e.cupo_maximo = 0)' : '';
 $eventosPasados = $filas("SELECT e.id, e.titulo, e.precio, (SELECT COUNT(*) FROM lecciones l WHERE l.evento_id = e.id) n
-                          FROM eventos e WHERE e.activo = 1 AND e.fecha_inicio < NOW() ORDER BY n DESC, e.fecha_inicio DESC LIMIT 1");
+                          FROM eventos e WHERE e.activo = 1 AND e.fecha_inicio < NOW()$sinCupo ORDER BY n DESC, e.fecha_inicio DESC LIMIT 1");
 $eventosFuturos = $filas("SELECT e.id, e.titulo, e.precio, (SELECT COUNT(*) FROM lecciones l WHERE l.evento_id = e.id) n
-                          FROM eventos e WHERE e.activo = 1 AND e.fecha_inicio >= NOW() ORDER BY n DESC, e.fecha_inicio ASC LIMIT 2");
+                          FROM eventos e WHERE e.activo = 1 AND e.fecha_inicio >= NOW()$sinCupo ORDER BY n DESC, e.fecha_inicio ASC LIMIT 2");
 $producto = $filas('SELECT id, nombre, precio FROM productos WHERE activo = 1 ORDER BY id LIMIT 1')[0] ?? null;
 $membresia = $filas('SELECT id, nombre, precio FROM membresias WHERE activo = 1 ORDER BY orden, id LIMIT 1')[0] ?? null;
 $leccionesDe = static fn(string $campo, int $id): array => $filas("SELECT id, titulo FROM lecciones WHERE $campo = ? ORDER BY orden, id", 'i', [$id]);
@@ -141,7 +147,8 @@ $progreso = static function (string $campo, int $contenidoId, array $lecciones, 
         ], true);
     }
 };
-$pago = static function (int $usuario, array $item, string $estado, string $cuando, ?string $metodo = 'transferencia') use ($ins, $hace): int {
+$pago = static function (int $usuario, array $item, string $estado, string $cuando, ?string $metodo = 'transferencia') use ($ins, $hace, $modoProd): int {
+    if ($modoProd) return 0; // en producción contaría como venta en Admin
     return $ins('pagos', $item + [
         'usuario_id' => $usuario, 'cantidad' => 1, 'metodo_pago' => $metodo, 'modo' => 'prueba',
         'transaccion_id' => 'DEMO-' . strtoupper(bin2hex(random_bytes(4))), 'estado' => $estado,
@@ -164,8 +171,8 @@ if ($cursoTerminado) {
     $progreso('curso_id', (int) $cursoTerminado['id'], $lecs, count($lecs), '55');
     if ((float) $cursoTerminado['precio'] > 0 && !(int) $cursoTerminado['gratuito']) $pago($demo, ['curso_id' => $cursoTerminado['id'], 'monto' => $cursoTerminado['precio']], 'confirmado', '-60 days', 'stripe');
     if ($lecs) $certificado('curso', (int) $cursoTerminado['id'], '-30 days');
-    $ins('calificaciones', ['usuario_id' => $demo, 'curso_id' => $cursoTerminado['id'], 'puntuacion' => 5, 'comentario' => 'Muy claro y práctico. (dato de prueba)', 'created_at' => $hace('-29 days')]);
-    $say("Curso terminado: «{$cursoTerminado['titulo']}» (" . count($lecs) . ' lecciones, certificado, calificación 5).');
+    if (!$modoProd) $ins('calificaciones', ['usuario_id' => $demo, 'curso_id' => $cursoTerminado['id'], 'puntuacion' => 5, 'comentario' => 'Muy claro y práctico. (dato de prueba)', 'created_at' => $hace('-29 days')]);
+    $say("Curso terminado: «{$cursoTerminado['titulo']}» (" . count($lecs) . ' lecciones, certificado' . ($modoProd ? '' : ', calificación 5') . ').');
 }
 if ($cursoMedias) {
     $ins('curso_inscripciones', ['usuario_id' => $demo, 'curso_id' => $cursoMedias['id'], 'metodo' => 'propio', 'created_at' => $hace('-20 days')]);
@@ -173,7 +180,7 @@ if ($cursoMedias) {
     $progreso('curso_id', (int) $cursoMedias['id'], $lecs, intdiv(count($lecs), 2), '6'); // nunca todas: si no, la plataforma emite el certificado
     $say("Curso a medias: «{$cursoMedias['titulo']}».");
 }
-if ($cursoPendiente && (float) $cursoPendiente['precio'] > 0) {
+if ($cursoPendiente && (float) $cursoPendiente['precio'] > 0 && !$modoProd) {
     $pago($demo, ['curso_id' => $cursoPendiente['id'], 'monto' => $cursoPendiente['precio'], 'comprobante_url' => null], 'pendiente', '-1 days');
     $say("Pago por transferencia pendiente de validar: «{$cursoPendiente['titulo']}».");
 }
@@ -185,20 +192,20 @@ if ($ev = $eventosPasados[0] ?? null) {
     $lecs = $leccionesDe('evento_id', (int) $ev['id']);
     $progreso('evento_id', (int) $ev['id'], $lecs, count($lecs), '45');
     $certificado('evento', (int) $ev['id'], '-40 days');
-    $ins('calificaciones', ['usuario_id' => $demo, 'evento_id' => $ev['id'], 'puntuacion' => 4, 'comentario' => 'Me ayudó a ordenar mis prioridades. (dato de prueba)', 'created_at' => $hace('-39 days')]);
-    $say("Evento pasado: «{$ev['titulo']}» (asistió, reconocimiento, calificación 4).");
+    if (!$modoProd) $ins('calificaciones', ['usuario_id' => $demo, 'evento_id' => $ev['id'], 'puntuacion' => 4, 'comentario' => 'Me ayudó a ordenar mis prioridades. (dato de prueba)', 'created_at' => $hace('-39 days')]);
+    $say("Evento pasado: «{$ev['titulo']}» (asistió, reconocimiento" . ($modoProd ? '' : ', calificación 4') . ").");
 }
 foreach ($eventosFuturos as $i => $ev) {
     $ins('evento_inscripciones', ['usuario_id' => $demo, 'evento_id' => $ev['id'], 'estado' => 'inscrito', 'metodo' => $i === 0 ? 'propio' : 'membresia_regular', 'created_at' => $hace('-' . (8 + $i) . ' days')]);
     if ($i === 0 && (float) $ev['precio'] > 0) $pago($demo, ['evento_id' => $ev['id'], 'monto' => $ev['precio']], 'confirmado', '-8 days', 'stripe');
-    $ins('contenido_likes', ['usuario_id' => $demo, 'tipo' => 'evento', 'contenido_id' => $ev['id']], true);
+    if (!$modoProd) $ins('contenido_likes', ['usuario_id' => $demo, 'tipo' => 'evento', 'contenido_id' => $ev['id']], true);
     $say("Evento próximo inscrito: «{$ev['titulo']}».");
 }
 if (!$eventosPasados && !$eventosFuturos) $omitido[] = 'eventos (no hay eventos activos)';
-if ($cursoTerminado) $ins('contenido_likes', ['usuario_id' => $demo, 'tipo' => 'curso', 'contenido_id' => $cursoTerminado['id']], true);
+if ($cursoTerminado) if (!$modoProd) $ins('contenido_likes', ['usuario_id' => $demo, 'tipo' => 'curso', 'contenido_id' => $cursoTerminado['id']], true);
 
 // ---------- 5. producto y membresía ----------
-if ($producto) {
+if ($producto && !$modoProd) {
     $pago($demo, ['producto_id' => $producto['id'], 'monto' => $producto['precio'], 'direccion_envio' => 'Calle de Prueba 123, CDMX (dato de prueba)'], 'confirmado', '-25 days', 'stripe');
     $say("Compra de producto: «{$producto['nombre']}».");
 }
@@ -345,7 +352,8 @@ if ($existeTabla('usuario_wizard_perfil')) {
     ], true);
 }
 
-// ---------- 9. Foro ----------
+// ---------- 9. Foro (no en producción: los temas serían públicos) ----------
+if ($modoProd) { $omitido[] = 'foro (modo producción)'; goto sinForo; }
 $categoria = $filas('SELECT id FROM foro_categorias_libres ORDER BY id LIMIT 1')[0]['id'] ?? null;
 $temaCurso = $cursoTerminado ? (int) $cursoTerminado['id'] : null;
 $nuevoTema = static function (int $autor, string $titulo, string $html, string $cuando, array $extra = []) use ($ins, $hace): int {
@@ -369,6 +377,7 @@ $ins('foro_likes', ['usuario_id' => $demo, 'respuesta_id' => $r1], true);
 $ins('foro_notificaciones', ['usuario_id' => $demo, 'tipo' => 'respuesta', 'tema_id' => $t1, 'respuesta_id' => $r1, 'actor_usuario_id' => $comp, 'leida' => 1, 'created_at' => $hace('-13 days')]);
 $ins('foro_notificaciones', ['usuario_id' => $demo, 'tipo' => 'respuesta', 'tema_id' => $t3, 'respuesta_id' => $r4, 'actor_usuario_id' => $comp, 'leida' => 0, 'created_at' => $hace('-1 days')]);
 $say('Foro: 2 temas propios (uno en el foro del curso), respuestas en un tema ajeno, likes y avisos de respuesta.');
+sinForo:
 
 // ---------- 10. Notificaciones generales ----------
 $avisos = [
@@ -377,12 +386,14 @@ $avisos = [
     ['aviso_admin', 'Bienvenida a la comunidad', 'Este es un aviso de prueba enviado por administración.', 'panel/dashboard.php', 0, '-4 days'],
     ['nuevo_curso', 'Nuevo curso publicado', 'Un curso nuevo está listo para ti.', 'index.php?action=cursos', 0, '-2 days'],
 ];
+if ($modoProd) $avisos = array_values(array_filter($avisos, static fn($a) => $a[0] !== 'pago_confirmado'));
 foreach ($avisos as [$tipo, $titulo, $msg, $enlace, $leida, $cuando]) {
     $ins('notificaciones', ['usuario_id' => $demo, 'tipo' => $tipo, 'titulo' => $titulo, 'mensaje' => $msg, 'enlace' => $enlace, 'leida' => $leida, 'created_at' => $hace($cuando)]);
 }
-$say('Notificaciones: ' . count($avisos) . ' (2 sin leer) + avisos del foro.');
+$say('Notificaciones: ' . count($avisos) . ' (2 sin leer)' . ($modoProd ? '.' : ' + avisos del foro.'));
 
 // ---------- 11. Comisiones: promotor con ventas en todos los estados y un retiro pagado ----------
+if ($modoProd) { $omitido[] = 'pagos, comisiones y retiros (modo producción)'; goto sinComisiones; }
 comisiones_asegurar_esquema($conn);
 $prom = comisiones_obtener_o_crear_promotor($conn, $demo);
 $conn->query("UPDATE comision_promotores SET titular = 'Demo Pruebas', banco = 'Banco de Prueba', clabe_ultimos4 = '0000', clabe_cifrada = '" . $conn->real_escape_string(comisiones_cifrar('000000000000000000')) . "', datos_validados_at = '" . $hace('-20 days') . "' WHERE id = " . (int) $prom['id']);
@@ -406,6 +417,7 @@ foreach ($ventas as [$tipo, $itemId, $monto, $estado, $cuando]) {
     ]);
 }
 $say('Comisiones: promotor ' . $prom['codigo'] . ' con datos bancarios de prueba validados, ' . count($ventas) . ' ventas (disponible / pagada / pendiente / esperando pago) y un retiro pagado.');
+sinComisiones:
 
 // ---------- 12. Actividad diaria (racha y constancia) ----------
 $dias = 0;
@@ -425,7 +437,11 @@ if ($ruta = $filas("SELECT id FROM rutas_aprendizaje WHERE estado = 'publicada' 
 } else {
     $omitido[] = 'rutas de aprendizaje (no hay rutas publicadas)';
 }
-if ($grupo = $filas('SELECT id, nombre FROM grupos WHERE activo = 1 ORDER BY id LIMIT 1')[0] ?? null) {
+// Sin teléfono: notificacion_crear() también avisa por WhatsApp y no hay que escribirle a un número real.
+// Grupos: en producción son cohortes reales (p. ej. «01 Fundadores»), no se mezcla al demo.
+if ($modoProd) {
+    $omitido[] = 'grupos (modo producción)';
+} elseif ($grupo = $filas('SELECT id, nombre FROM grupos WHERE activo = 1 ORDER BY id LIMIT 1')[0] ?? null) {
     $ins('grupo_usuarios', ['grupo_id' => $grupo['id'], 'usuario_id' => $demo], true);
     $say("Miembro del grupo «{$grupo['nombre']}».");
 } else {
@@ -433,9 +449,9 @@ if ($grupo = $filas('SELECT id, nombre FROM grupos WHERE activo = 1 ORDER BY id 
 }
 
 // ---------- salida ----------
-echo "USUARIO DEMO LISTO\n";
+echo 'USUARIO DEMO LISTO' . ($modoProd ? ' (MODO PRODUCCIÓN: sin foro ni dinero)' : '') . "\n";
 echo "  Correo:      " . DEMO_EMAIL . "  (usuario: DemoPruebas)\n";
-echo "  Compañero:   " . COMP_EMAIL . "  (usuario: CompaneroDemo)\n";
-echo "  Contraseña:  $password  (la misma para ambas)\n\n";
+if (!$modoProd) echo "  Compañero:   " . COMP_EMAIL . "  (usuario: CompaneroDemo)\n";
+echo "  Contraseña:  $password  " . ($modoProd ? '' : '(la misma para ambas)') . "\n\n";
 foreach ($log as $l) echo "- $l\n";
-if ($omitido) echo "\nOmitido por falta de contenido en este entorno: " . implode('; ', $omitido) . "\n";
+if ($omitido) echo "\nOmitido (por modo o por falta de contenido en este entorno): " . implode('; ', $omitido) . "\n";

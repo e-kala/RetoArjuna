@@ -39,11 +39,55 @@ function email_urls_absolutas(string $html): string
     ) ?? $html;
 }
 
+/**
+ * Las imágenes del editor (assets/pf_editor.js) no traen tamaño propio:
+ * en la plataforma las limita el CSS, pero en un correo nada lo hace y una
+ * imagen grande se sale de la columna de 560px (Gmail la muestra a su
+ * tamaño real). Aquí cada <img> recibe estilos en línea para ajustarse al
+ * ancho del correo, y un atributo width (máx. EMAIL_IMG_ANCHO_MAX) para
+ * Outlook de escritorio, que ignora max-width. El ancho real se lee del
+ * archivo cuando la imagen es de la propia plataforma.
+ */
+const EMAIL_IMG_ANCHO_MAX = 496; // 560 de columna − 2×32 de relleno (diseño «tarjeta»)
+
+function email_imagenes_responsivas(string $html): string
+{
+    return preg_replace_callback('~<img\b([^>]*?)\s*/?>~i', static function (array $m): string {
+        $attrs = $m[1];
+
+        $ancho = 0;
+        if (preg_match('~\bwidth=(["\']?)(\d+)\1~i', $attrs, $w)) {
+            $ancho = (int) $w[2];
+        } elseif (preg_match('~\bsrc=(["\'])([^"\']+)\1~i', $attrs, $s)) {
+            $ruta = (string) parse_url($s[2], PHP_URL_PATH);
+            $base = rtrim((string) BASE_URL, '/') . '/';
+            if ($ruta !== '' && str_starts_with($ruta, $base) && !str_contains($ruta, '..')) {
+                $archivo = dirname(__DIR__) . '/' . substr($ruta, strlen($base));
+                $info = is_file($archivo) ? @getimagesize($archivo) : false;
+                if ($info) $ancho = (int) $info[0];
+            }
+        }
+        // Sin ancho conocido (imagen externa) no se fija width: estirar a
+        // 496 un icono pequeño sería peor; max-width basta para Gmail.
+        if ($ancho > EMAIL_IMG_ANCHO_MAX) $ancho = EMAIL_IMG_ANCHO_MAX;
+        if ($ancho > 0) $attrs = preg_replace('~\s(width|height)=(["\']?)[^"\'\s>]*\2~i', '', $attrs) ?? $attrs;
+
+        $ajuste = 'max-width:100%;height:auto;';
+        if (preg_match('~\bstyle=(["\'])(.*?)\1~is', $attrs, $st)) {
+            $previo = rtrim(trim($st[2]), ';');
+            $attrs = str_replace($st[0], 'style=' . $st[1] . ($previo !== '' ? $previo . ';' : '') . $ajuste . $st[1], $attrs);
+        } else {
+            $attrs .= ' style="display:block;border:0;' . $ajuste . '"';
+        }
+        return '<img' . $attrs . ($ancho > 0 ? ' width="' . $ancho . '"' : '') . '>';
+    }, $html) ?? $html;
+}
+
 function enviar_email(?int $usuarioPerfilId, string $destinatario, string $asunto, string $cuerpoHtml, string $tipo): bool
 {
     global $conn;
 
-    $cuerpoHtml = email_urls_absolutas($cuerpoHtml);
+    $cuerpoHtml = email_imagenes_responsivas(email_urls_absolutas($cuerpoHtml));
 
     $destinatarioEnvio = $destinatario;
     $asuntoEnvio = $asunto;

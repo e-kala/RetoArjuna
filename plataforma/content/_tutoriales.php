@@ -41,13 +41,31 @@ $tutJson = static fn($v) => json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCA
 <?php if ($tutLanzar || $tutDePagina): ?>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/driver.js@1.3.1/dist/driver.css">
 <style>
-  .driver-popover.pf-tutorial{border-top:4px solid #f7931e;max-width:360px}
-  .driver-popover.pf-tutorial .driver-popover-title{font-size:1.05rem}
-  .driver-popover.pf-tutorial .driver-popover-description a{color:#b35c00}
-  .driver-popover.pf-tutorial .driver-popover-next-btn{background:#f7931e;color:#fff;text-shadow:none;border-color:#f7931e}
+  /* Recorrido: fondo cálido y más claro (driver.js trae negro al 70%), recuadro que se
+     despega de la página (blanco puro, anillo naranja, sombra fuerte) y elemento
+     resaltado con el mismo anillo. Tipografía del sitio y botones táctiles. */
+  .driver-popover.pf-tutorial{background:#fff;color:#1c1c1c;font-family:inherit;max-width:min(380px,calc(100vw - 28px));min-width:min(300px,calc(100vw - 28px));padding:18px 20px 16px;border:0;border-radius:14px;box-shadow:0 0 0 3px #f7931e,0 22px 60px rgba(25,15,0,.45)}
+  .driver-popover.pf-tutorial *{font-family:inherit}
+  .driver-popover.pf-tutorial .driver-popover-title{font-size:1.15rem;font-weight:700;line-height:1.3;color:#171717;margin:0 26px 8px 0}
+  .driver-popover.pf-tutorial .driver-popover-description{font-size:.97rem;line-height:1.55;color:#2b2b2b}
+  .driver-popover.pf-tutorial .driver-popover-description a{color:#a35b00;font-weight:600}
+  .driver-popover.pf-tutorial .driver-popover-close-btn{top:10px;right:10px;width:32px;height:32px;border-radius:50%;font-size:22px;line-height:1;color:#555;background:#f4efe6;transition:background .15s}
+  .driver-popover.pf-tutorial .driver-popover-close-btn:hover{background:#eadfcb;color:#171717}
+  .driver-popover.pf-tutorial button:focus{outline:none}
+  .driver-popover.pf-tutorial .driver-popover-footer button:focus-visible{outline:3px solid #171717;outline-offset:2px}
+  .driver-popover.pf-tutorial .driver-popover-close-btn:focus-visible{background:#eadfcb;color:#171717}
+  .driver-popover.pf-tutorial .driver-popover-footer{margin-top:16px;padding-top:12px;border-top:1px solid #efe6d6;gap:8px;flex-wrap:wrap}
+  .driver-popover.pf-tutorial .driver-popover-progress-text{font-size:.8rem;font-weight:600;color:#7a4a00;background:#fff3df;border-radius:999px;padding:4px 10px}
+  .driver-popover.pf-tutorial .driver-popover-navigation-btns{gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  .driver-popover.pf-tutorial .driver-popover-footer button{font-size:.92rem;font-weight:600;border-radius:8px;padding:8px 16px;min-height:40px;text-shadow:none;line-height:1.2}
+  .driver-popover.pf-tutorial .driver-popover-prev-btn{background:#fff;color:#333;border:1px solid #cfc6b6}
+  .driver-popover.pf-tutorial .driver-popover-prev-btn:hover{background:#f7f2ea}
+  .driver-popover.pf-tutorial .driver-popover-next-btn{background:#f7931e;color:#fff;border:1px solid #f7931e}
+  .driver-popover.pf-tutorial .driver-popover-next-btn:hover{background:#e07f0a;border-color:#e07f0a}
+  .driver-popover.pf-tutorial .driver-popover-footer .driver-popover-btn-disabled,.driver-popover.pf-tutorial .driver-popover-footer button:disabled{display:none!important}
   .pf-tutorial-ver{position:fixed;left:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:1035;border:0;border-radius:999px;padding:8px 14px;background:#171717;color:#fff;font-weight:600;font-size:.85rem;box-shadow:0 6px 18px rgba(0,0,0,.2)}
   .pf-tutorial-ver:hover{background:#333}
-  .driver-popover.pf-tutorial .pf-tutorial-cta{background:#171717;color:#fff;border:0;border-radius:4px;padding:3px 10px;font-weight:600;margin-left:6px;text-shadow:none}
+  .driver-popover.pf-tutorial .pf-tutorial-cta{background:#171717;color:#fff;border:1px solid #171717}
   .pf-tutorial-despues{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));z-index:1060;display:flex;gap:10px;align-items:center;background:#fff;border:1px solid #f3dca8;border-left:4px solid #f7931e;border-radius:10px;padding:10px 12px;box-shadow:0 8px 24px rgba(0,0,0,.15);font-size:.9rem;max-width:calc(100% - 32px)}
   .pf-tutorial-despues a{color:#a35b00;text-decoration:none}
   .pf-tutorial-despues button{border:0;background:none;font-size:1.2rem;line-height:1;color:#777}
@@ -113,9 +131,10 @@ $tutJson = static fn($v) => json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCA
     }
     var terminado = false, tour;
     tour = window.driver.js.driver({
-      showProgress: true, progressText: '{{current}} de {{total}}',
+      showProgress: true, progressText: 'Paso {{current}} de {{total}}',
       nextBtnText: 'Siguiente', prevBtnText: 'Atrás', doneBtnText: '¡Listo!',
       popoverClass: 'pf-tutorial', allowClose: true, smoothScroll: true,
+      overlayColor: '#2b1d0e', overlayOpacity: 0.45, stagePadding: 8, stageRadius: 12, popoverOffset: 14,
       steps: pasos.map(function (p) {
         var paso = { popover: { title: conVars(p.titulo), description: conVars(p.texto) } };
         if (p.selector) { paso.element = p.selector; if (p.lado) paso.popover.side = p.lado; paso.popover.align = 'start'; }

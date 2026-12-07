@@ -15,7 +15,7 @@ function pf_render_fila_usuario(array $u, int $miId, string $busqueda, string $t
     ob_start();
     ?>
   <tr>
-    <td><a href="../../index.php?action=perfil_publico&usuario=<?= (int) $u['id'] ?>" target="_blank"><?= htmlspecialchars((string) $u['username_cache']) ?></a></td>
+    <td><a href="usuario_ver.php?id=<?= (int) $u['id'] ?>" class="fw-semibold"><?= htmlspecialchars((string) $u['username_cache']) ?></a></td>
     <td><?= htmlspecialchars((string) $u['email_cache']) ?></td>
     <td><?= htmlspecialchars(date('d/m/Y', strtotime($u['created_at']))) ?></td>
     <td>
@@ -70,14 +70,14 @@ function pf_render_fila_usuario(array $u, int $miId, string $busqueda, string $t
             volver: 'usuarios.php',
             volverQuery: <?= htmlspecialchars(json_encode($volverQueryStr), ENT_QUOTES) ?>
           })">Editar</button>
-          <form method="post" data-ajax="accion">
+          <form method="post" data-ajax="accion" data-confirm="<?= htmlspecialchars('¿Revocar la membresía «' . $u['membresia_nombre'] . '» de ' . $u['username_cache'] . '? Pierde el acceso en este momento' . (!empty($u['membresia_stripe_subscription_id']) ? ' y se cancela su cobro en Stripe (no se le vuelve a cobrar; no hace reembolsos).' : '.'), ENT_QUOTES) ?>">
             <?= csrf_field() ?>
             <input type="hidden" name="q" value="<?= htmlspecialchars($busqueda) ?>">
             <input type="hidden" name="tipo" value="<?= htmlspecialchars($tipo) ?>">
             <input type="hidden" name="id" value="<?= (int) $u['id'] ?>">
             <input type="hidden" name="suscripcion_id" value="<?= (int) $u['membresia_suscripcion_id'] ?>">
             <input type="hidden" name="accion" value="quitar_membresia">
-            <button class="btn btn-sm btn-outline-danger">Quitar</button>
+            <button class="btn btn-sm btn-outline-danger">Revocar</button>
           </form>
         </div>
       <?php elseif ($membresiasDisponibles): ?>
@@ -95,6 +95,7 @@ function pf_render_fila_usuario(array $u, int $miId, string $busqueda, string $t
     </td>
     <td data-ajax-estado><?= (int) $u['activo'] === 1 ? 'Activo' : 'Deshabilitado' ?></td>
     <td class="d-flex gap-2 flex-wrap">
+      <a href="usuario_ver.php?id=<?= (int) $u['id'] ?>" class="btn btn-sm btn-dark" data-tour="ver-perfil">Ver perfil</a>
       <button type="button" class="btn btn-sm btn-outline-primary" data-tour="dar-acceso" onclick="abrirAccesoModal({
         usuarioId: <?= (int) $u['id'] ?>,
         usuarioLabel: <?= htmlspecialchars(json_encode($u['username_cache'] . ' — ' . $u['email_cache']), ENT_QUOTES) ?>,

@@ -16,7 +16,7 @@ $itemId = (int) ($_POST['item_id'] ?? 0);
 $notificar = isset($_POST['notificar']);
 
 $volver = $_POST['volver'] ?? 'usuarios.php';
-if (!in_array($volver, ['usuarios.php'], true)) {
+if (!in_array($volver, ['usuarios.php', 'usuario_ver.php'], true)) {
     $volver = 'usuarios.php';
 }
 $volverQuery = trim($_POST['volver_query'] ?? '');

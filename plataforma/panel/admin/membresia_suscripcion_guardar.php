@@ -62,7 +62,7 @@ if ($stripeSubscriptionId !== null) {
 }
 
 $volver = $_POST['volver'] ?? 'membresias.php';
-if (!in_array($volver, ['usuarios.php', 'membresias.php'], true)) {
+if (!in_array($volver, ['usuarios.php', 'membresias.php', 'usuario_ver.php'], true)) {
     $volver = 'membresias.php';
 }
 $volverQuery = trim($_POST['volver_query'] ?? '');

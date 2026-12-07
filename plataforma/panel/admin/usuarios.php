@@ -65,12 +65,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt->close();
         $mensajeAjax = 'Cuenta actualizada.';
     } elseif ($accion === 'quitar_membresia' && $id > 0) {
-        $suscripcionId = (int) ($_POST['suscripcion_id'] ?? 0);
-        $stmt = $conn->prepare("UPDATE membresia_suscripciones SET estado = 'cancelada' WHERE id = ? AND usuario_id = ?");
-        $stmt->bind_param('ii', $suscripcionId, $id);
-        $stmt->execute();
-        $stmt->close();
-        $mensajeAjax = 'Membresía quitada.';
+        // Si es de Stripe la cancela también allá (si no, el siguiente cobro la reactivaba).
+        require_once __DIR__ . '/../../backend/membresia_revocar.php';
+        $revocacion = membresia_revocar($conn, (int) ($_POST['suscripcion_id'] ?? 0), $id);
+        $mensajeAjax = $revocacion['mensaje'];
+        if (!$revocacion['ok']) $toastOpciones = ['className' => 'error', 'autoHide' => false];
     } elseif ($accion === 'reiniciar_prueba' && $id > 0) {
         // Borra inscripciones/compras/progreso/certificados de una cuenta de
         // prueba para poder re-testear esos flujos desde cero con el mismo

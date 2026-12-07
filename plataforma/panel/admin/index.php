@@ -51,10 +51,13 @@ $sqlForoResp = "SELECT COUNT(*) n FROM foro_respuestas r JOIN usuarios_perfil u 
 $sqlMembNuevas = "SELECT COUNT(*) n FROM membresia_suscripciones s JOIN usuarios_perfil u ON u.id = s.usuario_id WHERE $REAL AND s.modo = 'live' AND s.estado <> 'pendiente' AND s.created_at >= ? AND s.created_at < ?";
 $sqlMembPagos = "SELECT COALESCE(SUM(mp.monto),0) total, COUNT(*) n FROM membresia_pagos mp JOIN membresia_suscripciones s ON s.id = mp.suscripcion_id JOIN usuarios_perfil u ON u.id = mp.usuario_id WHERE $REAL AND s.modo = 'live' AND mp.created_at >= ? AND mp.created_at < ?";
 
+// membresia_pagos se crea la primera vez que se registra un pago manual (backend/membresia_pagos.php):
+// en un entorno donde aún no existe, esos pagos simplemente valen 0.
+$hayMembPagos = (bool) $conn->query("SHOW TABLES LIKE 'membresia_pagos'")->num_rows;
 $k = [];
 foreach (['act' => [$desde, $hasta], 'ant' => [$antDesde, $antHasta]] as $cual => [$d, $h]) {
     $v = $uno($sqlVentas, $d, $h);
-    $mp = $uno($sqlMembPagos, $d, $h);
+    $mp = $hayMembPagos ? $uno($sqlMembPagos, $d, $h) : ['total' => 0, 'n' => 0];
     $k[$cual] = [
         'ingresos' => (float) $v['total'],
         'ventas' => (int) $v['n'],
@@ -105,7 +108,7 @@ $etiquetas = array_map(static function (string $c) use ($porMes, $mesesCortos): 
 
 // Ingresos por tipo y contenidos que más venden.
 $porTipo = $filas("SELECT CASE WHEN p.curso_id IS NOT NULL THEN 'Cursos' WHEN p.evento_id IS NOT NULL THEN 'Eventos' ELSE 'Productos' END tipo, SUM(p.monto) total, COUNT(*) n FROM pagos p JOIN usuarios_perfil u ON u.id = p.usuario_id WHERE $VENTA AND $FECHA_PAGO >= ? AND $FECHA_PAGO < ? GROUP BY tipo ORDER BY total DESC", $desde, $hasta);
-if ($k['act']['memb_pagos'] > 0) $porTipo[] = ['tipo' => 'Membresías (pagos registrados)', 'total' => $k['act']['memb_pagos'], 'n' => $uno($sqlMembPagos, $desde, $hasta)['n']];
+if ($k['act']['memb_pagos'] > 0) $porTipo[] = ['tipo' => 'Membresías (pagos registrados)', 'total' => $k['act']['memb_pagos'], 'n' => $hayMembPagos ? $uno($sqlMembPagos, $desde, $hasta)['n'] : 0];
 usort($porTipo, static fn($a, $b) => $b['total'] <=> $a['total']);
 $top = $filas("SELECT COALESCE(c.titulo, e.titulo, pr.nombre, 'Contenido') nombre, CASE WHEN p.curso_id IS NOT NULL THEN 'Curso' WHEN p.evento_id IS NOT NULL THEN 'Evento' ELSE 'Producto' END tipo, SUM(p.monto) total, COUNT(*) n
     FROM pagos p JOIN usuarios_perfil u ON u.id = p.usuario_id LEFT JOIN cursos c ON c.id = p.curso_id LEFT JOIN eventos e ON e.id = p.evento_id LEFT JOIN productos pr ON pr.id = p.producto_id

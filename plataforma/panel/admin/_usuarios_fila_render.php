@@ -95,7 +95,7 @@ function pf_render_fila_usuario(array $u, int $miId, string $busqueda, string $t
     </td>
     <td data-ajax-estado><?= (int) $u['activo'] === 1 ? 'Activo' : 'Deshabilitado' ?></td>
     <td class="d-flex gap-2 flex-wrap">
-      <button type="button" class="btn btn-sm btn-outline-primary" onclick="abrirAccesoModal({
+      <button type="button" class="btn btn-sm btn-outline-primary" data-tour="dar-acceso" onclick="abrirAccesoModal({
         usuarioId: <?= (int) $u['id'] ?>,
         usuarioLabel: <?= htmlspecialchars(json_encode($u['username_cache'] . ' — ' . $u['email_cache']), ENT_QUOTES) ?>,
         volver: 'usuarios.php',

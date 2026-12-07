@@ -112,6 +112,20 @@ function tutoriales_sembrar(mysqli $conn): void
                 ['#redSumarCorreo', '✉️ ¿Alguien se registró sin tu enlace?', 'Escribe el <b>correo exacto</b> con el que se registró y pulsa <b>Sumar</b>. Funciona solo si esa persona aún no está en otro equipo.', 'top', ''],
             ],
         ],
+        'otorgar-acceso' => [
+            'version' => 1,
+            'titulo' => 'Dar acceso gratis a un curso o evento', 'pagina' => 'panel/admin/usuarios.php', 'audiencia' => 'admins', 'auto' => 0,
+            'descripcion' => 'Para el equipo admin: cómo otorgar sin cobro un curso o evento a una persona desde Admin → Usuarios (botón «Dar acceso»), y qué hacer con productos de la tienda (cupón del 100 %).',
+            'pasos' => [
+                ['', '🎁 Dar acceso gratis', 'Desde aquí le das a una persona un curso o evento <b>sin que pague</b>. Le aparece de inmediato en su espacio.', '', ''],
+                ['#usuariosBuscar', '1. Busca a la persona', 'Escribe su <b>usuario o correo</b> y pulsa <b>Buscar</b>.', 'bottom', ''],
+                ['[data-tour="dar-acceso"]', '2. Pulsa «Dar acceso»', 'En la fila de esa persona, pulsa <b>Dar acceso</b>. (Para membresías usa el botón <b>Otorgar</b> de la columna Membresía.)', 'left', ''],
+                ['#amBusca', '3. Elige el curso o evento', 'Escribe parte del título y <b>elige una opción de la lista</b> (dice «Curso:» o «Evento:»).', 'bottom', '[data-tour="dar-acceso"]'],
+                ['#amNotificar', '4. ¿Le avisamos?', 'Déjalo encendido para que le llegue un correo avisando que ya tiene acceso.', 'bottom', ''],
+                ['#accesoModal .btn-success', '5. Otorgar acceso', 'Pulsa <b>Otorgar acceso</b> y listo: no se registra como venta ni cuenta como ingreso.', 'top', ''],
+                ['', '🛍️ ¿Es un producto de la tienda?', 'Los productos no se otorgan aquí. Crea un cupón en <b>Admin → Cupones</b>: descuento de <b>100 %</b>, que aplique solo a ese producto y de <b>un solo uso</b>. Envíale el código: lo usa al comprar y le sale gratis.', '', ''],
+            ],
+        ],
         'kit-promotor' => [
             'version' => 1,
             'titulo' => 'Tu kit de promotor', 'pagina' => 'panel/dashboard.php?action=comisiones&kit=*', 'audiencia' => 'todos', 'auto' => 1,
@@ -261,7 +275,9 @@ function tutorial_enlace_compartir(array $t, string $pagina = ''): string
     $destino = tutorial_enlace(['slug' => (string) $t['slug'], 'pagina' => rtrim((string) $pagina, '?&')]);
     if ($destino === '') return '';
     $sitio = rtrim(SITE_URL, '/');
-    if (!str_starts_with($destino, 'panel/')) return $sitio . '/' . $destino;
+    // Públicas y del admin van directo: tras el ingreso un admin siempre cae en panel/index.php
+    // (FLUJO_SESION_REDIRECCIONES.md), así que pasar por volver= no lo llevaría al recorrido.
+    if (!str_starts_with($destino, 'panel/') || str_starts_with($destino, 'panel/admin/')) return $sitio . '/' . $destino;
     return $sitio . '/index.php?action=ingreso&volver=' . rawurlencode(rtrim(BASE_URL, '/') . '/' . $destino);
 }
 

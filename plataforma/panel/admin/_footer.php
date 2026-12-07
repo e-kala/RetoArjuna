@@ -366,6 +366,7 @@
   })();
   </script>
   <?php endif; ?>
+  <?php if (is_file(__DIR__ . '/../../content/_tutoriales.php')) include __DIR__ . '/../../content/_tutoriales.php'; // tutoriales guiados también en el admin (audiencia «Solo admins») ?>
   <script src="../../content/session_watch.js?v=2" data-check-url="../../backend/session_check.php"<?php require_once __DIR__ . '/../../backend/sesion_borradores.php'; echo pf_session_watch_atributos(); ?>></script>
 </body>
 </html>

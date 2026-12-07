@@ -186,7 +186,7 @@ include __DIR__ . '/_header.php';
   <h1 class="h4">Usuarios</h1>
   <a href="usuario_form.php" class="btn btn-success btn-sm">+ Nuevo usuario</a>
 </div>
-<form method="get" class="mb-3 d-flex gap-2 flex-wrap" style="max-width:560px;">
+<form method="get" class="mb-3 d-flex gap-2 flex-wrap" style="max-width:560px;" id="usuariosBuscar">
   <input type="search" name="q" class="form-control" placeholder="Buscar por usuario o correo" value="<?= htmlspecialchars($busqueda) ?>" style="max-width:280px;" autocomplete="off">
   <input type="hidden" name="tipo" value="<?= htmlspecialchars($tipo) ?>">
   <button class="btn btn-outline-secondary">Buscar</button>

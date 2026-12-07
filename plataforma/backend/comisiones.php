@@ -1,7 +1,10 @@
 <?php
 
 /** Programa de promotores y comisiones. No mueve dinero: mantiene el libro
- * contable y el flujo de solicitudes para pagos manuales por SPEI. */
+ * contable y el flujo de solicitudes para pagos manuales por SPEI.
+ * La red de mercadeo (patrocinios, rangos y niveles 2–3) vive en red_mercadeo.php. */
+
+require_once __DIR__ . '/red_mercadeo.php';
 
 function comisiones_asegurar_esquema(mysqli $conn): void
 {
@@ -14,7 +17,7 @@ function comisiones_asegurar_esquema(mysqli $conn): void
         "CREATE TABLE IF NOT EXISTS comision_reglas (id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, tipo ENUM('curso','evento','producto','membresia') NOT NULL, item_id INT UNSIGNED NOT NULL, activo TINYINT(1) NOT NULL DEFAULT 1, porcentaje DECIMAL(5,2) NULL, UNIQUE KEY uq_comision_regla_item (tipo,item_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
         "CREATE TABLE IF NOT EXISTS comisiones (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, promotor_id INT UNSIGNED NOT NULL, comprador_id INT UNSIGNED NOT NULL, pago_id INT UNSIGNED NULL, membresia_suscripcion_id INT UNSIGNED NULL, tipo ENUM('curso','evento','producto','membresia') NOT NULL, item_id INT UNSIGNED NOT NULL, monto_base DECIMAL(10,2) NOT NULL, porcentaje DECIMAL(5,2) NOT NULL, monto_comision DECIMAL(10,2) NOT NULL, estado ENUM('esperando_pago','pendiente','disponible','solicitada','pagada','cancelada') NOT NULL DEFAULT 'esperando_pago', disponible_at DATETIME NULL, retiro_id BIGINT UNSIGNED NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, UNIQUE KEY uq_comisiones_pago (pago_id), UNIQUE KEY uq_comisiones_membresia (membresia_suscripcion_id), KEY idx_comisiones_promotor_estado (promotor_id,estado), CONSTRAINT fk_comisiones_promotor FOREIGN KEY (promotor_id) REFERENCES comision_promotores(id) ON DELETE CASCADE, CONSTRAINT fk_comisiones_comprador FOREIGN KEY (comprador_id) REFERENCES usuarios_perfil(id) ON DELETE CASCADE, CONSTRAINT fk_comisiones_pago FOREIGN KEY (pago_id) REFERENCES pagos(id) ON DELETE SET NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
         "ALTER TABLE comisiones ADD COLUMN IF NOT EXISTS membresia_suscripcion_id INT UNSIGNED NULL AFTER pago_id",
-        "ALTER TABLE comisiones ADD UNIQUE KEY IF NOT EXISTS uq_comisiones_membresia (membresia_suscripcion_id)",
+        // (El índice único por suscripción ahora es por suscripción+nivel: red_asegurar_esquema.)
         "CREATE TABLE IF NOT EXISTS comision_retiros (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, promotor_id INT UNSIGNED NOT NULL, monto DECIMAL(10,2) NOT NULL, estado ENUM('solicitado','pagado','rechazado') NOT NULL DEFAULT 'solicitado', referencia VARCHAR(190) NULL, comprobante_url VARCHAR(500) NULL, nota TEXT NULL, solicitado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, procesado_at DATETIME NULL, procesado_por INT UNSIGNED NULL, KEY idx_comision_retiros_estado (estado), KEY idx_comision_retiros_promotor (promotor_id), CONSTRAINT fk_comision_retiro_promotor FOREIGN KEY (promotor_id) REFERENCES comision_promotores(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
     ];
     foreach ($sql as $consulta) {
@@ -39,6 +42,7 @@ function comisiones_asegurar_esquema(mysqli $conn): void
     $regla=$conn->query("SELECT DELETE_RULE FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='comisiones' AND CONSTRAINT_NAME='fk_comisiones_pago'")->fetch_assoc();
     if(($regla['DELETE_RULE']??'')!=='SET NULL'){$conn->query('ALTER TABLE comisiones DROP FOREIGN KEY fk_comisiones_pago');$conn->query('ALTER TABLE comisiones ADD CONSTRAINT fk_comisiones_pago FOREIGN KEY (pago_id) REFERENCES pagos(id) ON DELETE SET NULL');}
     $listo = true;
+    red_asegurar_esquema($conn);
 }
 
 function comisiones_config(mysqli $conn): array
@@ -97,11 +101,26 @@ function comisiones_capturar_referencia(mysqli $conn): void
     setcookie('arjuna_ref',$valor,['expires'=>$vence,'path'=>'/','secure'=>!empty($_SERVER['HTTPS']),'httponly'=>true,'samesite'=>'Lax']);$_COOKIE['arjuna_ref']=$valor;
 }
 
-function comisiones_promotor_atribuido(mysqli $conn, int $compradorId): ?array
+/** Código de la cookie de referencia si está vigente y bien firmada. */
+function comisiones_ref_cookie_codigo(): ?string
 {
     $partes=explode('|',(string)($_COOKIE['arjuna_ref']??''));if(count($partes)!==3)return null;[$codigo,$vence,$firma]=$partes;$vence=(int)$vence;
     if($vence<time()||!hash_equals(comisiones_firma_referencia($codigo,$vence),$firma))return null;
-    $s=$conn->prepare("SELECT p.* FROM comision_promotores p JOIN comision_config c ON c.id=1 WHERE p.codigo=? AND p.estado='activo' AND p.usuario_id<>? AND c.activo=1");$s->bind_param('si',$codigo,$compradorId);$s->execute();$fila=$s->get_result()->fetch_assoc();$s->close();return $fila?:null;
+    return $codigo;
+}
+
+/**
+ * Quién cobra la venta directa: el promotor del enlace (cookie vigente) y, si
+ * no hay enlace y está activo «cliente permanente», el patrocinador del
+ * comprador en la red (red_mercadeo.php).
+ */
+function comisiones_promotor_atribuido(mysqli $conn, int $compradorId): ?array
+{
+    $codigo=comisiones_ref_cookie_codigo();
+    if($codigo!==null){$s=$conn->prepare("SELECT p.* FROM comision_promotores p JOIN comision_config c ON c.id=1 WHERE p.codigo=? AND p.estado='activo' AND p.usuario_id<>? AND c.activo=1");$s->bind_param('si',$codigo,$compradorId);$s->execute();$fila=$s->get_result()->fetch_assoc();$s->close();if($fila)return $fila;}
+    $cfg=comisiones_config($conn);if(!(int)$cfg['activo']||!(int)($cfg['red_activa']??0)||!(int)($cfg['cliente_permanente']??0))return null;
+    $patrocinador=red_patrocinador_id($conn,$compradorId);if(!$patrocinador||$patrocinador===$compradorId)return null;
+    $promotor=comisiones_obtener_o_crear_promotor($conn,$patrocinador);return ($promotor['estado']??'')==='activo'?$promotor:null;
 }
 
 function comisiones_regla(mysqli $conn, string $tipo, int $itemId): ?array
@@ -244,6 +263,7 @@ function comisiones_vincular_pago(mysqli $conn, int $pagoId): void
     $s=$conn->prepare("SELECT usuario_id,monto,modo,CASE WHEN curso_id IS NOT NULL THEN 'curso' WHEN evento_id IS NOT NULL THEN 'evento' ELSE 'producto' END tipo,COALESCE(curso_id,evento_id,producto_id) item_id FROM pagos WHERE id=?");$s->bind_param('i',$pagoId);$s->execute();$pago=$s->get_result()->fetch_assoc();$s->close();
     if(!$pago||$pago['modo']!=='live'||(float)$pago['monto']<=0)return;$promotor=comisiones_promotor_atribuido($conn,(int)$pago['usuario_id']);if(!$promotor)return;$pct=comisiones_porcentaje($conn,$pago['tipo'],(int)$pago['item_id']);if($pct===null||$pct<=0)return;$comision=round((float)$pago['monto']*$pct/100,2);
     $s=$conn->prepare("INSERT IGNORE INTO comisiones(promotor_id,comprador_id,pago_id,tipo,item_id,monto_base,porcentaje,monto_comision) VALUES(?,?,?,?,?,?,?,?)");$s->bind_param('iiisiddd',$promotor['id'],$pago['usuario_id'],$pagoId,$pago['tipo'],$pago['item_id'],$pago['monto'],$pct,$comision);$s->execute();$s->close();
+    red_generar_niveles($conn,'pago_id',$pagoId);
 }
 
 function comisiones_confirmar_pago(mysqli $conn, int $pagoId): void
@@ -260,6 +280,7 @@ function comisiones_confirmar_transaccion(mysqli $conn, string $transaccionId): 
 function comisiones_vincular_membresia(mysqli $conn, int $suscripcionId, float $monto): void
 {
     if($monto<=0)return;comisiones_asegurar_esquema($conn);$s=$conn->prepare('SELECT usuario_id,membresia_id,modo FROM membresia_suscripciones WHERE id=?');$s->bind_param('i',$suscripcionId);$s->execute();$sus=$s->get_result()->fetch_assoc();$s->close();if(!$sus||$sus['modo']!=='live')return;$promotor=comisiones_promotor_atribuido($conn,(int)$sus['usuario_id']);if(!$promotor)return;$pct=comisiones_porcentaje($conn,'membresia',(int)$sus['membresia_id']);if($pct===null||$pct<=0)return;$comision=round($monto*$pct/100,2);$tipo='membresia';$s=$conn->prepare("INSERT IGNORE INTO comisiones(promotor_id,comprador_id,membresia_suscripcion_id,tipo,item_id,monto_base,porcentaje,monto_comision) VALUES(?,?,?,?,?,?,?,?)");$s->bind_param('iiisiddd',$promotor['id'],$sus['usuario_id'],$suscripcionId,$tipo,$sus['membresia_id'],$monto,$pct,$comision);$s->execute();$s->close();
+    red_generar_niveles($conn,'membresia_suscripcion_id',$suscripcionId);
 }
 
 function comisiones_confirmar_membresia(mysqli $conn, int $suscripcionId): void

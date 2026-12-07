@@ -10,12 +10,15 @@ require_login('../index.php?action=ingreso');
 
 $usuario = current_user();
 $usuarioPerfilId = (int) $usuario['id'];
+red_asignar_desde_cookie($conn, $usuarioPerfilId); // registro con enlace de invitación → entra a la red (una vez por sesión)
 $notificacionesNoLeidas = notificaciones_no_leidas($usuarioPerfilId);
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', ['guardar_datos_comision','solicitar_retiro_comision'], true)) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', ['guardar_datos_comision','solicitar_retiro_comision','red_sumar_por_correo'], true)) {
     requerir_csrf_form();$accionComision=$_POST['accion'];$promotor=comisiones_obtener_o_crear_promotor($conn,$usuarioPerfilId);$mensaje='';$errorComision='';
     try {
-        if ($accionComision === 'guardar_datos_comision') {
+        if ($accionComision === 'red_sumar_por_correo') {
+            $nombreSumado=red_sumar_por_correo($conn,$usuarioPerfilId,(string)($_POST['correo']??''));$mensaje=$nombreSumado.' ya forma parte de tu equipo.';
+        } elseif ($accionComision === 'guardar_datos_comision') {
             $titular=trim((string)($_POST['titular']??''));$banco=trim((string)($_POST['banco']??''));$clabe=preg_replace('/\D+/','',(string)($_POST['clabe']??''));
             if($titular===''||$banco===''||($clabe===''&&empty($promotor['clabe_cifrada']))||($clabe!==''&&strlen($clabe)!==18))throw new RuntimeException('Captura titular, banco y una CLABE de 18 dígitos.');
             $cifrada=$clabe!==''?comisiones_cifrar($clabe):$promotor['clabe_cifrada'];$ultimos=$clabe!==''?substr($clabe,-4):$promotor['clabe_ultimos4'];$s=$conn->prepare('UPDATE comision_promotores SET titular=?,banco=?,clabe_cifrada=?,clabe_ultimos4=?,datos_validados_at=NULL,datos_validados_por=NULL WHERE id=?');$s->bind_param('ssssi',$titular,$banco,$cifrada,$ultimos,$promotor['id']);$s->execute();$s->close();$mensaje='Datos bancarios guardados de forma segura.';

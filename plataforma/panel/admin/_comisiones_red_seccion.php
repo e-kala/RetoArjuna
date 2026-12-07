@@ -97,9 +97,10 @@ $estadoTxt = ['esperando_pago' => 'esperando pago', 'pendiente' => 'en retenció
       <?= $arbolAdm ? '<div class="small">' . red_arbol_html($arbolAdm) . '</div>' : '<p class="small text-muted mb-0">Aún no tiene personas en su red.</p>' ?>
     </div>
   <?php endif; ?>
-  <h3 class="h6">Últimos cambios de patrocinio</h3>
-  <div class="table-responsive"><table class="table table-sm small"><thead><tr><th>Fecha</th><th>Persona</th><th>Antes</th><th>Ahora</th><th>Cómo</th><th>Hecho por</th></tr></thead><tbody>
-    <?php foreach ($redHistorial as $x): ?><tr><td><?= $h(date('d/m/Y H:i', strtotime((string) $x['created_at']))) ?></td><td><?= $h($x['usuario']) ?></td><td><?= $h($x['anterior'] ?: '—') ?></td><td><?= $h($x['nuevo'] ?: '— (quitado)') ?></td><td><?= $h($redOrigenTxt[$x['origen']] ?? $x['origen']) ?></td><td><?= $h($x['hecho'] ?: 'automático') ?></td></tr><?php endforeach; ?>
+  <h3 class="h6 mb-1">Historial: quién entró a la red de quién</h3>
+  <p class="small text-muted mb-2">Cada fila es un momento en que una persona quedó debajo de un patrocinador(a), o en que se le cambió o quitó. «El sistema» = la persona se registró con un enlace de invitación y entró sola, sin que nadie la asignara. Pulsa un nombre para ver su árbol.</p>
+  <div class="table-responsive"><table class="table table-sm small"><thead><tr><th>Fecha</th><th>Persona que entró</th><th>Patrocinador(a) antes</th><th>Patrocinador(a) ahora</th><th>Cómo entró</th><th>Quién lo hizo</th></tr></thead><tbody>
+    <?php foreach ($redHistorial as $x): ?><tr><td><?= $h(date('d/m/Y H:i', strtotime((string) $x['created_at']))) ?></td><td><?= $x['usuario'] !== null ? '<a href="?red_arbol=' . (int) $x['usuario_id'] . '#redPatro">' . $h($x['usuario']) . '</a>' : '<span class="text-muted">Cuenta eliminada</span>' ?></td><td><?= $h($x['anterior'] ?: '—') ?></td><td><?= !$x['nuevo_id'] ? '— (se quitó)' : ($x['nuevo'] !== null ? '<a href="?red_arbol=' . (int) $x['nuevo_id'] . '#redPatro">' . $h($x['nuevo']) . '</a>' : '<span class="text-muted">Cuenta eliminada</span>') ?></td><td><?= $h($redOrigenTxt[$x['origen']] ?? $x['origen']) ?></td><td><?= $h($x['hecho'] ?: 'El sistema, al registrarse') ?></td></tr><?php endforeach; ?>
     <?php if (!$redHistorial): ?><tr><td colspan="6" class="text-muted text-center">Sin cambios todavía.</td></tr><?php endif; ?>
   </tbody></table></div>
 </div></div></div>

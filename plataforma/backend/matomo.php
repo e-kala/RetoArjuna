@@ -18,11 +18,19 @@ function matomo_snippet(): void
     if (!defined('MATOMO_URL') || MATOMO_URL === '' || !defined('MATOMO_SITE_ID') || MATOMO_SITE_ID === '') {
         return;
     }
+    // Visitas que NO deben contar en la analítica: administradores y cuentas de prueba
+    // (incluido «Ver como cuenta de prueba»). A ese navegador se le deja además la cookie
+    // arjuna_sin_analitica (1 año) para que tampoco cuente cuando navega sin sesión.
+    if (matomo_excluir_visita()) {
+        echo "<script>document.cookie = 'arjuna_sin_analitica=1; path=/; max-age=31536000; SameSite=Lax';</script>\n";
+        return;
+    }
     $url = htmlspecialchars(MATOMO_URL, ENT_QUOTES);
     $siteId = htmlspecialchars(MATOMO_SITE_ID, ENT_QUOTES);
     ?>
     <!-- Matomo -->
     <script>
+      if (document.cookie.indexOf('arjuna_sin_analitica=1') === -1) {
       var _paq = window._paq = window._paq || [];
       _paq.push(['trackPageView']);
       _paq.push(['enableLinkTracking']);
@@ -33,9 +41,28 @@ function matomo_snippet(): void
         var d = document, g = d.createElement('script'), s = d.getElementsByTagName('script')[0];
         g.async = true; g.src = u + 'matomo.js'; s.parentNode.insertBefore(g, s);
       })();
+      }
     </script>
     <!-- End Matomo Code -->
     <?php
+}
+
+/** ¿La sesión actual es de un admin o de una cuenta de prueba? Sus visitas no van a Matomo. */
+function matomo_excluir_visita(): bool
+{
+    global $conn;
+    $id = (int) ($_SESSION['usuario_perfil_id'] ?? 0);
+    if ($id <= 0 || !($conn instanceof mysqli)) return false;
+    try {
+        $s = $conn->prepare('SELECT rol, es_prueba FROM usuarios_perfil WHERE id = ?');
+        $s->bind_param('i', $id);
+        $s->execute();
+        $u = $s->get_result()->fetch_assoc();
+        $s->close();
+    } catch (Throwable $e) {
+        return false;
+    }
+    return $u && ($u['rol'] === 'admin' || (int) $u['es_prueba'] === 1);
 }
 
 // ---------------------------------------------------------------------

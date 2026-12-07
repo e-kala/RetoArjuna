@@ -59,5 +59,81 @@ $rangosLista=red_rangos($conn);$pageTitle='Comisiones';include __DIR__.'/_header
   document.querySelectorAll('[data-copiar-clabe]').forEach(function(b){b.addEventListener('click',function(){navigator.clipboard.writeText(b.dataset.copiarClabe).then(function(){b.textContent='copiada';setTimeout(function(){b.textContent='copiar';},1500);}).catch(function(){b.textContent='selecciónala a mano';});});});
 })();
 </script>
+<script>
+// Secciones en tarjetas: cada .accordion-item de #comisionesAdmin se vuelve una tarjeta;
+// su contenido se muestra en un solo panel debajo, sin recargar. Sin JS queda el acordeón.
+// Los paneles conservan la clase «collapse show» (los partials abren el suyo por hash con
+// bootstrap.Collapse.show(), que así no hace nada); la visibilidad la manda `hidden`.
+(function () {
+  var acc = document.getElementById('comisionesAdmin');
+  if (!acc) return;
+  var info = {
+    conf: ['bi-sliders', 'Programa, % general, atribución, retención y retiro mínimo'],
+    ele: ['bi-grid-3x3-gap', 'Qué cursos, eventos y productos pueden promover'],
+    reg: ['bi-percent', 'Un % propio por contenido y su vigencia'],
+    redPlan: ['bi-diagram-3', 'Niveles 2 y 3, cliente permanente y rangos'],
+    redPatro: ['bi-people', 'Asignar patrocinador(a), árboles e historial'],
+    redVentas: ['bi-receipt', 'Ventas y comisiones, con filtro de ventas reales'],
+    ret: ['bi-bank', 'Solicitudes de pago por SPEI'],
+    pro: ['bi-person-badge', 'Rango, red y ventas de cada promotor']
+  };
+  var alias = { reglas: 'reg', elegibles: 'ele' };
+  var rejilla = document.createElement('div');
+  rejilla.className = 'row row-cols-2 row-cols-lg-4 g-2 g-md-3 mb-3';
+  rejilla.setAttribute('role', 'tablist');
+  rejilla.setAttribute('aria-label', 'Secciones de comisiones');
+  var marco = document.createElement('div');
+  marco.className = 'card border-0 shadow-sm mb-4';
+  var cuerpo = document.createElement('div');
+  cuerpo.className = 'card-body p-3 p-md-4';
+  marco.appendChild(cuerpo);
+  var tarjetas = [], paneles = [], inicial = null;
+
+  Array.prototype.forEach.call(acc.querySelectorAll(':scope > .accordion-item'), function (item) {
+    var boton = item.querySelector('.accordion-button'), panel = item.querySelector(':scope > .accordion-collapse');
+    if (!boton || !panel || !panel.id) return;
+    var id = panel.id, datos = info[id] || ['bi-folder2', ''];
+    // conf, ele y reg vienen abiertas siempre (diseño del acordeón); otra abierta por el servidor
+    // (tras guardar, buscar o filtrar en ella) es la que se muestra. Si no hay, Configuración.
+    if (panel.classList.contains('show') && ['conf', 'ele', 'reg'].indexOf(id) === -1) inicial = id;
+    var col = document.createElement('div'); col.className = 'col';
+    var t = document.createElement('button');
+    t.type = 'button'; t.id = 'tarjeta-' + id; t.className = 'card h-100 w-100 text-start border p-2 p-md-3 bg-body';
+    t.setAttribute('role', 'tab'); t.setAttribute('aria-controls', id); t.setAttribute('aria-selected', 'false');
+    t.innerHTML = '<span class="d-flex flex-column flex-md-row align-items-start gap-2 gap-md-3"><i class="bi ' + datos[0] + ' fs-4 text-warning" aria-hidden="true"></i>'
+      + '<span class="d-block"><span class="d-block fw-bold">' + boton.innerHTML + '</span>'
+      + (datos[1] ? '<span class="d-block small text-muted mt-1">' + datos[1] + '</span>' : '') + '</span></span>';
+    // Los textos secundarios del encabezado (p. ej. «2 elegibles · 0 excluidos») se ven igual en la tarjeta.
+    t.addEventListener('click', function () { abrir(id, true); });
+    col.appendChild(t); rejilla.appendChild(col); tarjetas.push(t);
+    panel.classList.add('show');
+    panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', t.id);
+    panel.hidden = true;
+    cuerpo.appendChild(panel); paneles.push(panel);
+  });
+  if (!tarjetas.length) return;
+  acc.hidden = true;
+  acc.parentNode.insertBefore(rejilla, acc);
+  acc.parentNode.insertBefore(marco, acc);
+
+  function abrir(id, desplazar) {
+    var hay = false;
+    paneles.forEach(function (p) { p.hidden = p.id !== id; if (p.id === id) hay = true; });
+    if (!hay) return;
+    marco.hidden = false;
+    tarjetas.forEach(function (t) {
+      var activa = t.getAttribute('aria-controls') === id;
+      t.setAttribute('aria-selected', activa ? 'true' : 'false');
+      // Estilo en línea: el tema del admin pisa border-warning de Bootstrap en .card.
+      t.style.borderColor = activa ? '#f7931e' : ''; t.style.boxShadow = activa ? '0 0 0 2px #f7931e' : ''; t.style.backgroundColor = activa ? 'rgba(247,147,30,.08)' : '';
+    });
+    try { history.replaceState(null, '', location.pathname + location.search + '#' + id); } catch (e) {}
+    if (desplazar) marco.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function desdeHash() { var h = location.hash.slice(1); h = alias[h] || h; if (h && document.getElementById(h) && info[h] !== undefined) { abrir(h, false); return true; } return false; }
+  window.addEventListener('hashchange', desdeHash);
+  if (!desdeHash()) abrir(inicial || 'conf', false);
+})();
+</script>
 </div></div>
 <?php include __DIR__.'/_footer.php';?>

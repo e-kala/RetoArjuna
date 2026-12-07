@@ -1,6 +1,6 @@
 <?php
 // «Mi red» dentro de Promueve y gana (panel/content/comisiones.php): rango y
-// avance, patrocinadora, enlace para invitar, sumar por correo exacto y el
+// avance, patrocinador(a) o «Líder pionero», enlace para invitar, sumar por correo exacto y el
 // árbol de 3 niveles. Lógica en backend/red_mercadeo.php.
 if (!(int) ($cfg['red_activa'] ?? 0) || !(int) $cfg['activo']) return;
 $redInfo = red_rango($conn, $usuarioPerfilId);
@@ -46,8 +46,12 @@ $redBarra = static function (string $etiqueta, float $valor, float $meta, bool $
     </div>
     <div class="col-lg-6">
       <div class="border rounded-3 p-3 h-100">
-        <div class="small text-muted">Tu patrocinadora</div>
-        <div class="fw-semibold mb-3"><?= $redPatro ? htmlspecialchars(red_nombre_usuario($conn, $redPatro)) : 'Sin patrocinadora' ?></div>
+        <?php if ($redPatro): ?>
+          <div class="small text-muted">Tu patrocinador(a)</div>
+          <div class="fw-semibold mb-3"><?= htmlspecialchars(red_nombre_usuario($conn, $redPatro)) ?></div>
+        <?php else: ?>
+          <div class="mb-3"><div class="h6 fw-bold mb-0">🌱 Líder pionero</div><div class="small text-muted">Iniciaste tu propia red: nadie te patrocina.</div></div>
+        <?php endif; ?>
         <label class="form-label small fw-semibold" for="redInvita">Enlace para invitar a tu equipo</label>
         <div class="input-group mb-1"><input id="redInvita" class="form-control" readonly value="<?= htmlspecialchars($redInvita) ?>"><button class="btn btn-dark" type="button" data-copiar-enlace="<?= htmlspecialchars($redInvita) ?>">Copiar</button></div>
         <p class="small text-muted">Quien se registre con este enlace entra directo a tu red.</p>

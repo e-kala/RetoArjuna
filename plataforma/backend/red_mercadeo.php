@@ -98,7 +98,7 @@ function red_asignar(mysqli $conn, int $usuarioId, ?int $patrocinadorId, string 
     $anterior = red_patrocinador_id($conn, $usuarioId, true);
     if ($anterior === $patrocinadorId) return;
     if ($patrocinadorId !== null) {
-        if ($patrocinadorId === $usuarioId) throw new RuntimeException('Una persona no puede ser su propia patrocinadora.');
+        if ($patrocinadorId === $usuarioId) throw new RuntimeException('Una persona no puede ser su propio patrocinador(a).');
         if (red_es_ancestro($conn, $usuarioId, $patrocinadorId)) throw new RuntimeException('No se puede: esa persona está debajo de ella en la red (se formaría un círculo).');
         $s = $conn->prepare('INSERT INTO red_patrocinios (usuario_id,patrocinador_id,origen,asignado_por) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE patrocinador_id=VALUES(patrocinador_id),origen=VALUES(origen),asignado_por=VALUES(asignado_por)');
         $s->bind_param('iisi', $usuarioId, $patrocinadorId, $origen, $hechoPor);
@@ -458,10 +458,10 @@ function red_admin_accion(mysqli $conn, string $accion, array $post, int $adminI
         $patrocinador = null;
         if ($texto !== '') {
             $patrocinador = red_resolver_usuario($conn, $texto);
-            if (!$patrocinador) throw new RuntimeException('No encontramos a la patrocinadora «' . $texto . '». Usa su correo, usuario o código de promotor.');
+            if (!$patrocinador) throw new RuntimeException('No encontramos al patrocinador(a) «' . $texto . '». Usa su correo, usuario o código de promotor.');
         }
         red_asignar($conn, $usuarioId, $patrocinador, 'admin', $adminId);
-        return $patrocinador ? 'Patrocinadora asignada: ' . red_nombre_usuario($conn, $patrocinador) . '.' : 'Se quitó el patrocinador.';
+        return $patrocinador ? 'Patrocinador(a) asignado(a): ' . red_nombre_usuario($conn, $patrocinador) . '.' : 'Se quitó el patrocinador(a).';
     }
     if ($accion === 'red_rango_minimo') {
         $promotorId = (int) ($post['promotor_id'] ?? 0);

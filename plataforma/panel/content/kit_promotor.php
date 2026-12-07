@@ -160,7 +160,9 @@ $kitEvento = kit_promotor_item($conn, $kitTipo, $kitEventoId);
     var t = texto();
     // Mismo formato que WhatsApp: *negritas* y _cursivas_.
     vista.innerHTML = esc(t).replace(/\*([^*\n]+)\*/g, '<strong>$1</strong>').replace(/(^|\s)_([^_\n]+)_/g, '$1<em>$2</em>');
-    wa.href = 'https://wa.me/?text=' + encodeURIComponent(t);
+    // api.whatsapp.com y no wa.me: la redirección de wa.me cambia los emojis
+    // por «�» (verificado: 🙌 llega como %EF%BF%BD) y en escritorio se pierde el formato.
+    wa.href = 'https://api.whatsapp.com/send?text=' + encodeURIComponent(t);
   }
   function avisar(msg, ok) {
     if (window.jQuery && jQuery.notify) jQuery.notify(msg, { className: ok ? 'success' : 'error', position: 'top center', autoHideDelay: 2500 });

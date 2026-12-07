@@ -83,7 +83,7 @@ function pf_compartir_boton(string $ruta, string $titulo, string $campana = '', 
     $texto = $titulo . ' — Reto Arjuna';
     $h = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES);
     $redes = [
-        ['whatsapp', 'WhatsApp', 'bi-whatsapp', static fn($u) => 'https://wa.me/?text=' . rawurlencode($texto . "\n" . $u)],
+        ['whatsapp', 'WhatsApp', 'bi-whatsapp', static fn($u) => 'https://api.whatsapp.com/send?text=' . rawurlencode($texto . "\n" . $u)],
         ['facebook', 'Facebook', 'bi-facebook', static fn($u) => 'https://www.facebook.com/sharer/sharer.php?u=' . rawurlencode($u)],
         ['x', 'X (Twitter)', 'bi-twitter-x', static fn($u) => 'https://x.com/intent/post?text=' . rawurlencode($texto) . '&url=' . rawurlencode($u)],
         ['telegram', 'Telegram', 'bi-telegram', static fn($u) => 'https://t.me/share/url?url=' . rawurlencode($u) . '&text=' . rawurlencode($texto)],

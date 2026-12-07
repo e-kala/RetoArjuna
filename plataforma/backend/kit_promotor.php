@@ -229,6 +229,18 @@ function kit_promotor_variables(mysqli $conn, array $it, string $enlace): array
     return $vars;
 }
 
+/**
+ * Nombre de archivo para los PDF del kit («Volante Reto Arjuna - Título.pdf»):
+ * sin caracteres que Windows/Android rechazan en nombres y con largo acotado.
+ * Se usa también como <title>, que es el nombre que propone el navegador al
+ * «Guardar como PDF» desde Imprimir.
+ */
+function kit_promotor_nombre_pdf(string $nombre): string
+{
+    $nombre = trim(preg_replace('~\s+~u', ' ', preg_replace('~[\\\\/:*?"<>|\x00-\x1F]+~u', ' ', $nombre) ?? '') ?? '');
+    return ($nombre !== '' ? rtrim(mb_substr($nombre, 0, 120), ' .-') : 'Reto Arjuna');
+}
+
 /** Sustituye variables y limpia separadores que quedaron vacíos («a ·  · b»). */
 function kit_promotor_render(string $cuerpo, array $vars): string
 {

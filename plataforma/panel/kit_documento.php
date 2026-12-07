@@ -42,13 +42,14 @@ $urlImg = static fn(string $r) => $r === '' ? '' : (preg_match('#^https?://#', $
 $imgRuta = $opc['imagen'] === 'ninguna' ? '' : ($opc['imagen'] !== '' ? $opc['imagen'] : (kit_promotor_landing($conn, $item, $vars)['imagen'] ?: (string) ($item['imagen_portada'] ?? '')));
 $imagen = $urlImg($imgRuta);
 $enlaceCorto = $vars['{enlace_corto}'];
+$nombrePdf = kit_promotor_nombre_pdf($titulo . ' - Reto Arjuna');
 ?><!doctype html>
 <html lang="es">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title><?= $h($titulo) ?></title>
+<title><?= $h($nombrePdf) ?></title>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <style>
   @page { size: letter; margin: 0.6in 0.75in 0.5in; }
@@ -58,6 +59,10 @@ $enlaceCorto = $vars['{enlace_corto}'];
   .acciones { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 16px; }
   .acciones button, .acciones a { border: 0; border-radius: 999px; padding: 10px 18px; font-weight: 700; font-size: 15px; cursor: pointer; text-decoration: none; }
   .btn-pdf { background: #171717; color: #fff; }
+  .btn-imprimir { background: #fff; color: #171717; border: 1px solid #171717 !important; }
+  .btn-pdf:disabled { opacity: .7; cursor: progress; }
+  .pdf-aviso { flex-basis: 100%; text-align: center; color: #9b1c1c; font-size: 14px; }
+  .pdf-aviso:empty { display: none; }
   .btn-volver { background: #fff; color: #171717; border: 1px solid #ccc !important; }
   .hoja { width: 8.5in; margin: 0 auto 24px; background: #fff; box-shadow: 0 10px 30px rgba(0,0,0,.15); }
   .portada { min-height: 10.2in; display: flex; flex-direction: column; background: #171717; color: #fff; break-after: page; }
@@ -89,6 +94,11 @@ $enlaceCorto = $vars['{enlace_corto}'];
   .pie { display: flex; align-items: center; gap: 12px; padding: 10px .75in; border-top: 2px solid #f6c500; font-size: 11px; color: #555; background: #fff; }
   .pie .kit-qr { width: .62in; height: .62in; padding: 0; }
   .pie b { color: #171717; }
+  /* Solo en el clon que captura «Descargar PDF» (assets/kit_pdf.js): ancho
+     carta; los márgenes de página y el pie repetido los pone el script. */
+  .pdf-captura .hoja { width: 8.5in; margin: 0; box-shadow: none; }
+  .pdf-captura .portada { min-height: 11in; }
+  .pdf-captura .cuerpo { padding: 0 .75in; }
   @media print {
     body { background: #fff; }
     .acciones { display: none; }
@@ -103,8 +113,10 @@ $enlaceCorto = $vars['{enlace_corto}'];
 </head>
 <body>
 <?php if (!$esPrevia): ?><div class="acciones">
-  <button type="button" class="btn-pdf" onclick="window.print()">⬇ Guardar como PDF / Imprimir</button>
+  <button type="button" class="btn-pdf" data-kit-pdf="documento" data-nombre="<?= $h($nombrePdf) ?>.pdf">⬇ Descargar PDF</button>
+  <button type="button" class="btn-imprimir" onclick="window.print()">🖨 Imprimir</button>
   <a class="btn-volver" href="dashboard.php?action=comisiones&amp;kit_tipo=<?= $h($item['_tipo']) ?>&amp;kit=<?= (int) $item['id'] ?>">← Volver al kit</a>
+  <div class="pdf-aviso" id="pdfAviso" role="status"></div>
 </div><?php endif; ?>
 <article class="hoja">
   <?php if ((int) $opc['portada']): ?>
@@ -145,5 +157,6 @@ $enlaceCorto = $vars['{enlace_corto}'];
   marcas.forEach(function (m) { m.innerHTML = svg; });
 })();
 </script>
+<?php if (!$esPrevia): ?><script src="<?= $h(rtrim(BASE_URL, '/')) ?>/assets/kit_pdf.js?v=1"></script><?php endif; ?>
 </body>
 </html>

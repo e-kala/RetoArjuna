@@ -44,12 +44,13 @@ $info = ['titular' => $vol['titular'], 'subtitulo' => $vol['subtitulo'], 'puntos
 $textos = ['chip' => $vol['chip']];
 $datos = $vol['datos'];
 $llamado = $vol['llamado'];
+$nombrePdf = kit_promotor_nombre_pdf('Volante Reto Arjuna - ' . $evento['titulo']);
 ?><!doctype html>
 <html lang="es">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Volante · <?= $h($evento['titulo']) ?></title>
+<title><?= $h($nombrePdf) ?></title>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <style>
   @page { size: letter; margin: 0; }
@@ -58,6 +59,10 @@ $llamado = $vol['llamado'];
   .acciones { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 16px; }
   .acciones button, .acciones a { border: 0; border-radius: 999px; padding: 10px 18px; font-weight: 700; font-size: 15px; cursor: pointer; text-decoration: none; }
   .btn-pdf { background: #171717; color: #fff; }
+  .btn-imprimir { background: #fff; color: #171717; border: 1px solid #171717 !important; }
+  .btn-pdf:disabled { opacity: .7; cursor: progress; }
+  .pdf-aviso { flex-basis: 100%; text-align: center; color: #9b1c1c; font-size: 14px; }
+  .pdf-aviso:empty { display: none; }
   .btn-volver { background: #fff; color: #171717; border: 1px solid #ccc !important; }
   .hoja { width: 8.5in; min-height: 11in; margin: 0 auto 24px; background: #fffaf0; display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(0,0,0,.15); overflow: hidden; }
   .portada { height: 3.6in; background: #171717 center/cover no-repeat; position: relative; }
@@ -82,6 +87,8 @@ $llamado = $vol['llamado'];
   .pie strong { display: block; font-size: 22px; margin-bottom: 4px; color: #f6c500; }
   .pie .enlace { font-size: 11px; word-break: break-all; opacity: .8; margin-top: 8px; }
   .pie .invita { font-size: 14px; margin-top: 6px; }
+  /* Solo en el clon que captura «Descargar PDF» (assets/kit_pdf.js). */
+  .pdf-captura .hoja { width: 8.5in; min-height: 11in; margin: 0; box-shadow: none; }
   @media print {
     body { background: #fff; }
     .acciones { display: none; }
@@ -93,8 +100,10 @@ $llamado = $vol['llamado'];
 </head>
 <body>
 <?php if (!$esPrevia): ?><div class="acciones">
-  <button type="button" class="btn-pdf" onclick="window.print()">⬇ Guardar como PDF / Imprimir</button>
+  <button type="button" class="btn-pdf" data-kit-pdf="volante" data-nombre="<?= $h($nombrePdf) ?>.pdf">⬇ Descargar PDF</button>
+  <button type="button" class="btn-imprimir" onclick="window.print()">🖨 Imprimir</button>
   <a class="btn-volver" href="dashboard.php?action=comisiones&amp;kit_tipo=<?= $tipo ?>&amp;kit=<?= $eventoId ?>">← Volver al kit</a>
+  <div class="pdf-aviso" id="pdfAviso" role="status"></div>
 </div><?php endif; ?>
 <article class="hoja">
   <div class="portada" style="<?= $imagen ? 'background-image:url(\'' . $h($imagen) . '\')' : 'background:linear-gradient(135deg,#171717,#5a4300)' ?>"><span class="chip"><?= $t($textos['chip']) ?></span></div>
@@ -131,5 +140,6 @@ $llamado = $vol['llamado'];
   document.querySelectorAll('.qr-inline').forEach(function (el) { el.innerHTML = svg; }); // {qr} dentro de los textos
 })();
 </script>
+<?php if (!$esPrevia): ?><script src="<?= $h(rtrim(BASE_URL, '/')) ?>/assets/kit_pdf.js?v=1"></script><?php endif; ?>
 </body>
 </html>

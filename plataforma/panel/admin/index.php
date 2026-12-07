@@ -18,7 +18,18 @@ $largo = strtotime($hasta) - strtotime($desde);
 $antDesde = date('Y-m-d H:i:s', strtotime($desde) - $largo);
 $antHasta = $desde;
 
-$REAL = "u.es_prueba = 0 AND u.rol <> 'admin'";
+// «Quién»: de quién se cuentan personas y dinero. Por defecto, usuarios reales. Un admin
+// cuenta como admin aunque su cuenta esté marcada de prueba (en producción lo están).
+$grupos = [
+    'reales' => ['Usuarios reales', "u.es_prueba = 0 AND u.rol <> 'admin'"],
+    'admins' => ['Administradores', "u.rol = 'admin'"],
+    'prueba' => ['Cuentas de prueba', "u.es_prueba = 1 AND u.rol <> 'admin'"],
+    'todos' => ['Todos', '1 = 1'],
+];
+$quien = (string) ($_GET['quien'] ?? 'reales');
+if (!isset($grupos[$quien])) $quien = 'reales';
+$REAL = $grupos[$quien][1];
+$SOLO_REALES = $grupos['reales'][1]; // pendientes de atención: siempre de personas reales
 $FECHA_PAGO = 'COALESCE(p.fecha_pago, p.fecha_validacion, p.created_at)';
 $VENTA = "p.estado = 'confirmado' AND p.modo = 'live' AND $REAL";
 
@@ -79,8 +90,8 @@ $memb = $conn->query("SELECT COUNT(DISTINCT s.usuario_id) miembros, COALESCE(SUM
 $totalReales = (int) $conn->query("SELECT COUNT(*) FROM usuarios_perfil u WHERE $REAL AND u.activo = 1")->fetch_row()[0];
 
 // Requiere atención (estado de hoy).
-$pendTransfer = (int) $conn->query("SELECT COUNT(*) FROM pagos p JOIN usuarios_perfil u ON u.id = p.usuario_id WHERE p.estado = 'pendiente' AND p.metodo_pago = 'transferencia' AND p.modo = 'live' AND $REAL")->fetch_row()[0];
-$pendMemb = (int) $conn->query("SELECT COUNT(*) FROM membresia_suscripciones s JOIN usuarios_perfil u ON u.id = s.usuario_id WHERE s.estado = 'pendiente' AND s.modo = 'live' AND s.metodo IN ('transferencia','manual') AND $REAL")->fetch_row()[0];
+$pendTransfer = (int) $conn->query("SELECT COUNT(*) FROM pagos p JOIN usuarios_perfil u ON u.id = p.usuario_id WHERE p.estado = 'pendiente' AND p.metodo_pago = 'transferencia' AND p.modo = 'live' AND $SOLO_REALES")->fetch_row()[0];
+$pendMemb = (int) $conn->query("SELECT COUNT(*) FROM membresia_suscripciones s JOIN usuarios_perfil u ON u.id = s.usuario_id WHERE s.estado = 'pendiente' AND s.modo = 'live' AND s.metodo IN ('transferencia','manual') AND $SOLO_REALES")->fetch_row()[0];
 $retiros = ['n' => 0, 'total' => 0];
 if ($conn->query("SHOW TABLES LIKE 'comision_retiros'")->num_rows) {
     $retiros = $conn->query("SELECT COUNT(*) n, COALESCE(SUM(monto),0) total FROM comision_retiros WHERE estado = 'solicitado'")->fetch_assoc();
@@ -118,6 +129,14 @@ $ultimos = $conn->query("SELECT p.monto, p.metodo_pago, $FECHA_PAGO fecha, u.use
     FROM pagos p JOIN usuarios_perfil u ON u.id = p.usuario_id LEFT JOIN cursos c ON c.id = p.curso_id LEFT JOIN eventos e ON e.id = p.evento_id LEFT JOIN productos pr ON pr.id = p.producto_id
     WHERE $VENTA ORDER BY fecha DESC LIMIT 8")->fetch_all(MYSQLI_ASSOC);
 
+// ¿De quién viene el dinero? Pagos confirmados del periodo por grupo y por modo (live = dinero
+// real; prueba = pagos de prueba de Stripe, que nunca se suman como ingreso).
+$desglose = ['reales' => [], 'admins' => [], 'prueba' => []];
+foreach ($filas("SELECT CASE WHEN u.rol = 'admin' THEN 'admins' WHEN u.es_prueba = 1 THEN 'prueba' ELSE 'reales' END g, p.modo, COUNT(*) n, COALESCE(SUM(p.monto),0) t
+    FROM pagos p JOIN usuarios_perfil u ON u.id = p.usuario_id WHERE p.estado = 'confirmado' AND $FECHA_PAGO >= ? AND $FECHA_PAGO < ? GROUP BY g, p.modo", $desde, $hasta) as $r) {
+    $desglose[$r['g']][$r['modo']] = ['n' => (int) $r['n'], 't' => (float) $r['t']];
+}
+
 $dinero = static fn(float $v, int $dec = 0): string => '$' . number_format($v, $dec);
 /** Variación contra el periodo anterior, como texto y signo. */
 $delta = static function (float $act, float $ant): array {
@@ -145,12 +164,19 @@ include __DIR__ . '/_header.php';
   <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-3">
     <div>
       <h1 class="h4 mb-1">Dashboard</h1>
-      <p class="text-muted small mb-0">Solo datos reales: sin cuentas de prueba ni de administración, y solo pagos reales confirmados. Comparado con los <?= $h(mb_strtolower($opcionesDias[$dias])) ?> anteriores.</p>
+      <p class="text-muted small mb-0"><?= $quien === 'reales' ? 'Solo usuarios reales: sin cuentas de prueba ni de administración.' : 'Mostrando: <strong>' . $h($grupos[$quien][0]) . '</strong>.' ?> Siempre solo pagos reales confirmados (nunca los de prueba de Stripe). Comparado con los <?= $h(mb_strtolower($opcionesDias[$dias])) ?> anteriores.</p>
     </div>
-    <div class="btn-group btn-group-sm" role="group" aria-label="Periodo">
-      <?php foreach ($opcionesDias as $n => $txt): ?>
-        <a href="?dias=<?= $n ?>" class="btn <?= $n === $dias ? 'btn-dark' : 'btn-outline-dark' ?>" <?= $n === $dias ? 'aria-current="true"' : '' ?>><?= $h($txt) ?></a>
-      <?php endforeach; ?>
+    <div class="d-flex flex-wrap gap-2">
+      <div class="btn-group btn-group-sm" role="group" aria-label="Quién">
+        <?php foreach ($grupos as $g => [$txt]): ?>
+          <a href="?dias=<?= $dias ?>&amp;quien=<?= $g ?>" class="btn <?= $g === $quien ? 'btn-warning' : 'btn-outline-secondary' ?>" <?= $g === $quien ? 'aria-current="true"' : '' ?>><?= $h($txt) ?></a>
+        <?php endforeach; ?>
+      </div>
+      <div class="btn-group btn-group-sm" role="group" aria-label="Periodo">
+        <?php foreach ($opcionesDias as $n => $txt): ?>
+          <a href="?dias=<?= $n ?>&amp;quien=<?= $quien ?>" class="btn <?= $n === $dias ? 'btn-dark' : 'btn-outline-dark' ?>" <?= $n === $dias ? 'aria-current="true"' : '' ?>><?= $h($txt) ?></a>
+        <?php endforeach; ?>
+      </div>
     </div>
   </div>
 
@@ -167,7 +193,7 @@ include __DIR__ . '/_header.php';
   $tarjetas = [
       ['Ingresos', $dinero($k['act']['ingresos']), $delta($k['act']['ingresos'], $k['ant']['ingresos']), 'Cursos, eventos y productos pagados'],
       ['Ventas', number_format($k['act']['ventas']), $delta($k['act']['ventas'], $k['ant']['ventas']), 'Ticket promedio ' . $dinero($ticket)],
-      ['Registros nuevos', number_format($k['act']['registros']), $delta($k['act']['registros'], $k['ant']['registros']), number_format($totalReales) . ' cuentas reales en total'],
+      ['Registros nuevos', number_format($k['act']['registros']), $delta($k['act']['registros'], $k['ant']['registros']), number_format($totalReales) . ' cuentas activas en «' . $grupos[$quien][0] . '»'],
       ['Usuarios activos', number_format($k['act']['activos']), $delta($k['act']['activos'], $k['ant']['activos']), 'Entraron al menos un día'],
       ['Miembros activos', number_format((int) $memb['miembros']), null, '≈ ' . $dinero((float) $memb['mensual']) . ' al mes (estimado) · ' . $k['act']['memb_nuevas'] . ' nuevas en el periodo'],
       ['Inscripciones', number_format($k['act']['inscripciones']), $delta($k['act']['inscripciones'], $k['ant']['inscripciones']), 'A cursos y eventos'],
@@ -187,6 +213,17 @@ include __DIR__ . '/_header.php';
       </div></div></div>
     <?php endforeach; ?>
   </div>
+
+  <div class="card border-0 shadow-sm mb-3"><div class="card-body">
+    <h2 class="h6 fw-bold mb-0">¿De quién viene el dinero?</h2>
+    <p class="small text-muted mb-2">Pagos confirmados del periodo por tipo de cuenta. Solo la columna «Dinero real» es ingreso; los pagos de prueba de Stripe no son dinero cobrado.</p>
+    <div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Cuentas</th><th class="text-end">Ventas</th><th class="text-end">Dinero real</th><th class="text-end">Pagos de prueba (Stripe)</th><th></th></tr></thead><tbody>
+      <?php $totN = 0; $totT = 0.0; foreach (['reales', 'admins', 'prueba'] as $g): $live = $desglose[$g]['live'] ?? ['n' => 0, 't' => 0.0]; $pr = $desglose[$g]['prueba'] ?? ['n' => 0, 't' => 0.0]; $totN += $live['n']; $totT += $live['t']; ?>
+        <tr<?= $g === $quien ? ' class="table-warning"' : '' ?>><td class="fw-semibold"><?= $h($grupos[$g][0]) ?></td><td class="text-end"><?= $live['n'] ?></td><td class="text-end fw-semibold"><?= $dinero($live['t'], 2) ?></td><td class="text-end text-muted"><?= $pr['n'] ? $pr['n'] . ' · ' . $dinero($pr['t'], 2) : '—' ?></td><td class="text-end"><?php if ($g !== $quien): ?><a href="?dias=<?= $dias ?>&amp;quien=<?= $g ?>" class="small">Ver solo estos</a><?php endif; ?></td></tr>
+      <?php endforeach; ?>
+      <tr class="border-top"><td class="fw-semibold">Total cobrado</td><td class="text-end"><?= $totN ?></td><td class="text-end fw-bold"><?= $dinero($totT, 2) ?></td><td></td><td class="text-end"><?php if ($quien !== 'todos'): ?><a href="?dias=<?= $dias ?>&amp;quien=todos" class="small">Ver todos</a><?php endif; ?></td></tr>
+    </tbody></table></div>
+  </div></div>
 
   <div class="row g-3 mb-3">
     <div class="col-lg-7"><div class="card border-0 shadow-sm h-100"><div class="card-body">
@@ -224,7 +261,7 @@ include __DIR__ . '/_header.php';
       <?php else: ?><p class="text-muted small mb-0">Aún no hay ventas reales en este periodo.</p><?php endif; ?>
     </div></div></div>
     <div class="col-lg-6"><div class="card border-0 shadow-sm h-100"><div class="card-body">
-      <div class="d-flex justify-content-between align-items-baseline mb-2"><h2 class="h6 fw-bold mb-0">Últimos pagos reales</h2><a href="pagos.php" class="small">Ver todos</a></div>
+      <div class="d-flex justify-content-between align-items-baseline mb-2"><h2 class="h6 fw-bold mb-0">Últimos pagos<?= $quien === 'reales' ? ' reales' : ' · ' . $h($grupos[$quien][0]) ?></h2><a href="pagos.php" class="small">Ver todos</a></div>
       <?php if ($ultimos): ?>
         <div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th class="d-none d-sm-table-cell">Fecha</th><th>Persona y contenido</th><th class="text-end">Monto</th></tr></thead><tbody>
           <?php foreach ($ultimos as $r): ?><tr><td class="text-nowrap small d-none d-sm-table-cell"><?= $h(date('d/m/y', strtotime((string) $r['fecha']))) ?></td><td><?= $h($r['username_cache']) ?><div class="small text-muted"><?= $h($r['nombre']) ?> · <?= $r['metodo_pago'] === 'stripe' ? 'tarjeta' : 'transferencia' ?></div></td><td class="text-end fw-semibold text-nowrap"><?= $dinero((float) $r['monto'], 2) ?></td></tr><?php endforeach; ?>

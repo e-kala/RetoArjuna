@@ -53,9 +53,9 @@ $redBarra = static function (string $etiqueta, float $valor, float $meta, bool $
           <div class="mb-3"><div class="h6 fw-bold mb-0">🌱 Líder pionero</div><div class="small text-muted">Iniciaste tu propia red: nadie te patrocina.</div></div>
         <?php endif; ?>
         <label class="form-label small fw-semibold" for="redInvita">Enlace para invitar a tu equipo</label>
-        <div class="input-group mb-1"><input id="redInvita" class="form-control" readonly value="<?= htmlspecialchars($redInvita) ?>"><button class="btn btn-dark" type="button" data-copiar-enlace="<?= htmlspecialchars($redInvita) ?>">Copiar</button></div>
+        <div class="input-group mb-1" id="redInvitaGrupo"><input id="redInvita" class="form-control" readonly value="<?= htmlspecialchars($redInvita) ?>"><button class="btn btn-dark" type="button" data-copiar-enlace="<?= htmlspecialchars($redInvita) ?>">Copiar</button></div>
         <p class="small text-muted">Quien se registre con este enlace entra directo a tu red.</p>
-        <form method="post" data-ajax-form class="mb-0"><?= csrf_field() ?><input type="hidden" name="accion" value="red_sumar_por_correo">
+        <form id="redSumarCorreo" method="post" data-ajax-form class="mb-0"><?= csrf_field() ?><input type="hidden" name="accion" value="red_sumar_por_correo">
           <label class="form-label small fw-semibold" for="redCorreo">¿Se registró sin tu enlace? Súmala con su correo</label>
           <div class="input-group"><input type="email" class="form-control" id="redCorreo" name="correo" placeholder="correo exacto con el que se registró" required autocomplete="off"><button class="btn btn-outline-dark">Sumar</button></div>
           <div class="form-text">Solo funciona con el correo completo y si la persona aún no está en otro equipo. Le llegará un aviso.</div>
@@ -63,10 +63,12 @@ $redBarra = static function (string $etiqueta, float $valor, float $meta, bool $
       </div>
     </div>
   </div>
+  <div id="redEquipo">
   <h4 class="h6 mt-4 mb-2">Tu equipo <span class="text-muted fw-normal">(<?= (int) $redMes['red_total'] ?> persona<?= (int) $redMes['red_total'] === 1 ? '' : 's' ?> en 3 niveles)</span></h4>
   <?php if ($redArbol): ?>
     <div class="small"><?= red_arbol_html($redArbol) ?></div>
   <?php else: ?>
     <p class="text-muted small mb-0">Aún no tienes personas en tu red. Comparte tu enlace de invitación para empezar.</p>
   <?php endif; ?>
+  </div>
 </div></div>

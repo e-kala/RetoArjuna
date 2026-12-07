@@ -100,6 +100,18 @@ function tutoriales_sembrar(mysqli $conn): void
                 ['', 'Ya puedes compartir tu primer contenido', 'Abre un kit, elige un mensaje y envíalo por WhatsApp. Cada compra con tu enlace suma a tus comisiones.', '', ''],
             ],
         ],
+        'mi-red' => [
+            'version' => 1,
+            'titulo' => 'Mi red: quién se unió con tu enlace', 'pagina' => 'panel/dashboard.php?action=comisiones&kit=!', 'audiencia' => 'promotores', 'auto' => 0,
+            'descripcion' => 'Para enviar a promotores por enlace: dónde ver a las personas que se registraron con su invitación (Mi red → Tu equipo), cómo invitar y cómo sumar a quien se registró sin el enlace.',
+            'mensaje_sin_pasos' => 'La sección «Mi red» aún no está disponible en tu cuenta.',
+            'pasos' => [
+                ['#comisionesRed', '🌱 Tu red', 'Aquí ves tu rango, tus ventas y, sobre todo, <b>a las personas que se unieron contigo</b>.', 'top', ''],
+                ['#redEquipo', '👥 Tu equipo', 'Cada persona que se registró con tu enlace aparece aquí con su nombre, correo, fecha en que se unió, cómo entró y lo que lleva vendido en el mes.<br><b>Nivel 1</b> = la invitaste tú; <b>nivel 2 y 3</b> = las invitó alguien de tu equipo. Toca a una persona con número para ver a quién invitó ella.', 'top', ''],
+                ['#redInvitaGrupo', '🔗 Tu enlace de invitación', 'Comparte este enlace: quien se registre con él entra directo a tu equipo. Pulsa <b>Copiar</b> y envíalo por WhatsApp.', 'bottom', ''],
+                ['#redSumarCorreo', '✉️ ¿Alguien se registró sin tu enlace?', 'Escribe el <b>correo exacto</b> con el que se registró y pulsa <b>Sumar</b>. Funciona solo si esa persona aún no está en otro equipo.', 'top', ''],
+            ],
+        ],
         'kit-promotor' => [
             'version' => 1,
             'titulo' => 'Tu kit de promotor', 'pagina' => 'panel/dashboard.php?action=comisiones&kit=*', 'audiencia' => 'todos', 'auto' => 1,

@@ -234,6 +234,25 @@ function tutorial_coincide_pagina(string $pagina, string $rutaActual, array $get
     return true;
 }
 
+/**
+ * Enlace completo (con dominio) para mandar a las personas y que se les abra
+ * el recorrido. $pagina = una URL concreta pegada por el admin; vacía = el
+ * patrón del tutorial. Devuelve '' si no se puede armar: sin página, o un patrón con «*»
+ * (p. ej. kit=*), que necesita la URL de una página concreta.
+ * Páginas del panel (piden sesión): pasa por el ingreso con volver=, así llega
+ * al recorrido tenga o no sesión abierta (FLUJO_SESION_REDIRECCIONES.md). Las
+ * públicas van directo, sin obligar a entrar.
+ */
+function tutorial_enlace_compartir(array $t, string $pagina = ''): string
+{
+    $pagina = preg_replace('~([?&])sesion=[^&]*&?~', '$1', tutorial_normalizar_pagina($pagina !== '' ? $pagina : (string) $t['pagina']));
+    $destino = tutorial_enlace(['slug' => (string) $t['slug'], 'pagina' => rtrim((string) $pagina, '?&')]);
+    if ($destino === '') return '';
+    $sitio = rtrim(SITE_URL, '/');
+    if (!str_starts_with($destino, 'panel/')) return $sitio . '/' . $destino;
+    return $sitio . '/index.php?action=ingreso&volver=' . rawurlencode(rtrim(BASE_URL, '/') . '/' . $destino);
+}
+
 function tutorial_usuario_en_audiencia(mysqli $conn, string $audiencia, ?array $usuario): bool
 {
     if ($audiencia === 'todos') return true;

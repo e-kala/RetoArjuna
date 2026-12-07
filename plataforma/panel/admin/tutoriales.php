@@ -88,6 +88,21 @@ if ($editarId === 'nuevo') {
     if ($tut) $pasos = tutorial_pasos($conn, (int) $tut['id']);
 }
 $lista = $tut ? [] : tutoriales_listar($conn);
+// «Enlace para compartir» (tutorial_enlace_compartir): el del patrón del tutorial o, si el
+// admin pega una página concreta (patrón con «*» como kit=*, o tutorial sin página), el de esa.
+$enlacePegado = trim((string) ($_GET['enlace_pagina'] ?? ''));
+$enlaceTut = '';
+$enlaceAviso = '';
+if ($tut && (int) $tut['id']) {
+    $enlaceTut = tutorial_enlace_compartir($tut, $enlacePegado);
+    if ($enlacePegado !== '' && $tut['pagina'] !== '') {
+        $pegada = parse_url(tutorial_normalizar_pagina($enlacePegado));
+        parse_str((string) ($pegada['query'] ?? ''), $pegadaGet);
+        if (!tutorial_coincide_pagina((string) $tut['pagina'], (string) ($pegada['path'] ?? ''), $pegadaGet)) {
+            $enlaceAviso = 'Esa página no corresponde a la del tutorial («' . $tut['pagina'] . '»): el recorrido podría no encontrar sus pasos.';
+        }
+    }
+}
 // URL para «Probar»: sin los parámetros-patrón «!»; con «*» (p. ej. kit=*) no hay una página única → ''.
 $urlPagina = static function (string $p, array $extra = []): string {
     if ($p === '') return '';
@@ -112,7 +127,16 @@ include __DIR__ . '/_header.php';
       <?php foreach ($lista as $t): $av = tutorial_avisar($conn, $t); $pend = $av['audiencia'] - $av['ya_avisados']; ?>
         <tr>
           <td><a href="tutoriales.php?id=<?= (int) $t['id'] ?>" class="fw-semibold"><?= $h($t['titulo']) ?></a>
-            <div class="text-muted"><code><?= $h($t['slug']) ?></code> <?= (int) $t['activo'] ? '<span class="badge bg-success">Activo</span>' : '<span class="badge bg-secondary">Inactivo</span>' ?> <?= (int) $t['auto'] ? '<span class="badge bg-info text-dark">Automático</span>' : '' ?></div></td>
+            <div class="text-muted"><code><?= $h($t['slug']) ?></code> <?= (int) $t['activo'] ? '<span class="badge bg-success">Activo</span>' : '<span class="badge bg-secondary">Inactivo</span>' ?> <?= (int) $t['auto'] ? '<span class="badge bg-info text-dark">Automático</span>' : '' ?></div>
+            <?php $enlaceFila = tutorial_enlace_compartir($t); ?>
+            <div class="mt-1">
+              <?php if ($enlaceFila !== ''): ?>
+                <button type="button" class="btn btn-sm btn-outline-dark" data-tut-copiar="<?= $h($enlaceFila) ?>" title="<?= $h($enlaceFila) ?>" aria-label="Copiar el enlace para compartir «<?= $h($t['titulo']) ?>»"><i class="bi bi-link-45deg"></i> Copiar enlace</button>
+              <?php else: ?>
+                <a href="tutoriales.php?id=<?= (int) $t['id'] ?>#enlace" class="small"><i class="bi bi-link-45deg"></i> Armar enlace para compartir (necesita una página concreta)</a>
+              <?php endif; ?>
+              <?php if (!(int) $t['activo']): ?><div class="small text-danger">Inactivo: el enlace no abre el recorrido hasta activarlo.</div><?php endif; ?>
+            </div></td>
           <td><?= $t['pagina'] !== '' ? '<code>' . $h($t['pagina']) . '</code>' : '<span class="text-muted">Varias (se lanza con un enlace)</span>' ?></td>
           <td><?= $h(TUTORIAL_AUDIENCIAS[$t['audiencia']] ?? $t['audiencia']) ?></td>
           <td class="text-center"><?= (int) $t['pasos'] ?></td>
@@ -129,6 +153,21 @@ include __DIR__ . '/_header.php';
   </table></div>
 <?php else: ?>
   <a href="tutoriales.php" class="d-inline-block mb-2">&larr; Todos los tutoriales</a>
+  <?php if ((int) $tut['id']): ?>
+  <div class="card p-3 mb-3" id="enlace">
+    <h2 class="h6 fw-bold mb-1"><i class="bi bi-link-45deg"></i> Enlace para compartir</h2>
+    <p class="small text-muted mb-2">Mándalo por WhatsApp o correo: abre la página y lanza el recorrido. Si la persona no ha iniciado sesión, primero entra y después llega directo al recorrido.</p>
+    <?php if ($enlaceTut !== ''): ?>
+      <div class="input-group input-group-sm mb-2"><input class="form-control" readonly value="<?= $h($enlaceTut) ?>" aria-label="Enlace para compartir"><button type="button" class="btn btn-dark" data-tut-copiar="<?= $h($enlaceTut) ?>"><i class="bi bi-clipboard"></i> Copiar enlace</button></div>
+      <?php if ($enlacePegado !== ''): ?><div class="small text-muted mb-2">Enlace para la página que pegaste. <a href="tutoriales.php?id=<?= (int) $tut['id'] ?>#enlace">Volver al enlace general</a></div><?php endif; ?>
+    <?php else: ?>
+      <div class="alert alert-light border small py-2 mb-2"><?= $tut['pagina'] === '' ? 'Este tutorial no tiene una página fija: pega abajo la página donde quieres que se abra (por ejemplo, la de un curso o evento).' : 'La página de este tutorial depende de lo que se abra (<code>' . $h($tut['pagina']) . '</code>): pega abajo una página concreta, por ejemplo el kit de un evento.' ?></div>
+    <?php endif; ?>
+    <?php if ($enlaceAviso !== ''): ?><div class="alert alert-warning small py-2 mb-2"><?= $h($enlaceAviso) ?></div><?php endif; ?>
+    <?php if (!(int) $tut['activo']): ?><div class="alert alert-danger small py-2 mb-2">El tutorial está inactivo: el enlace no abrirá el recorrido hasta que lo actives.</div><?php endif; ?>
+    <form method="get" action="tutoriales.php#enlace" class="d-flex flex-wrap gap-2"><input type="hidden" name="id" value="<?= (int) $tut['id'] ?>"><input class="form-control form-control-sm" style="flex:1 1 18rem" name="enlace_pagina" value="<?= $h($enlacePegado) ?>" placeholder="Opcional: pega la URL de una página concreta (cópiala de la barra del navegador)" aria-label="URL de una página concreta"><button class="btn btn-sm btn-outline-dark">Armar enlace</button></form>
+  </div>
+  <?php endif; ?>
   <form method="post" id="tutForm" class="row g-3">
     <?= csrf_field() ?><input type="hidden" name="accion" value="guardar"><input type="hidden" name="id" value="<?= (int) $tut['id'] ?>">
     <div class="col-lg-5">
@@ -231,4 +270,19 @@ include __DIR__ . '/_header.php';
   })();
   </script>
 <?php endif; ?>
+<script>
+// «Copiar enlace» de los tutoriales (lista y tarjeta «Enlace para compartir»).
+document.querySelectorAll('[data-tut-copiar]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var orig = b.innerHTML;
+    navigator.clipboard.writeText(b.dataset.tutCopiar).then(function () {
+      b.innerHTML = '<i class="bi bi-check2"></i> Copiado';
+      setTimeout(function () { b.innerHTML = orig; }, 1600);
+    }).catch(function () {
+      var campo = b.parentNode.querySelector('input'); if (campo) { campo.select(); }
+      b.textContent = 'Selecciónalo y cópialo';
+    });
+  });
+});
+</script>
 <?php include __DIR__ . '/_footer.php'; ?>

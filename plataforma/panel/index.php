@@ -40,16 +40,19 @@ if (!$esAdmin && $action === 'inicio') {
 }
 
 if ($esAdmin && $action === 'inicio') {
-    $totalUsuarios = (int) $conn->query('SELECT COUNT(*) AS n FROM usuarios_perfil')->fetch_assoc()['n'];
-    $usuariosActivos = (int) $conn->query('SELECT COUNT(*) AS n FROM usuarios_perfil WHERE activo = 1')->fetch_assoc()['n'];
+    // Solo datos reales (como el Dashboard): sin cuentas de prueba ni de administración, solo pagos live.
+    $real = "es_prueba = 0 AND rol <> 'admin'";
+    $realU = "u.es_prueba = 0 AND u.rol <> 'admin'";
+    $totalUsuarios = (int) $conn->query("SELECT COUNT(*) AS n FROM usuarios_perfil WHERE $real")->fetch_assoc()['n'];
+    $usuariosActivos = (int) $conn->query("SELECT COUNT(*) AS n FROM usuarios_perfil WHERE $real AND activo = 1")->fetch_assoc()['n'];
     $totalCursos = (int) $conn->query('SELECT COUNT(*) AS n FROM cursos')->fetch_assoc()['n'];
     $cursosPublicados = (int) $conn->query('SELECT COUNT(*) AS n FROM cursos WHERE activo = 1')->fetch_assoc()['n'];
     // Solo transferencias — un pago con tarjeta "pendiente" es un intento
     // incompleto, no algo que espere una decisión del admin (ver pestaña
     // "Incompletos" de pagos.php).
-    $pagosPendientes = (int) $conn->query("SELECT COUNT(*) AS n FROM pagos WHERE estado = 'pendiente' AND metodo_pago = 'transferencia'")->fetch_assoc()['n'];
-    $pagosConfirmados = (int) $conn->query("SELECT COUNT(*) AS n FROM pagos WHERE estado = 'confirmado'")->fetch_assoc()['n'];
-    $miembrosActivos = (int) $conn->query("SELECT COUNT(*) AS n FROM membresia_suscripciones WHERE estado = 'activa' AND (periodo_actual_fin IS NULL OR periodo_actual_fin >= NOW())")->fetch_assoc()['n'];
+    $pagosPendientes = (int) $conn->query("SELECT COUNT(*) AS n FROM pagos p JOIN usuarios_perfil u ON u.id = p.usuario_id WHERE p.estado = 'pendiente' AND p.metodo_pago = 'transferencia' AND p.modo = 'live' AND $realU")->fetch_assoc()['n'];
+    $pagosConfirmados = (int) $conn->query("SELECT COUNT(*) AS n FROM pagos p JOIN usuarios_perfil u ON u.id = p.usuario_id WHERE p.estado = 'confirmado' AND p.modo = 'live' AND $realU")->fetch_assoc()['n'];
+    $miembrosActivos = (int) $conn->query("SELECT COUNT(DISTINCT s.usuario_id) AS n FROM membresia_suscripciones s JOIN usuarios_perfil u ON u.id = s.usuario_id WHERE s.estado = 'activa' AND s.modo = 'live' AND (s.periodo_actual_fin IS NULL OR s.periodo_actual_fin >= NOW()) AND $realU")->fetch_assoc()['n'];
 
     $pctUsuariosActivos = $totalUsuarios > 0 ? (int) round($usuariosActivos / $totalUsuarios * 100) : 0;
     $pctCursosPublicados = $totalCursos > 0 ? (int) round($cursosPublicados / $totalCursos * 100) : 0;

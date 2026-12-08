@@ -64,7 +64,7 @@ $errorRefFooter = preg_match('/^E-\d{6}-[A-Z0-9]{4}$/', (string) ($_GET['error_r
       <a href="https://www.tiktok.com/@krishnaenmexico/" target="_blank" rel="noopener" aria-label="TikTok">TikTok</a>
       <a href="https://www.youtube.com/@krishnawestmexico" target="_blank" rel="noopener" aria-label="YouTube">YouTube</a>
     </div>
-    <p class="pf-footer-copy small mb-1" style="max-width:640px;margin-inline:auto;">Academia Arjuna, hogar del Reto Arjuna, es un espacio de Krishna West México para aplicar la sabiduría de la Bhagavad Gita y las enseñanzas de Sri Krishna a la vida diaria.</p>
+    <p class="pf-footer-copy small mb-1" style="max-width:640px;margin-inline:auto;text-align:center;">Academia Arjuna, hogar del Reto Arjuna, es un espacio de Krishna West México para aplicar la sabiduría de la Bhagavad Gita y las enseñanzas de Sri Krishna a la vida diaria.</p>
     <p class="pf-footer-copy">&copy; <?= date('Y') ?> Academia Arjuna · arjuna.mx</p>
   </div>
 </footer>

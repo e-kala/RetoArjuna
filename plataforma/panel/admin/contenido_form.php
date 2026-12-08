@@ -810,7 +810,7 @@ include __DIR__ . '/_header.php';
      curso/evento. Reusa procesar_subida_imagen() (uploads.php) para las
      imágenes que se insertan dentro del contenido — mismo subdir
      "contenido" para todas, sin importar si es curso o evento. -->
-<script src="../../assets/pf_editor.js?v=29"></script>
+<script src="../../assets/pf_editor.js?v=30"></script>
 <script>
   const contenidosSugeribles = {curso: <?=json_encode($cursosSugeribles)?>, evento: <?=json_encode($eventosSugeribles)?>};
   const sugeridoInicial = <?=json_encode($sugerenciaActual)?>;

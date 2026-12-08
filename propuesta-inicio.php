@@ -47,7 +47,7 @@ $faq = [
     ['¿Cómo puedo empezar?', 'Crea tu cuenta gratis o inicia sesión si ya tienes una. En Mi espacio puedes elegir tu punto de partida o continuar las experiencias en las que ya participas.'],
     ['¿Cuánto cuesta?', 'Crear tu cuenta es gratis. Consulta la información de cada curso, encuentro o membresía para conocer su precio o aportación, cuando corresponda, y lo que incluye.'],
     ['¿Es en línea o presencial?', 'Academia Arjuna reúne experiencias educativas en línea y presenciales. Actualmente puedes participar en cursos a tu ritmo y encuentros en línea; estamos preparando actividades presenciales en distintas localidades. Consulta la modalidad, las fechas y la sede, cuando corresponda, en la información de cada actividad.'],
-    ['¿Quién facilita las experiencias?', 'Srivas, Krishna y Nimai forman parte del equipo de facilitadores de Academia Arjuna.'],
+    ['¿Quién facilita las experiencias?', 'Srivas, Krishna, Nimai y Alaksya forman parte del equipo de facilitadores de Academia Arjuna.'],
     ['¿Qué tipo de espacio es Academia Arjuna?', 'Es un espacio para estudiar, reflexionar y practicar ideas de la Bhagavad-gita en la vida diaria, abierto a personas con distintos intereses y experiencias.'],
     ['¿Puedo participar independientemente de mis creencias?', 'Sí. Academia Arjuna está abierta a personas con distintas creencias. Te invitamos a conocer y practicar las enseñanzas de Krishna en la Bhagavad-gita, sin importar tu afiliación religiosa y sin necesidad de pertenecer a una religión determinada.'],
     ['¿Qué es la Membresía Camino Arjuna?', 'Es una opción para dar continuidad a tu práctica en comunidad, compartir experiencias y participar en encuentros con acompañamiento. Conoce sus condiciones y lo que incluye en la sección de la membresía.'],
@@ -259,14 +259,15 @@ $faq = [
     <div class="container py-4">
       <div class="text-center mb-5">
         <h2 class="fw-bold">No caminas solo</h2>
-        <p class="text-muted">Conoce a los cofundadores de Academia Arjuna.</p>
+        <p class="text-muted">Conoce al equipo de Academia Arjuna.</p>
       </div>
-      <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-4">
+      <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-xl-5 g-4 justify-content-center">
         <?php foreach ([
           ['team-1-192.webp', 'Srivas', 'Cofundador, Director general y Facilitador'],
           ['team-3-192.webp', 'Krishna', 'Cofundador y Facilitador'],
           ['team-2-192.webp', 'Nimai', 'Cofundador y Facilitador'],
           ['team-4-192.webp', 'Eka', 'Cofundador · Desarrollo web'],
+          ['team-5-192.webp', 'Alaksya', 'Mentora y facilitadora'],
         ] as [$img, $nom, $rol]): ?>
           <div class="col">
             <div class="card h-100 border-0 shadow-sm text-center p-3"><div class="card-body">

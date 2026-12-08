@@ -107,6 +107,7 @@ window.PfEditor = (function () {
       .pf-editor-superficie:empty::before { content: attr(data-placeholder); color:#999; pointer-events:none; }
       .pf-editor-superficie p { margin:0 0 10px; }
       .pf-editor-superficie img { max-width:100%; border-radius:6px; display:block; margin:6px 0; }
+      .pf-editor-subiendo { display:inline-block; padding:4px 10px; margin:4px 0; border-radius:6px; background:#fff7e0; color:#7a5200; font-size:.9em; }
       .pf-editor-superficie iframe { max-width:100%; width:100%; aspect-ratio:16/9; border:none; border-radius:6px; margin:6px 0; }
       .pf-editor-superficie blockquote { margin:0 0 10px; padding:4px 14px; border-left:3px solid #ccc; color:#555; }
       .pf-editor-superficie pre { background:#f4f4f4; border-radius:6px; padding:10px 12px; overflow-x:auto; }
@@ -903,27 +904,83 @@ window.PfEditor = (function () {
       return res.json();
     }
 
-    function insertarImagenPorBoton() {
+    // Las fotos del celular pesan 3–12 MB y miden 4000+ px: se reducen en el
+    // navegador (lado mayor 1920 px, JPEG 0.85) antes de subirlas, así entran
+    // en el límite de 5 MB del servidor y cargan rápido en el foro. El
+    // navegador ya aplica la orientación EXIF al decodificar, y al re-codificar
+    // en canvas se descartan los metadatos (incluida la ubicación GPS). GIF se
+    // deja intacto (perdería la animación); si no se puede decodificar (p.ej.
+    // HEIC en un navegador sin soporte) se manda el original.
+    async function reducirImagen(archivo) {
+      const LADO_MAX = 1920;
+      if (!/^image\/(jpeg|png|webp)$/.test(archivo.type || '')) return archivo;
+      let fuente;
+      try {
+        fuente = await createImageBitmap(archivo, { imageOrientation: 'from-image' });
+      } catch (e) {
+        return archivo;
+      }
+      const escala = Math.min(1, LADO_MAX / Math.max(fuente.width, fuente.height));
+      if (escala === 1 && archivo.size <= 1.5 * 1024 * 1024) { fuente.close && fuente.close(); return archivo; }
+      const lienzo = document.createElement('canvas');
+      lienzo.width = Math.round(fuente.width * escala);
+      lienzo.height = Math.round(fuente.height * escala);
+      const ctx = lienzo.getContext('2d');
+      // PNG con transparencia: fondo blanco en vez de negro al pasar a JPEG.
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, lienzo.width, lienzo.height);
+      ctx.drawImage(fuente, 0, 0, lienzo.width, lienzo.height);
+      fuente.close && fuente.close();
+      const blob = await new Promise(function (ok) { lienzo.toBlob(ok, 'image/jpeg', 0.85); });
+      if (!blob || blob.size >= archivo.size) return archivo;
+      return new File([blob], (archivo.name || 'foto').replace(/\.[^.]*$/, '') + '.jpg', { type: 'image/jpeg' });
+    }
+
+    // Botón 🖼 (elegir archivo) y 📷 (tomar foto: abre la cámara trasera en
+    // celular). Mientras sube se ve «Subiendo foto…» donde estaba el cursor
+    // —el selector de archivos/cámara le quita el foco al editor, por eso se
+    // guarda el rango antes— y cuenta como subida pendiente para que
+    // bloquearSiHayCargasPendientes() no deje publicar a medias.
+    function insertarImagenPorBoton(conCamara) {
+      const actual = obtenerRangoActual(raiz);
+      const rangoGuardado = actual ? actual.cloneRange() : null;
       const input = document.createElement('input');
       input.type = 'file';
       input.accept = 'image/png,image/jpeg,image/webp,image/gif';
+      if (conCamara === true) input.setAttribute('capture', 'environment');
       input.addEventListener('change', async function () {
         const archivo = input.files[0];
         if (!archivo) return;
+        if (rangoGuardado && contieneNodo(raiz, rangoGuardado.commonAncestorContainer)) {
+          raiz.focus();
+          const seleccion = window.getSelection();
+          seleccion.removeAllRanges();
+          seleccion.addRange(rangoGuardado);
+        }
+        const aviso = document.createElement('span');
+        aviso.className = 'pf-editor-subiendo';
+        aviso.contentEditable = 'false';
+        aviso.textContent = '⏳ Subiendo imagen…';
+        insertarNodoEnCursor(raiz, aviso);
+        quillCompat.pfSubidasPendientes++;
         try {
-          const data = await subirImagen(archivo, archivo.name);
+          const data = await subirImagen(await reducirImagen(archivo), archivo.name);
+          historial.registrarCheckpoint();
           if (data.success) {
-            historial.registrarCheckpoint();
             const img = document.createElement('img');
             img.src = data.url;
-            insertarNodoEnCursor(raiz, img);
-            historial.registrarCheckpoint();
-            dispararTextChange();
+            if (aviso.isConnected) aviso.replaceWith(img); else insertarNodoEnCursor(raiz, img);
           } else {
+            aviso.remove();
             avisarError(data.message || 'No se pudo subir la imagen.');
           }
+          historial.registrarCheckpoint();
+          dispararTextChange();
         } catch (e) {
+          aviso.remove();
           avisarError('Error de conexión subiendo la imagen.');
+        } finally {
+          quillCompat.pfSubidasPendientes--;
         }
       });
       input.click();
@@ -955,7 +1012,7 @@ window.PfEditor = (function () {
     async function manejarImagenPegadaComoArchivo(archivo) {
       quillCompat.pfSubidasPendientes++;
       try {
-        const data = await subirImagen(archivo, archivo.name);
+        const data = await subirImagen(await reducirImagen(archivo), archivo.name);
         if (data.success) {
           historial.registrarCheckpoint();
           const img = document.createElement('img');
@@ -1927,6 +1984,11 @@ window.PfEditor = (function () {
     }
     agregarBoton(grupoInsercion, '🔗', 'Crear o editar hipervínculo y su texto visible', insertarOEditarEnlace);
     agregarBoton(grupoInsercion, '🖼', 'Subir imagen nueva', insertarImagenPorBoton);
+    // En celular/tableta (puntero táctil) se ofrece además abrir la cámara
+    // directo; en escritorio «capture» no hace nada y sería un botón repetido.
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
+      agregarBoton(grupoInsercion, '📷', 'Tomar foto con la cámara', function () { insertarImagenPorBoton(true); });
+    }
     if (cap.biblioteca) agregarBoton(grupoInsercion, '🗂', 'Elegir imagen ya subida (Biblioteca de imágenes)', insertarImagenDeBiblioteca);
     if (cap.video) agregarBoton(grupoInsercion, '▶', 'Insertar video de YouTube', insertarVideoPorBoton);
 
@@ -1987,7 +2049,7 @@ window.PfEditor = (function () {
       hayCargasPendientes: function () { return quillCompat.pfSubidasPendientes > 0; },
       bloquearSiHayCargasPendientes: function (mensaje) {
         if (quillCompat.pfSubidasPendientes > 0) {
-          alert(mensaje || 'Espera un momento — todavía se está subiendo una imagen pegada.');
+          alert(mensaje || 'Espera un momento — todavía se está subiendo una imagen.');
           return true;
         }
         return false;

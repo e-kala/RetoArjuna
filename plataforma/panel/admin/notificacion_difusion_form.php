@@ -443,5 +443,5 @@ include __DIR__ . '/_header.php';
     nombrarCondiciones();
   });
 </script>
-<script src="../../assets/pf_editor.js?v=29"></script>
+<script src="../../assets/pf_editor.js?v=30"></script>
 <?php include __DIR__ . '/_footer.php'; ?>

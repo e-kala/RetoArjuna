@@ -12,8 +12,8 @@ $propuestaComoPortada = $propuestaComoPortada ?? false;
 $plataformaUrl = BASE_URL;
 $h = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 $registro = $plataformaUrl . '/index.php?action=registro';
-$videoWeb = 'plataforma/assets/video/arjuna-presentacion-720.mp4?v=4';
-$videoHd = 'plataforma/assets/video/arjuna-presentacion-1080.mp4?v=4';
+$videoWeb = 'plataforma/assets/video/arjuna-presentacion-720.mp4?v=5';
+$videoHd = 'plataforma/assets/video/arjuna-presentacion-1080.mp4?v=5';
 $videoPoster = 'plataforma/assets/video/arjuna-presentacion-poster.jpg?v=2';
 // Estado para los CTA adaptativos (copy V3): visitante, con sesión sin
 // experiencia iniciada, o con experiencia en curso (inscripción a un curso o
@@ -266,7 +266,7 @@ $faq = [
           ['team-1-192.webp', 'Srivas', 'Cofundador, Director general y Facilitador'],
           ['team-3-192.webp', 'Krishna', 'Cofundador y Facilitador'],
           ['team-2-192.webp', 'Nimai', 'Cofundador y Facilitador'],
-          ['', 'Eka', 'Cofundador · Desarrollo web'],
+          ['team-4-192.webp', 'Eka', 'Cofundador · Desarrollo web'],
         ] as [$img, $nom, $rol]): ?>
           <div class="col">
             <div class="card h-100 border-0 shadow-sm text-center p-3"><div class="card-body">

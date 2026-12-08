@@ -138,8 +138,17 @@ $nombrePdf = kit_promotor_nombre_pdf('Volante Reto Arjuna - ' . $evento['titulo'
   var svg = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
   cont.innerHTML = svg;
   document.querySelectorAll('.qr-inline').forEach(function (el) { el.innerHTML = svg; }); // {qr} dentro de los textos
+  // PNG del mismo QR para «Descargar PDF» (assets/kit_pdf.js): Safari en iPhone
+  // dibuja en blanco un SVG metido como <img>, un PNG sale bien en todos.
+  try {
+    var n = qr.getModuleCount(), celda = Math.max(4, Math.ceil(720 / n)), lienzo = document.createElement('canvas');
+    lienzo.width = lienzo.height = n * celda;
+    var ctx = lienzo.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, lienzo.width, lienzo.height); ctx.fillStyle = '#000';
+    for (var f = 0; f < n; f++) for (var c = 0; c < n; c++) if (qr.isDark(f, c)) ctx.fillRect(c * celda, f * celda, celda, celda);
+    window.KIT_QR_PNG = lienzo.toDataURL('image/png');
+  } catch (e) {}
 })();
 </script>
-<?php if (!$esPrevia): ?><script src="<?= $h(rtrim(BASE_URL, '/')) ?>/assets/kit_pdf.js?v=1"></script><?php endif; ?>
+<?php if (!$esPrevia): ?><script src="<?= $h(rtrim(BASE_URL, '/')) ?>/assets/kit_pdf.js?v=2"></script><?php endif; ?>
 </body>
 </html>

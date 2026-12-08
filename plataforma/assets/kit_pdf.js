@@ -61,7 +61,9 @@
           img.alt = caja.getAttribute('aria-label') || 'QR';
           img.style.objectFit = 'contain';
           if (caja.id) img.id = caja.id;
-          img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+          // PNG que deja listo la página (window.KIT_QR_PNG): Safari en iPhone pinta en
+          // blanco un SVG como <img>. El SVG queda solo de respaldo.
+          img.src = window.KIT_QR_PNG || ('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg)));
           caja.parentNode.replaceChild(img, caja);
         });
         anchoClon = clon.getBoundingClientRect().width || ANCHO;

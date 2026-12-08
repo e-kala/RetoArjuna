@@ -2,10 +2,12 @@
 // PROPUESTA (solo pruebas): portada pensada para quien llega por primera vez.
 // Página independiente para revisarla sin tocar index.php. No se indexa.
 // Si se aprueba, sus secciones se pasan a index.php y este archivo se borra.
+// En pruebas.arjuna.mx index.php la carga como portada ($propuestaComoPortada).
 require_once __DIR__ . '/plataforma/backend/auth.php';
 require_once __DIR__ . '/plataforma/backend/seo.php';
 
 $usuario = current_user();
+$propuestaComoPortada = $propuestaComoPortada ?? false;
 $plataformaUrl = BASE_URL;
 $h = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 $registro = $plataformaUrl . '/index.php?action=registro';
@@ -27,10 +29,10 @@ $faq = [
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <?php seo_render_meta([
-    'titulo' => 'Propuesta de portada — Academia Arjuna',
-    'descripcion' => 'Propuesta interna de portada para Academia Arjuna.',
+    'titulo' => $propuestaComoPortada ? 'Academia Arjuna · Reto Arjuna | Bhagavad Gita y Sri Krishna' : 'Propuesta de portada — Academia Arjuna',
+    'descripcion' => $propuestaComoPortada ? 'Academia Arjuna: cursos, eventos en vivo y comunidad para aplicar la sabiduría de la Bhagavad Gita a tu vida diaria.' : 'Propuesta interna de portada para Academia Arjuna.',
     'imagen' => seo_url_absoluta('/plataforma/digital-creative/img/banner.jpg'),
-    'url' => seo_raiz() . '/propuesta-inicio.php',
+    'url' => seo_raiz() . ($propuestaComoPortada ? '/' : '/propuesta-inicio.php'),
     'indexable' => false,
     'tipo' => 'website',
   ]); ?>
@@ -39,7 +41,7 @@ $faq = [
     integrity="sha384-SgOJa3DmI69IUzQ2PVdRZhwQ+dy64/BUtbMJw1MZ8t5HZApcHrRKUc4W0kG879m7" crossorigin="anonymous">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.12.1/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="plataforma/assets/css/platform.css?v=3.30">
+  <link rel="stylesheet" href="plataforma/assets/css/platform.css?v=3.32">
   <style>
     /* Solo para la propuesta. */
     .pr-video { position: relative; aspect-ratio: 16/9; border-radius: 1.25rem; overflow: hidden; background: #111 center/cover no-repeat; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
@@ -54,12 +56,12 @@ $faq = [
 <body class="pf-body pf-home-body" data-variante="a">
 
   <div class="pr-barra text-white small py-2 px-3 d-flex flex-wrap align-items-center gap-2 justify-content-center" style="background:#5a2d82;">
-    <span><i class="bi bi-eye"></i> <b>Propuesta de portada</b> (solo pruebas; la portada real no cambió).</span>
+    <span><i class="bi bi-eye"></i> <b><?= $propuestaComoPortada ? 'Portada nueva' : 'Propuesta de portada' ?></b> (solo en pruebas; producción no cambió).</span>
     <span class="d-flex align-items-center gap-1">Tono del encabezado:
       <button type="button" class="btn btn-sm btn-light py-0" data-ver="a">A · La Gita al frente</button>
       <button type="button" class="btn btn-sm btn-outline-light py-0" data-ver="b">B · Puerta suave</button>
     </span>
-    <a class="text-white" href="./">Ver portada actual</a>
+    <a class="text-white" href="./?portada=actual">Ver portada anterior</a>
   </div>
 
   <?php $navPrefijo = ''; include 'plataforma/content/navbar.php'; ?>

@@ -13,6 +13,15 @@ $baseRaiz = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/')
 $esRutaInexistente = !in_array(rtrim($rutaPedida, '/'), [$baseRaiz, $baseRaiz . '/index.php'], true);
 if ($esRutaInexistente) http_response_code(404);
 
+// Solo en pruebas.arjuna.mx: la portada es la propuesta (propuesta-inicio.php)
+// para revisarla como si ya fuera la real. Producción no cambia. ?portada=actual
+// muestra la de siempre para comparar.
+if (!$esRutaInexistente && str_contains((string) parse_url(SITE_URL, PHP_URL_HOST), 'pruebas.') && ($_GET['portada'] ?? '') !== 'actual') {
+    $propuestaComoPortada = true;
+    require __DIR__ . '/propuesta-inicio.php';
+    exit;
+}
+
 $usuario = current_user();
 $plataformaUrl = BASE_URL; // .../plataforma
 $esMiembro = $usuario ? usuario_tiene_membresia_activa($usuario['id']) : false;

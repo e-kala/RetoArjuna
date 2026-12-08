@@ -240,6 +240,16 @@
     $form.find('input[type="checkbox"][role="switch"]').prop('checked', function (i, val) { return !val; });
   }
 
+  // Fila a la que pertenece un form: la <tr> que lo contiene o, si el form vive
+  // en un modal (p. ej. «Opciones» de usuarios.php), la indicada por el
+  // [data-ajax-fila-id] de su contenedor.
+  function pfFilaDe($form) {
+    var $tr = $form.closest('tr');
+    if ($tr.length) return $tr;
+    var ref = $form.closest('[data-ajax-fila-id]').attr('data-ajax-fila-id');
+    return ref ? $(document.getElementById(ref)) : $();
+  }
+
   $(document).on('submit', 'form[data-ajax]', function (e) {
     e.preventDefault();
     var $form = $(this);
@@ -266,13 +276,17 @@
         $form.find('button, input[type="checkbox"][role="switch"]').prop('disabled', false);
         return;
       }
+      var $fila = pfFilaDe($form);
       if (data.eliminado) {
-        $form.closest('tr').fadeOut(200, function () { $(this).remove(); });
+        $fila.fadeOut(200, function () { $(this).remove(); });
+        $(document).trigger('pf:fila-eliminada', [$fila.attr('id')]);
       } else if (typeof data.fila_html !== 'undefined') {
-        $form.closest('tr').replaceWith(data.fila_html);
+        var $nueva = $(data.fila_html);
+        $fila.replaceWith($nueva);
+        $(document).trigger('pf:fila-actualizada', [$nueva]);
       } else {
         if (typeof data.estado_html !== 'undefined') {
-          $form.closest('tr').find('[data-ajax-estado]').html(data.estado_html);
+          $fila.find('[data-ajax-estado]').html(data.estado_html);
         }
         if (data.quitar_grupo) {
           $form.fadeOut(150, function () { $(this).remove(); });

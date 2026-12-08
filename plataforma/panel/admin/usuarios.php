@@ -198,7 +198,7 @@ include __DIR__ . '/_header.php';
   <a href="?tipo=prueba<?= $busqueda !== '' ? '&q=' . urlencode($busqueda) : '' ?>" class="btn btn-sm <?= $tipo === 'prueba' ? 'btn-dark' : 'btn-outline-dark' ?>">Prueba</a>
 </div>
 </div>
-<p class="text-muted small">Usuario, correo, rol, membresía y contraseña se administran aquí directamente. Marca "Prueba" en cuentas dummy/testing para separarlas de las reales.</p>
+<p class="text-muted small">Pulsa <b>Opciones</b> en una persona para cambiar su rol, tipo de cuenta, membresía, accesos o contraseña, o <b>Ver perfil</b> para ver todo de ella (grupos, cursos, pagos).</p>
 
 <?php if ($passwordGenerada && isset($usuariosPorId[$passwordGenerada['id']])): ?>
   <div class="alert alert-warning">
@@ -210,8 +210,8 @@ include __DIR__ . '/_header.php';
 
 <div data-filtro-region>
 <div class="table-responsive">
-<table class="table table-bordered bg-white">
-  <thead><tr><th>Usuario</th><th>Correo</th><th>Registrado</th><th>Tipo</th><th>Rol</th><th>Membresía</th><th>Estado</th><th>Acciones</th></tr></thead>
+<table class="table table-bordered bg-white align-middle">
+  <thead><tr><th>Usuario</th><th>Correo</th><th>Registrado</th><th>Tipo</th><th>Rol</th><th>Membresía</th><th>Estado</th><th class="text-end">Opciones</th></tr></thead>
   <tbody>
     <?php include __DIR__ . '/_usuarios_filas.php'; ?>
   </tbody>
@@ -220,6 +220,55 @@ include __DIR__ . '/_header.php';
 </div>
 <?php include __DIR__ . '/_membresia_modal.php'; ?>
 <?php include __DIR__ . '/_acceso_modal.php'; ?>
+<!-- «Opciones» de cada usuario: se llena con el <template> de su fila (ver _usuarios_fila_render.php). -->
+<div class="modal fade" id="usuarioOpcionesModal" tabindex="-1" aria-labelledby="usuarioOpcionesTitulo" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="usuarioOpcionesTitulo">Opciones del usuario</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body" id="usuarioOpcionesCuerpo"></div>
+    </div>
+  </div>
+</div>
+<script>
+// jQuery y Bootstrap se cargan en _footer.php (después de este bloque).
+document.addEventListener('DOMContentLoaded', function () {
+  var modalEl = document.getElementById('usuarioOpcionesModal'), cuerpo = document.getElementById('usuarioOpcionesCuerpo');
+  var abiertoId = null;
+  function modal() { return bootstrap.Modal.getOrCreateInstance(modalEl); }
+  function llenar(fila) {
+    var t = fila && fila.querySelector('template.pf-usuario-opciones');
+    if (!t) return false;
+    cuerpo.innerHTML = '';
+    cuerpo.appendChild(t.content.cloneNode(true));
+    cuerpo.setAttribute('data-ajax-fila-id', fila.id);
+    abiertoId = fila.id;
+    return true;
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-usuario-opciones]');
+    if (b && llenar(b.closest('tr'))) modal().show();
+    // Editar/otorgar membresía y Dar acceso abren su propio modal: primero se cierra este
+    // (Bootstrap no apila modales) y al terminar de cerrarse se abre el otro.
+    var a = e.target.closest('#usuarioOpcionesCuerpo [data-abrir-modal]');
+    if (a) {
+      var tipo = a.getAttribute('data-abrir-modal'), opts = JSON.parse(a.getAttribute('data-opts') || '{}');
+      modalEl.addEventListener('hidden.bs.modal', function () {
+        if (tipo === 'membresia') abrirMembresiaModal(opts); else abrirAccesoModal(opts);
+      }, { once: true });
+      modal().hide();
+    }
+  });
+  modalEl.addEventListener('hidden.bs.modal', function () { abiertoId = null; cuerpo.innerHTML = ''; });
+  // Tras una acción por Ajax la fila se re-pinta: el modal se vuelve a llenar con sus datos nuevos.
+  $(document).on('pf:fila-actualizada', function (e, $nueva) {
+    if (abiertoId && $nueva && $nueva.attr('id') === abiertoId) llenar($nueva[0]);
+  });
+  $(document).on('pf:fila-eliminada', function (e, id) { if (id && id === abiertoId) modal().hide(); });
+});
+</script>
 <?php
 // Llega aquí después de crear un usuario en usuario_form.php con "asignar
 // membresía" marcado — abre el mismo modal compartido ya con ese usuario

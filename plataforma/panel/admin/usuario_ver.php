@@ -186,7 +186,13 @@ include __DIR__ . '/_header.php';
 
   <div class="col-lg-6">
     <div class="card border-0 shadow-sm h-100" id="perfilGrupos"><div class="card-body">
-      <h3 class="h6 fw-bold mb-1"><i class="bi bi-people"></i> Grupos</h3>
+      <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+        <h3 class="h6 fw-bold mb-0"><i class="bi bi-people"></i> Grupos</h3>
+        <div class="d-flex gap-1 flex-wrap justify-content-end">
+          <a href="grupo_form.php" class="btn btn-sm btn-outline-success" id="perfilNuevoGrupo"><i class="bi bi-plus-lg"></i> Nuevo grupo</a>
+          <a href="grupos.php" class="btn btn-sm btn-outline-dark" id="perfilConfigGrupos"><i class="bi bi-gear"></i> Configurar grupos</a>
+        </div>
+      </div>
       <p class="small text-muted">Un grupo le da acceso automático a sus cursos y eventos.</p>
       <?php if ($misGrupos): ?>
         <ul class="list-group list-group-flush mb-3">
@@ -195,6 +201,8 @@ include __DIR__ . '/_header.php';
               <div><a href="grupo_form.php?id=<?= (int) $g['id'] ?>" class="fw-semibold text-decoration-none"><?= $h($g['nombre']) ?></a>
                 <?= (int) $g['activo'] === 1 ? '' : '<span class="badge bg-secondary">Inactivo</span>' ?>
                 <div class="small text-muted">desde <?= $fecha($g['agregado_at']) ?></div></div>
+              <div class="d-flex gap-1">
+              <a href="grupo_form.php?id=<?= (int) $g['id'] ?>" class="btn btn-sm btn-outline-primary" title="Editar el grupo: nombre, cursos y eventos que da, miembros">Editar grupo</a>
               <form method="post" data-ajax-form data-confirm="<?= $h('¿Quitar a ' . $usuario['username_cache'] . ' del grupo «' . $g['nombre'] . '»? Pierde el acceso que le daba ese grupo.') ?>">
                 <?= csrf_field() ?>
                 <input type="hidden" name="id" value="<?= $id ?>">
@@ -202,6 +210,7 @@ include __DIR__ . '/_header.php';
                 <input type="hidden" name="grupo_id" value="<?= (int) $g['id'] ?>">
                 <button class="btn btn-sm btn-outline-danger">Quitar</button>
               </form>
+              </div>
             </li>
           <?php endforeach; ?>
         </ul>
@@ -225,7 +234,7 @@ include __DIR__ . '/_header.php';
           </div>
         </form>
       <?php elseif (!$misGrupos): ?>
-        <a href="grupo_form.php" class="btn btn-sm btn-outline-dark">Crear un grupo</a>
+        <p class="small text-muted mb-0">Aún no hay grupos. Créalo con «Nuevo grupo».</p>
       <?php endif; ?>
     </div></div>
   </div>

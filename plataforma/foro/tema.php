@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../backend/avatar.php';
 require_once __DIR__ . '/backend/foro_helpers.php';
 
 $temaId = (int) ($_GET['id'] ?? 0);
@@ -140,7 +141,7 @@ require __DIR__ . '/inc/header.php';
 <div class="card shadow-sm mb-3" id="post-tema">
   <div class="card-body">
     <div class="d-flex align-items-center gap-2 mb-3 text-muted small">
-      <span class="pf-user-avatar"><?= htmlspecialchars(strtoupper(substr((string) $tema['username_cache'], 0, 1))) ?></span>
+      <span class="pf-user-avatar"><?= avatar_contenido((string) $tema['username_cache'], $tema['avatar_cache'] ?? null) ?></span>
       <div>
         <strong class="text-dark"><?= perfil_link((int) $tema['usuario_id'], (string) $tema['username_cache']) ?></strong> · <?= foro_tiempo_relativo($tema['created_at']) ?>
         <button type="button" class="btn btn-link btn-sm p-0 text-muted text-decoration-underline align-baseline <?= $tema['editado_en'] ? '' : 'd-none' ?>" id="btn-historial-tema" data-historial-tipo="tema" data-historial-id="<?= (int) $tema['id'] ?>">(editado)</button>
@@ -253,7 +254,7 @@ require __DIR__ . '/inc/header.php';
     <div class="card shadow-sm mb-3 flex-grow-1" id="respuesta-<?= (int) $r['id'] ?>">
       <div class="card-body">
         <div class="d-flex align-items-center gap-2 mb-3 text-muted small">
-          <span class="pf-user-avatar"><?= htmlspecialchars(strtoupper(substr((string) $r['username_cache'], 0, 1))) ?></span>
+          <span class="pf-user-avatar"><?= avatar_contenido((string) $r['username_cache'], $r['avatar_cache'] ?? null) ?></span>
           <div>
             <strong class="text-dark"><?= perfil_link((int) $r['usuario_id'], (string) $r['username_cache']) ?></strong> · <?= foro_tiempo_relativo($r['created_at']) ?>
             <button type="button" class="btn btn-link btn-sm p-0 text-muted text-decoration-underline align-baseline <?= $r['editado_en'] ? '' : 'd-none' ?>" id="btn-historial-respuesta-<?= (int) $r['id'] ?>" data-historial-tipo="respuesta" data-historial-id="<?= (int) $r['id'] ?>">(editado)</button>

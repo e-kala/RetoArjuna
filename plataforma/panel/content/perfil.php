@@ -12,7 +12,22 @@ $stmt->close();
     <h1 class="h3 mb-0 text-gray-800">Mi perfil</h1>
 </div>
 
+<?php require_once __DIR__ . '/../../backend/avatar.php'; $fotoUrl = avatar_url($usuario['avatar'] ?? null); ?>
 <div class="container">
+    <div class="d-flex align-items-center gap-3 flex-wrap mb-4" id="perfilFoto">
+        <div class="position-relative flex-shrink-0 rounded-circle overflow-hidden d-flex align-items-center justify-content-center fw-bold text-white" style="width:96px;height:96px;background:var(--pf-accent,#f7931e);font-size:2.2rem" id="fotoVista">
+            <?php if ($fotoUrl): ?><img src="<?= htmlspecialchars($fotoUrl) ?>" alt="Tu foto de perfil" class="w-100 h-100" style="object-fit:cover"><?php else: ?><?= htmlspecialchars(mb_strtoupper(mb_substr((string) $usuario['username'], 0, 1))) ?><?php endif; ?>
+        </div>
+        <div>
+            <div class="fw-semibold mb-1">Foto de perfil</div>
+            <div class="d-flex gap-2 flex-wrap">
+                <label class="btn btn-sm btn-dark mb-0" for="fotoArchivo"><i class="bi bi-camera"></i> <?= $fotoUrl ? 'Cambiar foto' : 'Subir foto' ?></label>
+                <input type="file" id="fotoArchivo" accept="image/*" class="d-none">
+                <button type="button" class="btn btn-sm btn-outline-danger<?= $fotoUrl ? '' : ' d-none' ?>" id="fotoQuitar">Quitar</button>
+            </div>
+            <div class="form-text" id="fotoAyuda">JPG, PNG o WEBP. Se recorta cuadrada al centro.</div>
+        </div>
+    </div>
     <div id="perfilMsg" class="alert d-none"></div>
     <form id="perfilForm" class="row">
         <div class="col-sm-6 mb-3">
@@ -63,6 +78,44 @@ $stmt->close();
 </div>
 
 <script>
+  (function () {
+    var entrada = document.getElementById('fotoArchivo'), quitar = document.getElementById('fotoQuitar'), ayuda = document.getElementById('fotoAyuda');
+    var CSRF = <?= json_encode(csrf_token()) ?>;
+    function aviso(texto, error) { ayuda.textContent = texto; ayuda.className = 'form-text' + (error ? ' text-danger' : ' text-success'); }
+    function enviar(datos) {
+      datos.append('csrf_token', CSRF);
+      return fetch('../backend/perfil_avatar.php', { method: 'POST', body: datos, credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (d) { if (!d.success) throw new Error(d.message || 'No se pudo guardar la foto.'); location.reload(); })
+        .catch(function (e) { aviso(e.message || 'No se pudo guardar la foto. Revisa tu conexión.', true); entrada.value = ''; });
+    }
+    // Recorta cuadrada al centro y reduce a 512 px en el navegador (fotos del celular pesan varios MB).
+    entrada.addEventListener('change', function () {
+      var archivo = entrada.files && entrada.files[0];
+      if (!archivo) return;
+      if (!/^image\//.test(archivo.type)) { aviso('Elige una imagen.', true); return; }
+      aviso('Subiendo…', false);
+      var url = URL.createObjectURL(archivo), img = new Image();
+      img.onload = function () {
+        var lado = Math.min(img.naturalWidth, img.naturalHeight), destino = Math.min(512, lado);
+        var c = document.createElement('canvas'); c.width = c.height = destino;
+        c.getContext('2d').drawImage(img, (img.naturalWidth - lado) / 2, (img.naturalHeight - lado) / 2, lado, lado, 0, 0, destino, destino);
+        URL.revokeObjectURL(url);
+        c.toBlob(function (blob) {
+          if (!blob) { aviso('No se pudo procesar la imagen.', true); return; }
+          var datos = new FormData(); datos.append('accion', 'subir'); datos.append('avatar', blob, 'avatar.jpg');
+          enviar(datos);
+        }, 'image/jpeg', 0.88);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); aviso('No se pudo leer esa imagen. Prueba con JPG o PNG.', true); };
+      img.src = url;
+    });
+    quitar.addEventListener('click', function () {
+      if (!confirm('¿Quitar tu foto de perfil?')) return;
+      var datos = new FormData(); datos.append('accion', 'quitar'); enviar(datos);
+    });
+  })();
+
   document.getElementById('perfilForm').addEventListener('submit', async function (event) {
     event.preventDefault();
     const username = document.getElementById('username').value;

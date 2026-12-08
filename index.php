@@ -57,7 +57,7 @@ $productosDestacados = $conn->query(
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.12.1/font/bootstrap-icons.min.css" media="print" onload="this.media='all'">
   <noscript><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.12.1/font/bootstrap-icons.min.css"></noscript>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="plataforma/assets/css/platform.css?v=3.30">
+  <link rel="stylesheet" href="plataforma/assets/css/platform.css?v=3.32">
 </head>
 <body class="pf-body pf-home-body<?= es_app_android() ? ' pf-app-shell' : '' ?>">
 

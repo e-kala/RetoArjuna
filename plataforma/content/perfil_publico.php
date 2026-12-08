@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../backend/avatar.php';
 // Perfil público de otro usuario — solo visible si esa persona activó
 // "Hacer mi perfil público" en su propio perfil (ver panel/content/perfil.php
 // y backend/perfiles.php). Nunca expone correo/teléfono, solo lo que ya es
@@ -50,7 +51,7 @@ $esMiembro = current_user() && usuario_tiene_membresia_activa($usuarioId);
 ?>
 <div class="container" style="margin-top: 143px; margin-bottom: 60px; max-width: 700px;">
   <div class="d-flex align-items-center gap-3 mb-4">
-    <span class="pf-user-avatar" style="width:64px;height:64px;font-size:1.5rem;"><?= htmlspecialchars(strtoupper(substr((string) $perfil['username_cache'], 0, 1))) ?></span>
+    <span class="pf-user-avatar" style="width:64px;height:64px;font-size:1.5rem;"><?= avatar_contenido((string) $perfil['username_cache'], $perfil['avatar_cache'] ?? null) ?></span>
     <div>
       <h1 class="h3 mb-1"><?= htmlspecialchars($perfil['username_cache']) ?></h1>
       <p class="text-muted mb-0">

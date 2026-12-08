@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../backend/avatar.php';
 // Navbar único para todo el sitio (raíz, plataforma/ y foro/) — un cambio en los
 // links solo se hace en un lugar. Quien incluye este archivo puede definir, ANTES
 // del include, estas variables opcionales:
@@ -148,7 +149,7 @@ if ($usuarioNav) {
           <div class="pf-user-menu">
           <a class="pf-user-chip" href="<?= htmlspecialchars($appMenuUrl('perfil')) ?>" aria-label="Abrir menú de perfil">
             <span class="pf-user-avatar">
-              <?= htmlspecialchars(strtoupper(substr((string) $usuarioNav['username'], 0, 1))) ?>
+              <?= avatar_contenido((string) $usuarioNav['username'], $usuarioNav['avatar'] ?? null) ?>
               <?php if ($esMiembroActivoNav): ?><img src="<?= htmlspecialchars(BASE_URL) ?>/img/logo-membresia-camino-arjuna-icono.png" class="pf-user-avatar-membresia" alt="" title="Miembro Arjuna"><?php endif; ?>
             </span>
             <?= htmlspecialchars((string) $usuarioNav['username']) ?>
@@ -157,7 +158,7 @@ if ($usuarioNav) {
           <details class="pf-user-menu" name="pf-nav-popover">
           <summary class="pf-user-chip" aria-label="Abrir menú de perfil">
             <span class="pf-user-avatar">
-              <?= htmlspecialchars(strtoupper(substr((string) $usuarioNav['username'], 0, 1))) ?>
+              <?= avatar_contenido((string) $usuarioNav['username'], $usuarioNav['avatar'] ?? null) ?>
               <?php if ($esMiembroActivoNav): ?><img src="<?= htmlspecialchars(BASE_URL) ?>/img/logo-membresia-camino-arjuna-icono.png" class="pf-user-avatar-membresia" alt="" title="Miembro Arjuna"><?php endif; ?>
             </span>
             <?= htmlspecialchars((string) $usuarioNav['username']) ?>
@@ -251,7 +252,7 @@ if ($usuarioNav) {
           <span class="pf-app-menu-label">Tu cuenta</span>
           <div class="pf-app-menu-account">
             <div class="pf-app-menu-identity">
-              <span class="pf-user-avatar"><?= htmlspecialchars(strtoupper(substr((string) $usuarioNav['username'], 0, 1))) ?></span>
+              <span class="pf-user-avatar"><?= avatar_contenido((string) $usuarioNav['username'], $usuarioNav['avatar'] ?? null) ?></span>
               <span><strong><?= htmlspecialchars((string) $usuarioNav['username']) ?></strong><small>Cuenta Arjuna</small></span>
             </div>
             <div class="pf-app-menu-actions">

@@ -6,6 +6,7 @@
 // compartidos _membresia_modal.php y _acceso_modal.php (no se duplican campos).
 require_once __DIR__ . '/../../backend/auth.php';
 require_once __DIR__ . '/../../backend/membresia_revocar.php';
+require_once __DIR__ . '/../../backend/avatar.php';
 require_role('admin');
 requerir_csrf_form();
 grupos_asegurar_esquema($conn);
@@ -106,7 +107,7 @@ include __DIR__ . '/_header.php';
 <?php endif; ?>
 
 <div class="card border-0 shadow-sm mb-4" id="perfilDatos"><div class="card-body d-flex flex-wrap gap-3 align-items-center">
-  <div class="rounded-circle bg-warning-subtle text-dark fw-bold d-flex align-items-center justify-content-center flex-shrink-0" style="width:64px;height:64px;font-size:1.6rem"><?= $h(mb_strtoupper(mb_substr((string) $usuario['username_cache'], 0, 1))) ?></div>
+  <div class="rounded-circle overflow-hidden bg-warning-subtle text-dark fw-bold d-flex align-items-center justify-content-center flex-shrink-0" style="width:64px;height:64px;font-size:1.6rem"><?= avatar_contenido((string) $usuario['username_cache'], $usuario['avatar_cache'] ?? null) ?></div>
   <div class="flex-grow-1">
     <h2 class="h4 mb-1"><?= $h($usuario['username_cache']) ?></h2>
     <div class="text-muted"><?= $h($usuario['email_cache']) ?><?= !empty($usuario['telefono']) ? ' · ' . $h($usuario['telefono']) : '' ?></div>

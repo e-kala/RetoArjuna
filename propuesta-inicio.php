@@ -15,13 +15,39 @@ $registro = $plataformaUrl . '/index.php?action=registro';
 $videoWeb = 'plataforma/assets/video/arjuna-presentacion-720.mp4?v=4';
 $videoHd = 'plataforma/assets/video/arjuna-presentacion-1080.mp4?v=4';
 $videoPoster = 'plataforma/assets/video/arjuna-presentacion-poster.jpg?v=2';
+// Estado para los CTA adaptativos (copy V3): visitante, con sesión sin
+// experiencia iniciada, o con experiencia en curso (inscripción a un curso o
+// evento, progreso registrado o membresía activa).
+$tieneExperiencia = false;
+if ($usuario) {
+    $uid = (int) $usuario['id'];
+    $stmt = $conn->prepare('SELECT (EXISTS(SELECT 1 FROM curso_inscripciones WHERE usuario_id = ?) OR EXISTS(SELECT 1 FROM evento_inscripciones WHERE usuario_id = ?) OR EXISTS(SELECT 1 FROM progreso WHERE usuario_id = ?)) AS hay');
+    $stmt->bind_param('iii', $uid, $uid, $uid);
+    $stmt->execute();
+    $tieneExperiencia = $esMiembro || (bool) ($stmt->get_result()->fetch_assoc()['hay'] ?? false);
+    $stmt->close();
+}
+$ingreso = $plataformaUrl . '/index.php?action=ingreso';
+$miEspacio = $plataformaUrl . '/panel/dashboard.php';
+// CTA principal (Hero y cierre usan la misma lógica).
+if (!$usuario) {
+    $ctaPrincipal = ['Crear mi cuenta', $registro];
+} elseif ($tieneExperiencia) {
+    $ctaPrincipal = ['Continuar mi proceso', $miEspacio];
+} else {
+    $ctaPrincipal = ['Elegir mi punto de partida', '#elige-tu-camino'];
+}
 $faq = [
-    ['¿Qué es Academia Arjuna?', 'Es una plataforma en español con cursos, eventos en vivo y comunidad para aplicar la sabiduría de la Bhagavad Gita a la vida diaria: decisiones, trabajo, relaciones y propósito. Antes la conocías como Reto Arjuna (retoarjuna.org).'],
-    ['¿Necesito saber algo de la Bhagavad Gita o de filosofía?', 'No. Todo empieza desde cero y en lenguaje cotidiano. Si ya la conoces, encontrarás cursos y encuentros para profundizar.'],
-    ['¿Es religioso?', 'Las enseñanzas vienen de la Bhagavad Gita y de la tradición del Vedanta, y se comparten como herramientas prácticas. No necesitas pertenecer a ninguna tradición para participar; tomas lo que te sirva para tu vida.'],
-    ['¿Cuánto cuesta?', 'Crear tu Cuenta Arjuna es gratis y te da acceso a cursos gratuitos, al foro y a Mi espacio. Algunos cursos y eventos, como el Reto Arjuna, tienen costo.' . ($usuario ? ' La Membresía Camino Arjuna suma encuentros y acompañamiento continuo.' : '')],
-    ['¿Es en línea o presencial?', 'Ambas. Los cursos son en línea y a tu ritmo; los eventos pueden ser en vivo por internet o presenciales.'],
-    ['¿Quién está detrás?', 'Academia Arjuna es un proyecto de Krishna West México, con facilitadores que acompañan los encuentros y el foro.'],
+    ['¿Qué es Academia Arjuna?', 'Es un espacio educativo para aprender y practicar las enseñanzas de la Bhagavad-gita y compartir tus experiencias al aplicarlas en tu vida cotidiana.'],
+    ['¿Necesito conocer la Bhagavad-gita?', 'No. Puedes comenzar desde cero, con lenguaje claro y situaciones cotidianas.'],
+    ['¿Qué es el Reto Arjuna?', 'Reto Arjuna: un encuentro con tu mejor versión. En su modalidad online es un recorrido guiado de 9 días para reconocerla y hacerla más presente en tu vida diaria.'],
+    ['¿Cómo puedo empezar?', 'Crea tu cuenta gratis o inicia sesión si ya tienes una. En Mi espacio puedes elegir tu punto de partida o continuar las experiencias en las que ya participas.'],
+    ['¿Cuánto cuesta?', 'Crear tu cuenta es gratis. Consulta la información de cada curso, encuentro o membresía para conocer su precio o aportación, cuando corresponda, y lo que incluye.'],
+    ['¿Es en línea o presencial?', 'Academia Arjuna reúne experiencias educativas en línea y presenciales. Actualmente puedes participar en cursos a tu ritmo y encuentros en línea; estamos preparando actividades presenciales en distintas localidades. Consulta la modalidad, las fechas y la sede, cuando corresponda, en la información de cada actividad.'],
+    ['¿Quién facilita las experiencias?', 'Srivas, Krishna y Nimai forman parte del equipo de facilitadores de Academia Arjuna.'],
+    ['¿Qué tipo de espacio es Academia Arjuna?', 'Es un espacio para estudiar, reflexionar y practicar ideas de la Bhagavad-gita en la vida diaria, abierto a personas con distintos intereses y experiencias.'],
+    ['¿Puedo participar independientemente de mis creencias?', 'Sí. Academia Arjuna está abierta a personas con distintas creencias. Te invitamos a conocer y practicar las enseñanzas de Krishna en la Bhagavad-gita, sin importar tu afiliación religiosa y sin necesidad de pertenecer a una religión determinada.'],
+    ['¿Qué es la Membresía Camino Arjuna?', 'Es una opción para dar continuidad a tu práctica en comunidad, compartir experiencias y participar en encuentros con acompañamiento. Conoce sus condiciones y lo que incluye en la sección de la membresía.'],
 ];
 ?>
 <!DOCTYPE html>
@@ -30,8 +56,8 @@ $faq = [
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <?php seo_render_meta([
-    'titulo' => $propuestaComoPortada ? 'Academia Arjuna · Reto Arjuna | Bhagavad Gita y Sri Krishna' : 'Propuesta de portada — Academia Arjuna',
-    'descripcion' => $propuestaComoPortada ? 'Academia Arjuna: cursos, eventos en vivo y comunidad para aplicar la sabiduría de la Bhagavad Gita a tu vida diaria.' : 'Propuesta interna de portada para Academia Arjuna.',
+    'titulo' => $propuestaComoPortada ? 'Academia Arjuna · antes Reto Arjuna | Bhagavad-gita para tu vida diaria' : 'Propuesta de portada — Academia Arjuna',
+    'descripcion' => $propuestaComoPortada ? 'Academia Arjuna: cursos online a tu ritmo, encuentros en vivo y comunidad para aprender y practicar las enseñanzas de la Bhagavad-gita en tu vida diaria.' : 'Propuesta interna de portada para Academia Arjuna.',
     'imagen' => seo_url_absoluta('/plataforma/digital-creative/img/banner.jpg'),
     'url' => seo_raiz() . ($propuestaComoPortada ? '/' : '/propuesta-inicio.php'),
     'indexable' => false,
@@ -74,19 +100,21 @@ $faq = [
       <div class="row align-items-center g-4 g-lg-5">
         <div class="col-lg-6">
           <span class="d-inline-flex align-items-center gap-2 small fw-bold text-uppercase mb-3" style="color:#c96a00;letter-spacing:.08em;"><i class="bi bi-bullseye"></i> Academia Arjuna · antes Reto Arjuna</span>
-          <h1 class="fw-bold mb-3 pr-solo-a" style="font-size:clamp(2rem,4.5vw,3.2rem);line-height:1.1;">La sabiduría de la <span style="color:#c96a00;">Bhagavad Gita</span>, aplicada a tu vida diaria</h1>
+          <h1 class="fw-bold mb-3 pr-solo-a" style="font-size:clamp(2rem,4.5vw,3.2rem);line-height:1.1;">La sabiduría de la <span style="color:#c96a00;">Bhagavad-gita</span>, aplicada a tu vida diaria</h1>
           <h1 class="fw-bold mb-3 pr-solo-b" style="font-size:clamp(2rem,4.5vw,3.2rem);line-height:1.1;">Claridad para decidir y avanzar, incluso cuando todo pesa</h1>
-          <p class="lead mb-2 pr-solo-a">Cursos, encuentros en vivo y una comunidad para tomar decisiones con claridad, mantener la calma bajo presión y sostener una práctica que sí cambia tu día a día.</p>
-          <p class="lead mb-2 pr-solo-b">Aprende herramientas prácticas basadas en la Bhagavad Gita, un clásico de la sabiduría de la India, con cursos, encuentros en vivo y personas que te acompañan.</p>
-          <p class="text-muted mb-4">Sin experiencia previa. Empiezas gratis.</p>
+          <p class="lead mb-2">Cursos online a tu ritmo, encuentros online en vivo y una comunidad que te acompaña en los procesos de transformación que elijas o tengas que experimentar.</p>
+          <p class="text-muted mb-4">Empieza desde tu momento actual y avanza a tu ritmo.</p>
           <div class="d-flex flex-wrap gap-2">
-            <?php if ($usuario): ?>
-              <a class="btn btn-lg fw-bold" style="background:#f7931e;color:#1d1d1d;" href="<?= $h($plataformaUrl) ?>/panel/dashboard.php">Continuar mi camino <i class="bi bi-arrow-right"></i></a>
+            <a class="btn btn-lg fw-bold" style="background:#f7931e;color:#1d1d1d;" href="<?= $h($ctaPrincipal[1]) ?>"><?= $h($ctaPrincipal[0]) ?> <i class="bi bi-arrow-right"></i></a>
+            <?php if (!$usuario): ?>
+              <a class="btn btn-lg btn-outline-dark" href="<?= $h($ingreso) ?>">Iniciar sesión</a>
+            <?php elseif ($tieneExperiencia): ?>
+              <a class="btn btn-lg btn-outline-dark" href="#elige-tu-camino">Explorar experiencias</a>
             <?php else: ?>
-              <a class="btn btn-lg fw-bold" style="background:#f7931e;color:#1d1d1d;" href="<?= $h($registro) ?>">Crear mi Cuenta Arjuna gratis</a>
+              <a class="btn btn-lg btn-outline-dark" href="<?= $h($miEspacio) ?>">Ir a Mi espacio</a>
             <?php endif; ?>
-            <a class="btn btn-lg btn-outline-dark" href="#que-es">Ver de qué se trata (1 min) <i class="bi bi-play-circle"></i></a>
           </div>
+          <a class="d-inline-flex align-items-center gap-1 mt-3 fw-bold text-dark" href="#que-es"><i class="bi bi-play-circle"></i> Conocer Academia Arjuna (1 min)</a>
         </div>
         <div class="col-lg-6">
           <img src="plataforma/assets/img/inicio/camino-luz.jpg" class="img-fluid rounded-4 shadow" width="1672" height="941" alt="Una persona camina por un sendero de luz hacia la flecha de Arjuna" fetchpriority="high">
@@ -100,14 +128,13 @@ $faq = [
     <div class="container py-lg-3">
       <div class="row align-items-center g-4 g-lg-5">
         <div class="col-lg-5">
-          <span class="small fw-bold text-uppercase" style="color:#c96a00;letter-spacing:.08em;">¿Qué es Arjuna?</span>
+          <span class="small fw-bold text-uppercase" style="color:#c96a00;letter-spacing:.08em;">¿Qué es Academia Arjuna?</span>
           <h2 class="fw-bold mt-2 mb-3">Una academia para vivir con más claridad</h2>
-          <p>Hace más de 5,000 años, <b>Arjuna</b>, el mejor guerrero de su tiempo, se quedó paralizado antes de la batalla más importante de su vida. Su amigo y guía, <b>Krishna</b>, le respondió con una conversación que hoy conocemos como la <b>Bhagavad Gita</b>.</p>
-          <p>Hoy nuestras batallas son otras: decisiones, trabajo, relaciones, ansiedad. <b>Academia Arjuna</b> toma esa sabiduría y la convierte en cursos, prácticas y encuentros para tu vida real.</p>
+          <p><b>Academia Arjuna</b> es un espacio educativo para aprender y practicar las enseñanzas de la <b>Bhagavad-gita</b> y compartir tus experiencias en situaciones reales de decisiones, trabajo, relaciones y propósito.</p>
+          <p>La Bhagavad-gita es el diálogo donde <b>Arjuna</b> recibe orientación de <b>Krishna</b> sobre cómo actuar con claridad, responsabilidad e integridad, después de quedar paralizado ante una situación que le exigía actuar de una manera profundamente difícil y desagradable para él.</p>
           <ul class="list-unstyled small mb-0">
-            <li class="mb-2"><i class="bi bi-check-circle-fill me-2" style="color:#1e7d3c;"></i>En español, en línea y a tu ritmo</li>
-            <li class="mb-2"><i class="bi bi-check-circle-fill me-2" style="color:#1e7d3c;"></i>Con facilitadores reales y encuentros en vivo</li>
-            <li><i class="bi bi-check-circle-fill me-2" style="color:#1e7d3c;"></i>Un proyecto de Krishna West México</li>
+            <li class="mb-2"><i class="bi bi-check-circle-fill me-2" style="color:#1e7d3c;"></i>Cursos a tu ritmo</li>
+            <li><i class="bi bi-check-circle-fill me-2" style="color:#1e7d3c;"></i>Encuentros y acompañamiento</li>
           </ul>
         </div>
         <div class="col-lg-7">
@@ -132,10 +159,10 @@ $faq = [
       </div>
       <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-4">
         <?php foreach ([
-          ['bi-signpost-split', 'Claridad para decidir', 'Distinguir lo importante de lo urgente y elegir sin quedarte paralizado.'],
-          ['bi-wind', 'Calma bajo presión', 'Herramientas para responder en vez de reaccionar cuando todo se complica.'],
-          ['bi-sunrise', 'Una práctica diaria', 'Hábitos pequeños y sostenibles que se notan en tu semana.'],
-          ['bi-people', 'Comunidad y guía', 'Personas que caminan contigo y te ayudan a no soltar el proceso.'],
+          ['bi-signpost-split', 'Claridad para decidir', 'Aprende a ordenar tus prioridades y reconocer qué paso dar.'],
+          ['bi-wind', 'Calma bajo presión', 'Entrena para responder en vez de reaccionar cuando todo se complica.'],
+          ['bi-hand-index-thumb', 'Responsabilidad en acción', 'Aprende a reconocer qué está y qué no está en tus manos y actúa en consecuencia.'],
+          ['bi-shield-check', 'Integridad cotidiana', 'Actúa con mayor coherencia respecto a lo que realmente valoras.'],
         ] as [$ic, $tt, $tx]): ?>
           <div class="col">
             <div class="h-100 p-4 rounded-4" style="background:rgba(255,255,255,.06);border:1px solid rgba(246,197,0,.3);">
@@ -154,14 +181,18 @@ $faq = [
     <div class="container py-lg-3">
       <div class="text-center mb-5">
         <span class="small fw-bold text-uppercase" style="color:#c96a00;letter-spacing:.08em;">Cómo funciona</span>
-        <h2 class="fw-bold mt-2">Tres pasos, a tu ritmo</h2>
+        <h2 class="fw-bold mt-2">Paso a paso, a tu ritmo</h2>
       </div>
-      <div class="row row-cols-1 row-cols-md-3 g-4 text-center">
-        <?php foreach ([
-          ['1', 'Crea tu Cuenta Arjuna gratis', 'Entras a Mi espacio, donde guardas tu progreso y tu proceso de cambio.'],
-          ['2', 'Elige por dónde empezar', $usuario ? 'Un curso a tu ritmo, el próximo Reto Arjuna en vivo o la Membresía Camino Arjuna.' : 'Un curso a tu ritmo o el próximo Reto Arjuna en vivo.'],
-          ['3', 'Practica con acompañamiento', 'Lecciones cortas, encuentros en vivo, foro y certificado al completar.'],
-        ] as [$n, $tt, $tx]): ?>
+      <?php
+        // Visitante: empieza por crear la cuenta; con sesión, por Mi espacio.
+        $pasos = [];
+        if (!$usuario) $pasos[] = ['Crea tu cuenta', 'Es gratis.'];
+        $pasos[] = ['Entra a Mi espacio', 'Consulta tus cursos y encuentros, tus materiales y tu avance.'];
+        $pasos[] = ['Elige tu punto de partida', 'Participa en el próximo Reto Arjuna, elige un curso a tu ritmo o conoce las opciones de comunidad.'];
+        $pasos[] = ['Aprende, practica y comparte', 'Lleva las enseñanzas a situaciones reales de tu vida y comparte tus experiencias en los foros y encuentros de las actividades en las que participes.'];
+      ?>
+      <div class="row row-cols-1 row-cols-md-2 row-cols-lg-<?= count($pasos) ?> g-4 text-center">
+        <?php foreach ($pasos as $k => [$tt, $tx]): $n = $k + 1; ?>
           <div class="col">
             <div class="mx-auto mb-3 d-flex align-items-center justify-content-center rounded-circle fw-bold fs-4" style="width:56px;height:56px;background:#f6c500;color:#171717;"><?= $n ?></div>
             <h3 class="h5 fw-bold"><?= $tt ?></h3>
@@ -182,35 +213,26 @@ $faq = [
       <div class="pf-path-grid">
         <a class="pf-path-card pf-path-card-featured" href="<?= $h($plataformaUrl) ?>/index.php?action=proximo_evento">
           <span class="pf-path-number" aria-hidden="true" data-n="01"></span><i class="bi bi-compass pf-path-icon"></i>
-          <p class="pf-path-label">Necesito claridad y un punto de partida</p>
-          <h3>Vivir el próximo Reto Arjuna</h3>
-          <p>Práctica guiada en vivo para reconocer tus bloqueos, ordenar lo importante y dar pasos concretos.</p>
-          <span class="pf-path-link">Conocer el próximo reto <i class="bi bi-arrow-right"></i></span>
+          <p class="pf-path-label">Modalidad online · 9 días</p>
+          <h3>Reto Arjuna: un encuentro con tu mejor versión</h3>
+          <p>9 días para reconocerla y hacerla más presente en tu vida diaria.</p>
+          <span class="pf-path-link">Conocer el próximo Reto Arjuna <i class="bi bi-arrow-right"></i></span>
         </a>
         <a class="pf-path-card" href="<?= $h($plataformaUrl) ?>/index.php?action=cursos">
           <span class="pf-path-number" aria-hidden="true" data-n="02"></span><i class="bi bi-journal-bookmark pf-path-icon"></i>
-          <p class="pf-path-label">Quiero profundizar a mi propio ritmo</p>
-          <h3>Aprender con un curso</h3>
-          <p>Lecciones en audio y video sobre la Gita y su aplicación diaria. Tu progreso queda guardado.</p>
-          <span class="pf-path-link">Ver cursos disponibles <i class="bi bi-arrow-right"></i></span>
+          <p class="pf-path-label">A tu propio ritmo</p>
+          <h3>Cursos a tu ritmo</h3>
+          <p>Aprende y practica las enseñanzas de la Bhagavad-gita a través de lecciones y ejercicios que puedes integrar en tu vida cotidiana.</p>
+          <span class="pf-path-link">Explorar los cursos <i class="bi bi-arrow-right"></i></span>
         </a>
-        <?php if ($usuario): /* Membresía solo con sesión iniciada (checklist G02: el Visitante no ve promociones de membresía). */ ?>
+        <?php /* Copy V3: las tres rutas son informativas y visibles también sin sesión. */ ?>
         <a class="pf-path-card" href="<?= $h($esMiembro ? $plataformaUrl . '/panel/dashboard.php?action=membresia' : $plataformaUrl . '/index.php?action=membresia') ?>">
           <span class="pf-path-number" aria-hidden="true" data-n="03"></span><i class="bi bi-people pf-path-icon"></i>
-          <p class="pf-path-label">Busco constancia y acompañamiento</p>
-          <h3><?= $esMiembro ? 'Tu Membresía Camino Arjuna' : 'Membresía Camino Arjuna' ?></h3>
-          <p>Encuentros, materiales y una comunidad que te ayuda a sostener lo aprendido.</p>
-          <span class="pf-path-link"><?= $esMiembro ? 'Ir a mi membresía' : 'Conocer la membresía' ?> <i class="bi bi-arrow-right"></i></span>
+          <p class="pf-path-label">Constancia y acompañamiento</p>
+          <h3>Caminar en comunidad</h3>
+          <p>Comparte experiencias, participa en encuentros y encuentra acompañamiento para dar continuidad a tu práctica.</p>
+          <span class="pf-path-link"><?= $esMiembro ? 'Ir a mi Membresía Camino Arjuna' : 'Conocer Membresía Camino Arjuna' ?> <i class="bi bi-arrow-right"></i></span>
         </a>
-        <?php else: ?>
-        <a class="pf-path-card" href="<?= $h($plataformaUrl) ?>/foro/">
-          <span class="pf-path-number" aria-hidden="true" data-n="03"></span><i class="bi bi-people pf-path-icon"></i>
-          <p class="pf-path-label">Busco constancia y acompañamiento</p>
-          <h3>Conversar en comunidad</h3>
-          <p>Un foro para compartir dudas y avances con otras personas que también practican.</p>
-          <span class="pf-path-link">Conocer el foro <i class="bi bi-arrow-right"></i></span>
-        </a>
-        <?php endif; ?>
       </div>
     </div>
   </section>
@@ -221,10 +243,9 @@ $faq = [
       <div class="row align-items-center g-4 g-lg-5">
         <div class="col-lg-6 order-lg-2">
           <span class="small fw-bold text-uppercase" style="color:#c96a00;letter-spacing:.08em;">¿De dónde viene?</span>
-          <h2 class="fw-bold mt-2 mb-3">Una sabiduría de miles de años, en lenguaje de hoy</h2>
-          <p>La <b>Bhagavad Gita</b> («la canción de lo divino») es uno de los textos más leídos del mundo. En ella, <b>Sri Krishna</b> guía a Arjuna para actuar con propósito, sin quedar atrapado en el miedo ni en el resultado.</p>
-          <p>Es parte del <b>Vedanta</b>, la tradición filosófica de la India que pregunta quiénes somos y cómo vivir bien. En Academia Arjuna la estudiamos <b>para aplicarla</b>: cada enseñanza termina en una práctica concreta para tu semana.</p>
-          <p class="small text-muted mb-0">Academia Arjuna es un proyecto de <a href="https://www.krishnawest.com/" target="_blank" rel="noopener">Krishna West México</a>.</p>
+          <h2 class="fw-bold mt-2 mb-3">Una sabiduría y práctica antigua, en lenguaje de hoy</h2>
+          <p>La <b>Bhagavad-gita</b> es un clásico de la tradición filosófica de la India. En ella, <b>Krishna</b> aborda preguntas que siguen siendo relevantes: quiénes somos, qué orienta nuestras decisiones y cómo actuar ante las circunstancias de la vida.</p>
+          <p class="mb-0">En Academia Arjuna estudiamos sus enseñanzas <b>para llevarlas a la práctica</b>, con un lenguaje accesible a personas de distintos trasfondos.</p>
         </div>
         <div class="col-lg-6 order-lg-1">
           <img src="plataforma/assets/img/inicio/caos-a-claridad.jpg" loading="lazy" class="img-fluid rounded-4 shadow" width="1448" height="1086" alt="Pensamientos enredados que se ordenan en una flecha de luz">
@@ -233,52 +254,36 @@ $faq = [
     </div>
   </section>
 
-  <!-- 7. Equipo (igual que hoy) -->
+  <!-- 7. Equipo e institución -->
   <section class="py-5">
     <div class="container py-4">
       <div class="text-center mb-5">
-        <h2 class="fw-bold">Caminas en compañía</h2>
-        <p class="text-muted">Personas reales sosteniendo el proceso contigo, no solo un curso grabado.</p>
+        <h2 class="fw-bold">No caminas solo</h2>
+        <p class="text-muted">Conoce a los cofundadores de Academia Arjuna.</p>
       </div>
-      <div class="row row-cols-1 row-cols-md-3 g-4">
+      <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-4">
         <?php foreach ([
-          ['team-1-192.webp', 'Srivas', 'Facilitador de cursos y retos', 'Traduce enseñanzas clásicas en herramientas prácticas para sostener decisiones reales cuando hay presión en la vida diaria.'],
-          ['team-2-192.webp', 'Nimai', 'Encuentros en vivo y soporte', 'Sostiene el proceso con claridad y ejecución: resuelve dudas, modera el foro y acompaña la práctica aplicada al día.'],
-          ['team-3-192.webp', 'Krishna', 'Facilitador de encuentros en vivo', 'Co-guía los encuentros y ayuda a aterrizar la práctica diaria para convertir claridad en acciones posibles y sostenibles.'],
-        ] as [$img, $nom, $rol, $tx]): ?>
+          ['team-1-192.webp', 'Srivas', 'Cofundador, Director general y Facilitador'],
+          ['team-3-192.webp', 'Krishna', 'Cofundador y Facilitador'],
+          ['team-2-192.webp', 'Nimai', 'Cofundador y Facilitador'],
+          ['', 'Eka', 'Cofundador · Desarrollo web'],
+        ] as [$img, $nom, $rol]): ?>
           <div class="col">
             <div class="card h-100 border-0 shadow-sm text-center p-3"><div class="card-body">
-              <img src="plataforma/digital-creative/img/<?= $img ?>" width="96" height="96" loading="lazy" alt="<?= $nom ?>" class="rounded-circle object-fit-cover mb-3" style="width:96px;height:96px;">
-              <h3 class="h5 fw-bold mb-0"><?= $nom ?></h3>
-              <p class="small fw-bold mb-2" style="color:#c96a00;"><?= $rol ?></p>
-              <p class="small text-muted mb-0"><?= $tx ?></p>
+              <?php if ($img): ?>
+                <img src="plataforma/digital-creative/img/<?= $img ?>" width="96" height="96" loading="lazy" alt="<?= $nom ?>" class="rounded-circle object-fit-cover mb-3" style="width:96px;height:96px;">
+              <?php else: ?>
+                <span class="d-inline-flex align-items-center justify-content-center rounded-circle fw-bold fs-2 mb-3" style="width:96px;height:96px;background:#f6c500;color:#171717;" aria-hidden="true"><?= mb_substr($nom, 0, 1) ?></span>
+              <?php endif; ?>
+              <h3 class="h5 fw-bold mb-1"><?= $nom ?></h3>
+              <p class="small fw-bold mb-0" style="color:#c96a00;"><?= $rol ?></p>
             </div></div>
           </div>
         <?php endforeach; ?>
       </div>
-    </div>
-  </section>
-
-  <!-- 8. Promueve y gana -->
-  <section class="py-5">
-    <div class="container">
-      <div class="rounded-4 p-4 p-lg-5" style="background:linear-gradient(135deg,#2b1a00,#5a3b00);color:#fff;">
-        <div class="row align-items-center g-4">
-          <div class="col-lg-7">
-            <span class="small fw-bold text-uppercase" style="color:#f6c500;letter-spacing:.08em;">¿Ya estudias la Gita?</span>
-            <h2 class="fw-bold mt-2 text-white">Comparte Academia Arjuna</h2>
-            <p class="mb-3" style="color:#f1e6cf;">Si estas enseñanzas te han ayudado, puedes compartirlas con más personas. En <b>Promueve y gana</b> encuentras tu enlace personal, mensajes listos para WhatsApp, imágenes y volantes con tu código QR.</p>
-            <ul class="small mb-0" style="color:#f1e6cf;">
-              <li>Kit de Promotor con materiales listos para compartir</li>
-              <li>Comisión por las compras realizadas con tu enlace, según las condiciones del programa</li>
-              <li>Encuentros y comunidad para seguir profundizando</li>
-            </ul>
-          </div>
-          <div class="col-lg-5 text-lg-end">
-            <a class="btn btn-lg fw-bold mb-2" style="background:#f6c500;color:#171717;" href="<?= $h($usuario ? $plataformaUrl . '/panel/dashboard.php?action=comisiones' : $registro) ?>">Conocer Promueve y gana <i class="bi bi-megaphone"></i></a>
-            <div class="small" style="color:#f1e6cf;"><?= $usuario ? 'Está en Mi espacio.' : 'Crea tu Cuenta Arjuna o inicia sesión para conocer el programa.' ?></div>
-          </div>
-        </div>
+      <div class="text-center mx-auto mt-5" style="max-width:760px;">
+        <h3 class="h5 fw-bold"><a href="https://www.krishnawest.com/" target="_blank" rel="noopener" class="text-dark">Krishna West México</a></h3>
+        <p class="text-muted mb-0">Academia Arjuna es una iniciativa educativa de Krishna West México. Compartimos las enseñanzas de Krishna y la práctica del servicio amoroso a Dios, siguiendo la tradición transmitida por Srila Prabhupada, de una manera cercana a nuestra cultura y fiel a sus principios.</p>
       </div>
     </div>
   </section>
@@ -303,14 +308,9 @@ $faq = [
     <div class="container">
       <div class="p-5 rounded-4 text-center text-white" style="background:#000;">
         <img src="plataforma/assets/img/instrumento_logo_arjuna.png" width="177" height="74" alt="Arjuna" class="mb-3">
-        <h2 class="fw-bold text-white">Tu siguiente paso empieza hoy</h2>
-        <?php if ($usuario): ?>
-        <p class="mb-4" style="opacity:.75;">Retoma tu práctica donde la dejaste.</p>
-        <a class="btn btn-lg fw-bold" style="background:#f7931e;color:#1d1d1d;" href="<?= $h($plataformaUrl) ?>/panel/dashboard.php">Ir a Mi espacio</a>
-        <?php else: ?>
-        <p class="mb-4" style="opacity:.75;">Crea tu Cuenta Arjuna gratis y elige tu primera práctica.</p>
-        <a class="btn btn-lg fw-bold" style="background:#f7931e;color:#1d1d1d;" href="<?= $h($registro) ?>">Empezar gratis</a>
-        <?php endif; ?>
+        <h2 class="fw-bold text-white">Tu siguiente paso puede empezar hoy</h2>
+        <p class="mb-4" style="opacity:.75;">Elige la forma de aprender, practicar y compartir que mejor se ajuste a tu momento.</p>
+        <a class="btn btn-lg fw-bold" style="background:#f7931e;color:#1d1d1d;" href="<?= $h($ctaPrincipal[1]) ?>"><?= $h($ctaPrincipal[0]) ?></a>
       </div>
     </div>
   </section>

@@ -1,10 +1,13 @@
 <?php
-// PROPUESTA (solo pruebas): portada pensada para quien llega por primera vez.
-// Página independiente para revisarla sin tocar index.php. No se indexa.
-// Si se aprueba, sus secciones se pasan a index.php y este archivo se borra.
-// En pruebas.arjuna.mx index.php la carga como portada ($propuestaComoPortada).
+// Portada del sitio (copy V3), pensada para quien llega por primera vez.
+// index.php la carga como portada ($propuestaComoPortada); ?portada=actual
+// muestra la anterior. Abierta directo, redirige a la raíz (sin duplicado).
 require_once __DIR__ . '/plataforma/backend/auth.php';
 require_once __DIR__ . '/plataforma/backend/seo.php';
+if (empty($propuestaComoPortada)) {
+    header('Location: ./', true, 301);
+    exit;
+}
 
 $usuario = current_user();
 $esMiembro = $usuario ? usuario_tiene_membresia_activa($usuario['id']) : false;
@@ -60,7 +63,7 @@ $faq = [
     'descripcion' => $propuestaComoPortada ? 'Academia Arjuna: cursos online a tu ritmo, encuentros en vivo y comunidad para aprender y practicar las enseñanzas de la Bhagavad-gita en tu vida diaria.' : 'Propuesta interna de portada para Academia Arjuna.',
     'imagen' => seo_url_absoluta('/plataforma/digital-creative/img/banner.jpg'),
     'url' => seo_raiz() . ($propuestaComoPortada ? '/' : '/propuesta-inicio.php'),
-    'indexable' => false,
+    'indexable' => $propuestaComoPortada,
     'tipo' => 'website',
   ]); ?>
   <link rel="icon" href="plataforma/digital-creative/img/favicon.ico">
@@ -76,20 +79,15 @@ $faq = [
     .pr-video .pr-play { width: 84px; height: 84px; border-radius: 50%; background: #f6c500; color: #171717; display: flex; align-items: center; justify-content: center; font-size: 2.6rem; padding-left: 6px; transition: transform .2s; }
     .pr-video button:hover .pr-play { transform: scale(1.08); }
     .pr-video video { width: 100%; height: 100%; display: block; }
-    .pr-barra { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 1030; }
-    [data-variante="b"] .pr-solo-a, [data-variante="a"] .pr-solo-b { display: none !important; }
+    /* Titulares del hero: rotan con fundido; ambos ocupan la misma celda, así
+       la altura es la del más largo y el contenido de abajo no salta. */
+    .pr-titulares { display: grid; }
+    .pr-titulares > span { grid-area: 1 / 1; transition: opacity .8s ease; }
+    .pr-titulares > span[aria-hidden="true"] { opacity: 0; }
+    @media (prefers-reduced-motion: reduce) { .pr-titulares > span { transition: none; } }
   </style>
 </head>
-<body class="pf-body pf-home-body" data-variante="a">
-
-  <div class="pr-barra text-white small py-2 px-3 d-flex flex-wrap align-items-center gap-2 justify-content-center" style="background:#5a2d82;">
-    <span><i class="bi bi-eye"></i> <b><?= $propuestaComoPortada ? 'Portada nueva' : 'Propuesta de portada' ?></b> (solo en pruebas; producción no cambió).</span>
-    <span class="d-flex align-items-center gap-1">Tono del encabezado:
-      <button type="button" class="btn btn-sm btn-light py-0" data-ver="a">A · La Gita al frente</button>
-      <button type="button" class="btn btn-sm btn-outline-light py-0" data-ver="b">B · Puerta suave</button>
-    </span>
-    <a class="text-white" href="./?portada=actual">Ver portada anterior</a>
-  </div>
+<body class="pf-body pf-home-body">
 
   <?php $navPrefijo = ''; include 'plataforma/content/navbar.php'; ?>
   <main>
@@ -100,8 +98,10 @@ $faq = [
       <div class="row align-items-center g-4 g-lg-5">
         <div class="col-lg-6">
           <span class="d-inline-flex align-items-center gap-2 small fw-bold text-uppercase mb-3" style="color:#c96a00;letter-spacing:.08em;"><i class="bi bi-bullseye"></i> Academia Arjuna · antes Reto Arjuna</span>
-          <h1 class="fw-bold mb-3 pr-solo-a" style="font-size:clamp(2rem,4.5vw,3.2rem);line-height:1.1;">La sabiduría de la <span style="color:#c96a00;">Bhagavad-gita</span>, aplicada a tu vida diaria</h1>
-          <h1 class="fw-bold mb-3 pr-solo-b" style="font-size:clamp(2rem,4.5vw,3.2rem);line-height:1.1;">Claridad para decidir y avanzar, incluso cuando todo pesa</h1>
+          <h1 class="fw-bold mb-3 pr-titulares" id="prTitulares" style="font-size:clamp(2rem,4.5vw,3.2rem);line-height:1.1;">
+            <span>La sabiduría de la <span style="color:#c96a00;">Bhagavad-gita</span>, aplicada a tu vida diaria</span>
+            <span aria-hidden="true">Claridad para decidir y avanzar, incluso cuando todo pesa</span>
+          </h1>
           <p class="lead mb-2">Cursos online a tu ritmo, encuentros online en vivo y una comunidad que te acompaña en los procesos de transformación que elijas o tengas que experimentar.</p>
           <p class="text-muted mb-4">Empieza desde tu momento actual y avanza a tu ritmo.</p>
           <div class="d-flex flex-wrap gap-2">
@@ -322,15 +322,15 @@ $faq = [
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.5/dist/js/bootstrap.bundle.min.js"></script>
   <script>
   (function () {
-    // Selector de tono A/B (solo propuesta).
-    document.querySelectorAll('[data-ver]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        document.body.dataset.variante = b.dataset.ver;
-        document.querySelectorAll('[data-ver]').forEach(function (x) {
-          var on = x === b; x.classList.toggle('btn-light', on); x.classList.toggle('btn-outline-light', !on);
-        });
-      });
-    });
+    // Titulares del hero: alternan cada 6 s (pausa con la pestaña oculta).
+    var tits = document.querySelectorAll('#prTitulares > span');
+    var actual = 0;
+    setInterval(function () {
+      if (document.hidden) return;
+      tits[actual].setAttribute('aria-hidden', 'true');
+      actual = (actual + 1) % tits.length;
+      tits[actual].removeAttribute('aria-hidden');
+    }, 6000);
     // Video: solo carga al pulsar play (no pesa en la portada).
     var caja = document.getElementById('prVideo');
     caja.querySelector('button').addEventListener('click', function () {

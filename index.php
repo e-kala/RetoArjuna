@@ -13,10 +13,9 @@ $baseRaiz = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/')
 $esRutaInexistente = !in_array(rtrim($rutaPedida, '/'), [$baseRaiz, $baseRaiz . '/index.php'], true);
 if ($esRutaInexistente) http_response_code(404);
 
-// Solo en pruebas.arjuna.mx: la portada es la propuesta (propuesta-inicio.php)
-// para revisarla como si ya fuera la real. Producción no cambia. ?portada=actual
-// muestra la de siempre para comparar.
-if (!$esRutaInexistente && str_contains((string) parse_url(SITE_URL, PHP_URL_HOST), 'pruebas.') && ($_GET['portada'] ?? '') !== 'actual') {
+// La portada es propuesta-inicio.php (copy V3, aprobada el 2026-12-08).
+// ?portada=actual muestra la anterior (sin indexar) por si hay que comparar.
+if (!$esRutaInexistente && ($_GET['portada'] ?? '') !== 'actual') {
     $propuestaComoPortada = true;
     require __DIR__ . '/propuesta-inicio.php';
     exit;
@@ -51,7 +50,7 @@ $productosDestacados = $conn->query(
     'imagen' => seo_url_absoluta('/plataforma/digital-creative/img/banner.jpg'),
     'url' => seo_raiz() . '/',
     'canonica' => seo_raiz() . '/',
-    'indexable' => !$esRutaInexistente,
+    'indexable' => !$esRutaInexistente && ($_GET['portada'] ?? '') !== 'actual',
     'tipo' => 'website',
     'jsonld' => $esRutaInexistente ? [] : [seo_jsonld_sitio()],
   ]); ?>

@@ -169,15 +169,24 @@ document.querySelectorAll('input[name="visibilidad"]').forEach(function (radio) 
 
 document.getElementById('nuevoTemaForm').addEventListener('submit', function (e) {
   e.preventDefault();
+  const $btn = this.querySelector('button[type="submit"]');
+  // Evita publicar el mismo tema varias veces si se da clic repetido.
+  if ($btn.disabled) return;
   if (editorNuevoTema.bloquearSiHayCargasPendientes()) return;
   const $error = document.getElementById('nuevoTemaError');
-  $error.style.display = 'none';
+  // El contenedor trae .d-none (!important): se muestra con la clase.
+  const mostrarError = (msg) => {
+    $error.textContent = msg;
+    $error.classList.remove('d-none');
+    $btn.disabled = false;
+    $btn.textContent = 'Publicar tema';
+  };
+  $error.classList.add('d-none');
 
   const categoriaLibreId = document.getElementById('categoriaLibreId').value;
   const categoriaLibreNueva = document.getElementById('categoriaLibreNueva').value.trim();
   if (!categoriaLibreId && !categoriaLibreNueva) {
-    $error.textContent = 'Elige una categoría de la lista o escribe una nueva.';
-    $error.style.display = 'block';
+    mostrarError('Elige una categoría de la lista o escribe una nueva.');
     document.getElementById('categoriaLibreId').focus();
     return;
   }
@@ -200,6 +209,8 @@ document.getElementById('nuevoTemaForm').addEventListener('submit', function (e)
   });
   document.querySelectorAll('input[name="etiquetas[]"]:checked').forEach(el => datos.append('etiquetas[]', el.value));
 
+  $btn.disabled = true;
+  $btn.textContent = 'Publicando…';
   fetch('backend/crear_tema.php', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -211,14 +222,10 @@ document.getElementById('nuevoTemaForm').addEventListener('submit', function (e)
         borradorNuevoTema.limpiar();
         window.location.href = data.redirect;
       } else {
-        $error.textContent = data.message || 'No se pudo publicar el tema.';
-        $error.style.display = 'block';
+        mostrarError(data.message || 'No se pudo publicar el tema.');
       }
     })
-    .catch(() => {
-      $error.textContent = 'Error de conexión. Intenta de nuevo.';
-      $error.style.display = 'block';
-    });
+    .catch(() => mostrarError('Error de conexión. Intenta de nuevo.'));
 });
 
 // Vista previa: solo del lado del cliente, sin guardar nada — muestra el

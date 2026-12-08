@@ -379,6 +379,14 @@ document.querySelectorAll('.pf-forum-like-btn').forEach(function (btn) {
   });
 });
 
+// Enlace a una respuesta (#respuesta-N, también tras publicar una): el salto
+// nativo al ancla ocurre antes de que terminen de cargar editor e imágenes,
+// y la página se recorre; se vuelve a centrar cuando todo cargó.
+window.addEventListener('load', function () {
+  const m = /^#respuesta-\d+$/.test(location.hash) && document.querySelector(location.hash);
+  if (m) setTimeout(() => m.scrollIntoView({ block: 'center' }), 150);
+});
+
 <?php if ($usuarioActual && (!$tema['cerrado'] || $esAdmin)): ?>
 const editorRespuesta = PfEditor.crear({
   contenedor: '#editorRespuesta',
@@ -444,9 +452,23 @@ document.querySelectorAll('.btn-citar-respuesta').forEach(function (btn) {
 
 document.getElementById('responderForm').addEventListener('submit', function (e) {
   e.preventDefault();
+  const $btn = this.querySelector('button[type="submit"]');
+  // Mientras se envía, el botón queda desactivado: antes cada clic mandaba
+  // otra petición y se publicaba la misma respuesta varias veces.
+  if ($btn.disabled) return;
   if (editorRespuesta.bloquearSiHayCargasPendientes()) return;
   const $error = document.getElementById('responderError');
-  $error.style.display = 'none';
+  // El contenedor trae .d-none (display:none !important), así que se
+  // muestra/oculta con la clase; con .style.display el error nunca se veía.
+  const mostrarError = (msg) => {
+    $error.textContent = msg;
+    $error.classList.remove('d-none');
+    $btn.disabled = false;
+    $btn.textContent = 'Publicar respuesta';
+  };
+  $error.classList.add('d-none');
+  $btn.disabled = true;
+  $btn.textContent = 'Publicando…';
 
   fetch('backend/responder.php', {
     method: 'POST',
@@ -468,16 +490,23 @@ document.getElementById('responderForm').addEventListener('submit', function (e)
         // recién publicada quede a la vista de inmediato, en vez de siempre
         // aterrizar arriba del todo.
         borradorRespuesta.limpiar();
-        window.location.href = data.redirect || window.location.href;
+        // El redirect es este mismo tema con otro #ancla: asignar solo el
+        // href NO recarga (es navegación de fragmento) y la respuesta nueva
+        // no aparecía, por eso se fuerza la recarga cuando solo cambia el ancla.
+        const destino = new URL(data.redirect || window.location.href, window.location.href);
+        const mismaPagina = destino.pathname === window.location.pathname && destino.search === window.location.search;
+        window.location.href = destino.href;
+        if (mismaPagina) {
+          // Sin esto, al recargar el navegador restaura la posición previa
+          // en vez de bajar hasta la respuesta recién publicada.
+          history.scrollRestoration = 'manual';
+          window.location.reload();
+        }
       } else {
-        $error.textContent = data.message || 'No se pudo publicar la respuesta.';
-        $error.style.display = 'block';
+        mostrarError(data.message || 'No se pudo publicar la respuesta.');
       }
     })
-    .catch(() => {
-      $error.textContent = 'Error de conexión. Intenta de nuevo.';
-      $error.style.display = 'block';
-    });
+    .catch(() => mostrarError('Error de conexión. Intenta de nuevo.'));
 });
 <?php endif; ?>
 

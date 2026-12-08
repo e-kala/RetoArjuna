@@ -54,6 +54,19 @@ if (foro_contenido_html_vacio($contenidoHtml)) {
     exit;
 }
 
+// Envío repetido (doble clic, reintento con red lenta): si esta misma persona
+// acaba de publicar exactamente lo mismo en este tema, no se duplica; se
+// devuelve la respuesta que ya existe como si se acabara de publicar.
+$stmt = $conn->prepare('SELECT id FROM foro_respuestas WHERE tema_id = ? AND usuario_id = ? AND contenido = ? AND eliminado_en IS NULL AND created_at >= NOW() - INTERVAL 2 MINUTE ORDER BY id DESC LIMIT 1');
+$stmt->bind_param('iis', $temaId, $usuario['id'], $contenidoHtml);
+$stmt->execute();
+$repetida = $stmt->get_result()->fetch_assoc();
+$stmt->close();
+if ($repetida) {
+    echo json_encode(['success' => true, 'redirect' => 'tema.php?id=' . $temaId . '#respuesta-' . (int) $repetida['id']]);
+    exit;
+}
+
 $stmt = $conn->prepare('INSERT INTO foro_respuestas (tema_id, respuesta_padre_id, usuario_id, contenido) VALUES (?, ?, ?, ?)');
 $stmt->bind_param('iiis', $temaId, $respuestaPadreId, $usuario['id'], $contenidoHtml);
 $stmt->execute();

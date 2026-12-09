@@ -2987,6 +2987,29 @@ CREATE TABLE IF NOT EXISTS `pagos_ediciones` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 ;
 
+-- «¿Te compraron sin tu enlace?»: solicitudes de promotores para que se les asigne una venta (backend/red_ventas_sin_enlace.php, 2026-12-09)
+CREATE TABLE IF NOT EXISTS `comision_ventas_sin_enlace` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `promotor_usuario_id` int(10) unsigned NOT NULL,
+  `cliente_correo` varchar(190) NOT NULL,
+  `cliente_id` int(10) unsigned DEFAULT NULL,
+  `articulo` varchar(40) DEFAULT NULL,
+  `fecha_aprox` date DEFAULT NULL,
+  `explicacion` varchar(1000) NOT NULL,
+  `estado` enum('pendiente','aprobada','rechazada') NOT NULL DEFAULT 'pendiente',
+  `pago_id` int(10) unsigned DEFAULT NULL,
+  `comision_monto` decimal(10,2) DEFAULT NULL,
+  `respuesta` varchar(500) DEFAULT NULL,
+  `resuelto_por` int(10) unsigned DEFAULT NULL,
+  `resuelto_at` datetime DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_vse_promotor` (`promotor_usuario_id`),
+  KEY `idx_vse_estado` (`estado`),
+  KEY `idx_vse_pago` (`pago_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+
 -- Admin → Pagos: motivo de las compras con tarjeta no completadas, consultado a Stripe y guardado (backend/pagos_diagnostico.php, 2026-12-09)
 CREATE TABLE IF NOT EXISTS `pagos_stripe_diagnostico` (
   `clave` varchar(191) NOT NULL,

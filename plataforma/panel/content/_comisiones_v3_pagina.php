@@ -29,11 +29,14 @@ $pygPasos = [
 // «Registrar a una persona» va en Mi red, después de las invitaciones pendientes.
 $pygRegistrar = '';
 if ($v3Activo) { ob_start(); include __DIR__ . '/_comisiones_v3_registrar.php'; $pygRegistrar = ob_get_clean(); }
+// «¿Te compraron sin tu enlace?» va al inicio de Ganancias.
+$pygVentaSinEnlace = '';
+if ($v3Activo) { ob_start(); include __DIR__ . '/_comisiones_v3_venta_sin_enlace.php'; $pygVentaSinEnlace = ob_get_clean(); }
 $pygPestanas = [
     'herramientas' => ['Herramientas', $pygJunta(['enlace', 'kit', 'enlaces', 'regalos', 'descuentos', 'cartera'])],
     'red' => ['Mi red', trim($pygJunta(['invitaciones']) . $pygRegistrar . $pygJunta(['vinculos', 'red', 'vinculo']))],
     'formacion' => ['Mi formación', $pygJunta(['orientacion', 'formacion'])],
-    'ganancias' => ['Ganancias', $pygJunta(['reserva', 'saldos', 'pagos', 'movimientos', 'retiros', 'ayuda'])],
+    'ganancias' => ['Ganancias', trim($pygJunta(['reserva', 'saldos']) . $pygVentaSinEnlace . $pygJunta(['pagos', 'movimientos', 'retiros', 'ayuda']))],
 ];
 $pygPestanas = array_filter($pygPestanas, fn($p) => $p[1] !== '');
 ?>

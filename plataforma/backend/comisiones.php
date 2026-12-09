@@ -275,14 +275,14 @@ function comisiones_regla_guardar_post(mysqli $conn, string $tipo, int $itemId, 
 }
 
 /** $promotorForzado: al recalcular una compra editada por el admin (no hay cookie de enlace). */
-function comisiones_vincular_pago(mysqli $conn, int $pagoId, ?array $promotorForzado = null): void
+function comisiones_vincular_pago(mysqli $conn, int $pagoId, ?array $promotorForzado = null, string $escenarioForzado = 'edicion_admin'): void
 {
     comisiones_asegurar_esquema($conn);
     $s=$conn->prepare("SELECT usuario_id,monto,modo,cupon_id,CASE WHEN curso_id IS NOT NULL THEN 'curso' WHEN evento_id IS NOT NULL THEN 'evento' ELSE 'producto' END tipo,COALESCE(curso_id,evento_id,producto_id) item_id FROM pagos WHERE id=?");$s->bind_param('i',$pagoId);$s->execute();$pago=$s->get_result()->fetch_assoc();$s->close();
     // Becas (monto 0) y pagos de prueba no generan comisión ni volumen.
     if(!$pago||$pago['modo']!=='live'||(float)$pago['monto']<=0)return;
     $cuponId=$pago['cupon_id']!==null?(int)$pago['cupon_id']:null;
-    $at=$promotorForzado?['promotor'=>$promotorForzado,'reparto'=>null,'detalle'=>['escenario'=>'edicion_admin','vendedor_usuario_id'=>(int)$promotorForzado['usuario_id']]]:comisiones_atribucion($conn,(int)$pago['usuario_id'],$pago['tipo'],(int)$pago['item_id'],$cuponId);
+    $at=$promotorForzado?['promotor'=>$promotorForzado,'reparto'=>null,'detalle'=>['escenario'=>$escenarioForzado,'vendedor_usuario_id'=>(int)$promotorForzado['usuario_id']]]:comisiones_atribucion($conn,(int)$pago['usuario_id'],$pago['tipo'],(int)$pago['item_id'],$cuponId);
     $promotor=$at['promotor'];if(!$promotor&&!$at['reparto'])return;
     if(comisiones_motor_activo($conn)){comisiones_venta_registrar_v11($conn,'pago_id',$pagoId,(int)$pago['usuario_id'],$pago['tipo'],(int)$pago['item_id'],(float)$pago['monto'],$promotor,$at,'',$cuponId);return;}
     if(!$promotor)return;

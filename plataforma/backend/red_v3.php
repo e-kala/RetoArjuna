@@ -888,12 +888,16 @@ function red3_registro_reenviar(mysqli $conn, int $promotorUid, int $registroId)
     return 'Reenviamos el correo a ' . $r['correo'] . '.';
 }
 
-const RED3_ACCIONES_USUARIO = ['red3_registrar_persona', 'red3_registro_reenviar', 'red3_solicitud', 'red3_orientacion_registrar', 'red3_seguir_mentor', 'red3_seguir', 'red3_vinculo_solicitar', 'red3_vinculo_responder'];
+require_once __DIR__ . '/red_ventas_sin_enlace.php';
+
+const RED3_ACCIONES_USUARIO = ['red3_vse_solicitar', 'red3_registrar_persona', 'red3_registro_reenviar', 'red3_solicitud', 'red3_orientacion_registrar', 'red3_seguir_mentor', 'red3_seguir', 'red3_vinculo_solicitar', 'red3_vinculo_responder'];
 
 function red3_accion_usuario(mysqli $conn, int $usuarioId, string $accion, array $post): string
 {
     if (!red3_on($conn)) throw new RuntimeException('Esta función no está disponible por ahora.');
     switch ($accion) {
+        case 'red3_vse_solicitar':
+            return red3_vse_solicitar($conn, $usuarioId, $post);
         case 'red3_registrar_persona':
             return red3_registrar_persona($conn, $usuarioId, $post);
         case 'red3_registro_reenviar':
@@ -936,6 +940,8 @@ function red3_admin_accion(mysqli $conn, string $accion, array $post, int $admin
         case 'red3_fondo':
             $t = red3_reserva_fondo($conn, (int) ($post['promotor_id'] ?? 0), (string) ($post['motivo'] ?? ''), !empty($post['confirmo']), $adminId);
             return '$' . number_format($t, 2) . ' transferidos de la reserva al Fondo de Incentivos y Desarrollo.';
+        case 'red3_vse_resolver':
+            return red3_vse_resolver($conn, (int) ($post['solicitud_id'] ?? 0), $adminId, $post);
         case 'red3_controversia':
             red3_controversia_abrir($conn, (int) ($post['comision_id'] ?? 0), (float) ($post['monto'] ?? 0), (string) ($post['motivo'] ?? ''), $adminId);
             return 'Se retuvo exclusivamente el importe identificado.';

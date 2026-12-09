@@ -37,6 +37,19 @@ if (usuario_tiene_membresia_activa($usuarioPerfilId)) {
 }
 
 $usuario = current_user();
+// Desde 2026-12-08 las membresías solo se pagan con tarjeta (cobro automático
+// mensual). Aquí solo se permite completar una transferencia que ya estaba
+// registrada como pendiente (p. ej. subir su comprobante); no se crean nuevas.
+$stmt = $conn->prepare("SELECT id FROM membresia_suscripciones WHERE usuario_id = ? AND membresia_id = ? AND estado = 'pendiente' AND metodo = 'transferencia' LIMIT 1");
+$stmt->bind_param('ii', $usuarioPerfilId, $membresiaId);
+$stmt->execute();
+$transferenciaPrevia = $stmt->get_result()->fetch_assoc();
+$stmt->close();
+if (!$transferenciaPrevia) {
+    echo json_encode(['success' => false, 'message' => 'La membresía solo se puede pagar con tarjeta de débito o crédito, porque se cobra automáticamente cada mes.']);
+    exit;
+}
+
 $ofertaItem = [
     'id' => $membresia['id'],
     'precio' => (float) $membresia['precio'],

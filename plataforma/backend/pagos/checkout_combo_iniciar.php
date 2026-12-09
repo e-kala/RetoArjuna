@@ -186,7 +186,8 @@ $armarPayloadSub = fn (string $customerId) => array_merge([
         'metadata' => ['tipo_combo_item' => $tipo, 'combo_item_id' => (string) $itemId],
     ]],
     'payment_behavior' => 'default_incomplete',
-    'payment_settings' => ['save_default_payment_method' => 'on_subscription'],
+    // Solo tarjeta (débito o crédito): el cobro mensual es automático (2026-12-08).
+    'payment_settings' => ['save_default_payment_method' => 'on_subscription', 'payment_method_types' => ['card']],
     'expand' => ['latest_invoice.confirmation_secret'],
     'metadata' => [
         'usuario_id' => $usuarioPerfilId,

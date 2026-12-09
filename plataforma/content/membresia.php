@@ -497,19 +497,10 @@ if ($usuario && !$esMiembro && $membresia && !$transferenciaPendiente && !$suscr
                   </div>
                 <?php endif; ?>
               <?php else: ?>
-                <div class="pf-metodo-pago-selector" role="tablist">
-                  <?php if ($stripeListo): ?>
-                    <button type="button" class="pf-metodo-pago-btn active" role="tab" data-bs-toggle="tab" data-bs-target="#tab-tarjeta"><i class="bi bi-credit-card-2-front"></i>Tarjeta</button>
-                    <?php if ($membresiaOxxoVisible): ?>
-                      <button type="button" class="pf-metodo-pago-btn" role="tab" data-bs-toggle="tab" data-bs-target="#tab-oxxo"><i class="bi bi-shop"></i>OXXO</button>
-                    <?php endif; ?>
-                  <?php endif; ?>
-                  <button type="button" class="pf-metodo-pago-btn<?= $stripeListo ? '' : ' active' ?>" role="tab" data-bs-toggle="tab" data-bs-target="#tab-transferencia"><i class="bi bi-bank"></i>Transferencia</button>
-                  <button type="button" class="pf-metodo-pago-btn" role="tab" data-bs-toggle="tab" data-bs-target="#tab-ventanilla"><i class="bi bi-shop-window"></i>Ventanilla</button>
-                </div>
-                <div class="tab-content">
-                  <?php if ($stripeListo): ?>
-                  <div class="tab-pane fade show active" id="tab-tarjeta">
+                <?php // Membresías: solo tarjeta de débito o crédito (cobro automático mensual). Transferencia, ventanilla y OXXO ya no se ofrecen para compras nuevas (2026-12-08). ?>
+                <?php if ($stripeListo): ?>
+                  <div id="tab-tarjeta">
+                    <p class="small text-muted mb-3"><i class="bi bi-arrow-repeat"></i> La membresía se paga con <strong>tarjeta de débito o crédito</strong>, porque se renueva y se cobra sola cada mes. Puedes cancelarla cuando quieras.</p>
                     <div id="membresia-payment-element" class="mb-3 d-none"></div>
                     <?php if ($membresia['mostrar_codigo_promocion']): ?>
                       <div class="input-group input-group-sm mb-3">
@@ -524,77 +515,13 @@ if ($usuario && !$esMiembro && $membresia && !$transferenciaPendiente && !$suscr
                     <div class="pf-checkout-confianza">
                       <span><i class="bi bi-shield-check"></i> Pago seguro</span>
                       <span><i class="bi bi-lock-fill"></i> Datos cifrados</span>
-                      <span><i class="bi bi-credit-card-2-front"></i> Visa · Mastercard · Amex</span>
+                      <span><i class="bi bi-credit-card-2-front"></i> Débito o crédito · Visa · Mastercard · Amex</span>
                       <span><i class="bi bi-x-circle"></i> Cancela cuando quieras</span>
                     </div>
                   </div>
-                  <?php if ($membresiaOxxoVisible): ?>
-                  <div class="tab-pane fade" id="tab-oxxo">
-                    <p class="text-muted small">
-                      Paga en efectivo en cualquier OXXO. A diferencia de tarjeta, <strong>el cobro no es automático</strong> —
-                      cada mes te generamos un voucher nuevo (avisándote por correo y en tu panel) que debes pagar antes de
-                      que venza para mantener tu acceso.
-                    </p>
-                    <button id="btnSuscribirseOxxo" class="pf-btn pf-btn-primary pf-btn-lg w-100" data-membresia-id="<?= (int) $membresia['id'] ?>">Generar voucher OXXO</button>
-                    <div id="suscribirOxxoMsg" class="form-text text-danger mt-2"></div>
-                  </div>
-                  <?php endif; ?>
-                  <?php endif; ?>
-                  <div class="tab-pane fade<?= $stripeListo ? '' : ' show active' ?>" id="tab-transferencia">
-                    <p>Realiza tu transferencia a:</p>
-                    <ul>
-                      <li><strong>Banco:</strong> <?= htmlspecialchars(BANCO_NOMBRE) ?></li>
-                      <li><strong>Titular:</strong> <?= htmlspecialchars(BANCO_TITULAR) ?></li>
-                      <li><strong>Cuenta CLABE (transferencias nacionales):</strong> <?= htmlspecialchars(BANCO_CLABE) ?></li>
-                      <li><strong>Código SWIFT (transferencias internacionales):</strong> <?= htmlspecialchars(BANCO_SWIFT) ?></li>
-                    </ul>
-                    <div class="mb-3">
-                      <label class="form-label">Sube tu comprobante (opcional)</label>
-                      <div id="comprobanteDropzone" class="pf-dropzone" tabindex="0" role="button">
-                        <i class="bi bi-cloud-arrow-up"></i>
-                        <span id="comprobanteDropzoneTexto">Arrastra tu comprobante aquí o haz clic para buscarlo</span>
-                      </div>
-                      <input type="file" id="comprobanteFile" class="d-none" accept="image/png,image/jpeg,image/webp,application/pdf">
-                      <input type="file" id="comprobanteFileCamara" class="d-none" accept="image/*" capture="environment">
-                      <button type="button" id="btnTomarFotoComprobante" class="btn btn-link btn-sm p-0 mt-2 d-md-none">
-                        <i class="bi bi-camera"></i> O toma una foto desde tu celular
-                      </button>
-                    </div>
-                    <button id="btnYaTransferiMembresia" class="pf-btn pf-btn-primary pf-btn-lg w-100 mb-2" data-membresia-id="<?= (int) $membresia['id'] ?>">Ya realicé la transferencia</button>
-                    <a class="btn btn-outline-success w-100" target="_blank"
-                       href="https://wa.me/<?= htmlspecialchars(WHATSAPP_PAGOS) ?>?text=<?= urlencode('Hola, envío mi comprobante de la membresía ' . $membresia['nombre']) ?>">
-                      Enviar comprobante por WhatsApp
-                    </a>
-                    <div id="transferMembresiaMsg" class="form-text mt-2"></div>
-                  </div>
-                  <div class="tab-pane fade" id="tab-ventanilla">
-                    <p>Paga en ventanilla o en tiendas de conveniencia (OXXO y otras) a:</p>
-                    <ul>
-                      <li><strong>Banco:</strong> <?= htmlspecialchars(BANCO_NOMBRE) ?></li>
-                      <li><strong>Titular:</strong> <?= htmlspecialchars(BANCO_TITULAR) ?></li>
-                      <li><strong>Depósito en ventanilla:</strong> <?= htmlspecialchars(BANCO_VENTANILLA) ?></li>
-                      <li><strong>Depósito en tiendas OXXO y otras:</strong> <?= htmlspecialchars(BANCO_VENTANILLA_OXXO) ?></li>
-                    </ul>
-                    <div class="mb-3">
-                      <label class="form-label">Sube tu comprobante (opcional)</label>
-                      <div id="comprobanteVentanillaDropzone" class="pf-dropzone" tabindex="0" role="button">
-                        <i class="bi bi-cloud-arrow-up"></i>
-                        <span id="comprobanteVentanillaDropzoneTexto">Arrastra tu comprobante aquí o haz clic para buscarlo</span>
-                      </div>
-                      <input type="file" id="comprobanteVentanillaFile" class="d-none" accept="image/png,image/jpeg,image/webp,application/pdf">
-                      <input type="file" id="comprobanteVentanillaFileCamara" class="d-none" accept="image/*" capture="environment">
-                      <button type="button" id="btnTomarFotoComprobanteVentanilla" class="btn btn-link btn-sm p-0 mt-2 d-md-none">
-                        <i class="bi bi-camera"></i> O toma una foto desde tu celular
-                      </button>
-                    </div>
-                    <button id="btnYaDepositeVentanillaMembresia" class="pf-btn pf-btn-primary pf-btn-lg w-100 mb-2" data-membresia-id="<?= (int) $membresia['id'] ?>">Ya realicé mi depósito</button>
-                    <a class="btn btn-outline-success w-100" target="_blank"
-                       href="https://wa.me/<?= htmlspecialchars(WHATSAPP_PAGOS) ?>?text=<?= urlencode('Hola, envío mi comprobante de la membresía ' . $membresia['nombre']) ?>">
-                      Enviar comprobante por WhatsApp
-                    </a>
-                    <div id="transferVentanillaMembresiaMsg" class="form-text mt-2"></div>
-                  </div>
-                </div>
+                <?php else: ?>
+                  <div class="alert alert-warning mb-0">El pago con tarjeta no está disponible en este momento. Escríbenos por <a href="https://wa.me/<?= htmlspecialchars(WHATSAPP_PAGOS) ?>" target="_blank" rel="noopener">WhatsApp</a> y te ayudamos.</div>
+                <?php endif; ?>
               <?php endif; ?>
             </div>
           </div>
@@ -822,6 +749,7 @@ if ($usuario && !$esMiembro && $membresia && !$transferenciaPendiente && !$suscr
     const inputArchivo = document.getElementById('comprobante' + prefijo + 'File');
     const inputCamara = document.getElementById('comprobante' + prefijo + 'FileCamara');
     const btnCamara = document.getElementById('btnTomarFotoComprobante' + prefijo);
+    if (!dropzone || !dropzoneTexto) return; // transferencia/ventanilla ya no se ofrecen para membresías
     const textoOriginal = dropzoneTexto.textContent;
 
     function mostrarArchivoElegido(nombre) {

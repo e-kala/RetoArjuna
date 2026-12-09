@@ -981,6 +981,12 @@ if ($mostrarCombo) {
           label.classList.toggle('pf-combo-opcion-activa', label.querySelector('input').checked);
         });
         document.getElementById('comboDesglose').classList.toggle('d-none', modoCompraActual !== 'combo');
+        // Con membresía (combo) solo se paga con tarjeta: el cobro mensual es automático.
+        var botonTarjeta = document.querySelector('.pf-metodo-pago-btn[data-bs-target="#tab-stripe"]');
+        document.querySelectorAll('.pf-metodo-pago-btn[data-bs-target="#tab-transfer"], .pf-metodo-pago-btn[data-bs-target="#tab-ventanilla"]').forEach(function (b) {
+          b.classList.toggle('d-none', modoCompraActual === 'combo');
+          if (modoCompraActual === 'combo' && b.classList.contains('active') && botonTarjeta) botonTarjeta.click();
+        });
         montarStripeParaModoActual();
       });
     });

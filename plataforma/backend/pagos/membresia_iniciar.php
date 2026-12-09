@@ -162,7 +162,8 @@ $armarPayloadSub = fn (string $customerId) => array_merge([
     'customer' => $customerId,
     'items' => [['price' => $priceId]],
     'payment_behavior' => 'default_incomplete',
-    'payment_settings' => ['save_default_payment_method' => 'on_subscription'],
+    // Solo tarjeta (débito o crédito): el cobro mensual es automático (2026-12-08).
+    'payment_settings' => ['save_default_payment_method' => 'on_subscription', 'payment_method_types' => ['card']],
     // La versión de la API de Stripe de esta cuenta ya no expone
     // latest_invoice.payment_intent (patrón viejo, todavía en la mayoría de
     // los ejemplos de la documentación) — el client_secret ahora vive en

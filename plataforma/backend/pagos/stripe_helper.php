@@ -112,9 +112,12 @@ function oxxo_habilitado_para_usuario_actual(): bool
 // membresía recurrente simulada con OXXO (content/membresia.php,
 // panel/content/mi_membresia.php, backend/pagos/membresia_oxxo_iniciar.php)
 // — separada por si algún día se libera una antes que la otra.
+// Membresías solo con tarjeta (cobro automático) desde 2026-12-08: OXXO ya no se
+// ofrece para compras nuevas. Las suscripciones OXXO existentes siguen con sus
+// vouchers mensuales (cron) y pueden retomar un voucher pendiente.
 function membresia_oxxo_visible_para_usuario_actual(): bool
 {
-    return stripe_modo_prueba_permitido();
+    return false;
 }
 
 // $llave: por defecto usa la llave del modo activo de quien navega ahora

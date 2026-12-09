@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 17:41 | Configurar cuentas de prueba con casillas: membresía, cursos, eventos, promotor, Stripe de prueba, correo verificado y reiniciar datos sueltos (ece3255) | ✅ | — |
 | 17:20 | Página 404 propia con estilos (antes: portada vieja sin CSS) y registro de enlaces rotos (d66bf3a) | ✅ | — |
 | 16:56 | Regalos: también los promotores deben tener el curso o estar inscritos al evento para ver «Regalar» (ad62ff1) | ✅ | — |
 | 14:18 | Campana de notificaciones en celular: el panel ya no se sale de la pantalla (efa49f8) | ✅ | — |

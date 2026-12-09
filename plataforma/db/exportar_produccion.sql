@@ -3010,6 +3010,17 @@ CREATE TABLE IF NOT EXISTS `comision_ventas_sin_enlace` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 ;
 
+-- Configurar cuentas de prueba (2026-12-09, backend/cuentas_prueba.php)
+CREATE TABLE IF NOT EXISTS `cuentas_prueba_log` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `usuario_id` int(10) unsigned NOT NULL,
+  `admin_id` int(10) unsigned NOT NULL,
+  `cambios` text NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_usuario` (`usuario_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Admin → Pagos: motivo de las compras con tarjeta no completadas, consultado a Stripe y guardado (backend/pagos_diagnostico.php, 2026-12-09)
 CREATE TABLE IF NOT EXISTS `pagos_stripe_diagnostico` (
   `clave` varchar(191) NOT NULL,

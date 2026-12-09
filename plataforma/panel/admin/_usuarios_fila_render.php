@@ -188,6 +188,9 @@ function pf_render_fila_usuario(array $u, int $miId, string $busqueda, string $t
                 <button class="btn btn-sm btn-warning" title="Entrar a esta cuenta de prueba sin cerrar tu sesión">🧪 Ver como</button>
               </form>
             <?php endif; ?>
+            <?php if ($esPrueba && ($u['rol'] ?? '') !== 'admin'): ?>
+              <a class="btn btn-sm btn-outline-dark" href="cuenta_prueba.php?id=<?= $id ?>" title="Membresía, cursos, eventos, promotor y qué datos reiniciar">⚙️ Configurar</a>
+            <?php endif; ?>
             <?php if ($esPrueba): ?>
               <form method="post" data-ajax="accion" data-confirm="¿Reiniciar a <?= htmlspecialchars($u['username_cache'], ENT_QUOTES) ?> como si fuera nuevo? Se borrarán sus inscripciones, compras, membresía, progreso, certificados e intentos de quiz — para poder volver a probar esos flujos desde cero. El usuario y su contraseña no se tocan.">
                 <?= $ocultos('reiniciar_prueba') ?>

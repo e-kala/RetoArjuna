@@ -32,7 +32,7 @@ include __DIR__ . '/_header.php';
 <p class="text-muted small mb-3">
   Entra a una cuenta de prueba sin cerrar tu sesión: verás el sitio exactamente como lo ve esa cuenta (sin permisos de admin).
   Una barra abajo te deja cambiar a otra cuenta de prueba o <strong>volver a tu admin</strong> con un clic; a las <?= VER_COMO_HORAS ?> horas vuelves sola.
-  Solo aparecen cuentas marcadas como <em>Prueba</em> en <a href="usuarios.php?tipo=prueba">Usuarios</a> (ahí también puedes <strong>Reiniciar</strong> una para repetir un flujo desde cero).
+  Solo aparecen cuentas marcadas como <em>Prueba</em> en <a href="usuarios.php?tipo=prueba">Usuarios</a>. Con <strong>⚙️ Configurar</strong> eliges con casillas si tiene membresía, cursos, eventos, si es promotor(a), y qué datos reiniciar.
 </p>
 
 <form method="post" action="<?= $h(BASE_URL) ?>/backend/ver_como_accion.php" id="formVerComo" class="card p-3 mb-4">
@@ -69,7 +69,7 @@ include __DIR__ . '/_header.php';
               <td><?= (int) $c['eventos'] ?></td>
               <td><?= (int) $c['compras'] ?></td>
               <td><?= (int) $c['stripe_modo_prueba'] ? '<span class="badge bg-dark">🧪 prueba</span>' : '<span class="badge bg-danger" title="Esta cuenta pagaría con Stripe real">real</span>' ?></td>
-              <td class="text-end"><button class="btn btn-sm btn-warning" name="usuario_id" value="<?= (int) $c['id'] ?>">🧪 Entrar como</button></td>
+              <td class="text-end text-nowrap"><a class="btn btn-sm btn-outline-dark" href="cuenta_prueba.php?id=<?= (int) $c['id'] ?>" title="Membresía, cursos, eventos, promotor, reiniciar datos…">⚙️ Configurar</a> <button class="btn btn-sm btn-warning" name="usuario_id" value="<?= (int) $c['id'] ?>">🧪 Entrar como</button></td>
             </tr>
           <?php endforeach; ?>
         </tbody>

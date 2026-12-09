@@ -2604,3 +2604,21 @@ body.pf-app-shell {
   .pf-nav .pf-container { flex-wrap: wrap; row-gap: 6px; }
   .pf-nav-links { order: 3; width: 100%; justify-content: center; gap: 4px; }
 }
+
+/* Campana en celular (2026-12-09): el panel se anclaba a la derecha de la
+   campana y, como el chip de usuario queda a su derecha, se salía por la
+   izquierda. En pantallas chicas se fija al ancho de la ventana. */
+@media (max-width: 575.98px) {
+  .pf-nav-bell-dropdown {
+    position: fixed;
+    top: 64px;
+    left: 10px;
+    right: 10px;
+    width: auto;
+    max-width: none;
+    max-height: calc(100dvh - 84px);
+    overflow-y: auto;
+    z-index: 1060;
+  }
+  .pf-nav-bell-dropdown-lista { max-height: none; }
+}

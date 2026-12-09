@@ -8,6 +8,11 @@ $usuarioActual = current_user();
 // parámetro en la URL cuando guardar-tema necesita recargar la página
 // (reasignación de categoría o, si eres admin, de curso/evento/etiquetas).
 $toastMensaje = isset($_GET['guardado']) ? 'Tema actualizado correctamente' : null;
+// Acceso/registro desde el tema: regresa al mismo tema con el editor a la vista
+// (#responder). Antes «Inicia sesión para responder» no guardaba el regreso.
+$volverResponder = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH) . '?id=' . $temaId . '#responder';
+$urlIngresoResponder = BASE_URL . '/index.php?action=ingreso&volver=' . urlencode($volverResponder);
+$urlRegistroResponder = BASE_URL . '/index.php?action=registro&volver=' . urlencode($volverResponder);
 
 $stmt = $conn->prepare(
     "SELECT t.*, u.username_cache, u.avatar_cache,
@@ -119,6 +124,9 @@ require __DIR__ . '/inc/header.php';
   <?php endif; ?>
   <span id="tema-titulo-texto"><?= htmlspecialchars($tema['titulo']) ?></span>
 </h1>
+<?php if ($usuarioActual && (!$tema['cerrado'] || $esAdmin)): ?>
+<a href="#responder" class="btn btn-sm btn-outline-secondary mb-3" data-ir-responder><i class="bi bi-pencil-square"></i> Escribir mi respuesta</a>
+<?php endif; ?>
 
 <?php if ($tema['categoria_libre_nombre'] || $etiquetasTema): ?>
   <div class="mb-3">
@@ -243,6 +251,18 @@ require __DIR__ . '/inc/header.php';
   </div>
 </div>
 
+<?php if (!$tema['cerrado'] || $esAdmin): ?>
+<div class="d-flex flex-wrap align-items-center gap-2 mb-4" id="ctaResponder">
+  <?php if ($usuarioActual): ?>
+    <a href="#responder" class="btn fw-bold" style="background:var(--pf-accent);color:#fff;" data-ir-responder><i class="bi bi-pencil-square"></i> Escribir mi respuesta</a>
+  <?php else: ?>
+    <a href="<?= htmlspecialchars($urlIngresoResponder) ?>" class="btn fw-bold" style="background:var(--pf-accent);color:#fff;"><i class="bi bi-box-arrow-in-right"></i> Inicia sesión para participar</a>
+    <a href="<?= htmlspecialchars($urlRegistroResponder) ?>" class="btn btn-outline-secondary">Crear cuenta</a>
+  <?php endif; ?>
+  <span class="small text-muted"><?= count($respuestas) ?> respuesta<?= count($respuestas) === 1 ? '' : 's' ?></span>
+</div>
+<?php endif; ?>
+
 <?php foreach ($respuestas as $r): ?>
   <?php
   $puedeEditarResp = $usuarioActual && ((int) $usuarioActual['id'] === (int) $r['usuario_id'] || $esAdmin);
@@ -329,6 +349,7 @@ require __DIR__ . '/inc/header.php';
 <?php if ($tema['cerrado'] && !$esAdmin): ?>
   <div class="text-center text-muted py-4"><i class="bi bi-lock-fill"></i> Este tema está cerrado y ya no acepta respuestas.</div>
 <?php elseif ($usuarioActual): ?>
+  <div id="responder" style="scroll-margin-top:96px"></div>
   <div class="card shadow-sm mt-4" id="tarjetaResponder">
     <div class="card-body">
       <div id="responderError" class="alert alert-danger d-none"></div>
@@ -349,7 +370,11 @@ require __DIR__ . '/inc/header.php';
     </div>
   </div>
 <?php else: ?>
-  <div class="text-center text-muted py-4"><a href="<?= htmlspecialchars(BASE_URL) ?>/index.php?action=ingreso">Inicia sesión</a> para responder.</div>
+  <div class="text-center py-4" id="responder" style="scroll-margin-top:96px">
+    <p class="text-muted mb-2">Para escribir tu respuesta necesitas iniciar sesión. Al entrar regresarás aquí mismo.</p>
+    <a href="<?= htmlspecialchars($urlIngresoResponder) ?>" class="btn fw-bold" style="background:var(--pf-accent);color:#fff;">Inicia sesión para responder</a>
+    <a href="<?= htmlspecialchars($urlRegistroResponder) ?>" class="btn btn-outline-secondary">Crear cuenta</a>
+  </div>
 <?php endif; ?>
 
 <script>
@@ -396,6 +421,24 @@ const editorRespuesta = PfEditor.crear({
   capacidades: { video: true, codeBlock: true },
 });
 const quillRespuesta = editorRespuesta.quill;
+// «Escribir mi respuesta» y el regreso tras iniciar sesión (#responder): bajar al editor y enfocarlo.
+function irAResponder() {
+  const destino = document.getElementById('responder');
+  if (!destino) return;
+  destino.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  setTimeout(function () {
+    const sup = document.querySelector('#editorRespuesta .pf-editor-superficie');
+    if (!sup) return;
+    sup.focus({ preventScroll: true });
+    // Cursor al final de lo que ya hubiera (p. ej. un borrador guardado).
+    const rango = document.createRange(); rango.selectNodeContents(sup); rango.collapse(false);
+    const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rango);
+  }, 450);
+}
+document.querySelectorAll('[data-ir-responder]').forEach(function (b) {
+  b.addEventListener('click', function (e) { e.preventDefault(); irAResponder(); });
+});
+if (location.hash === '#responder') setTimeout(irAResponder, 300);
 const borradorRespuesta = PfEditor.conectarBorradorLocal(editorRespuesta, 'pf_borrador_respuesta_' + TEMA_ID, {});
 document.getElementById('btnVistaPreviaRespuesta').addEventListener('click', function () {
   document.getElementById('vistaPreviaTitulo').classList.add('d-none');

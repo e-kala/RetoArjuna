@@ -11,7 +11,52 @@ require_once __DIR__ . '/plataforma/backend/seo.php';
 $rutaPedida = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
 $baseRaiz = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/')), '/');
 $esRutaInexistente = !in_array(rtrim($rutaPedida, '/'), [$baseRaiz, $baseRaiz . '/index.php'], true);
-if ($esRutaInexistente) http_response_code(404);
+if ($esRutaInexistente) {
+    // 2026-12-09: antes una ruta inexistente mostraba la portada vieja con CSS
+    // relativo, que en rutas profundas (/a/b) salía sin estilos. Ahora es una
+    // página 404 propia con rutas absolutas. Se registra solo si viene de
+    // nuestro sitio o con sesión (para encontrar enlaces rotos, no bots).
+    http_response_code(404);
+    header('X-Robots-Tag: noindex');
+    $usuario404 = current_user();
+    $origen404 = (string) ($_SERVER['HTTP_REFERER'] ?? '');
+    $host404 = (string) ($_SERVER['HTTP_HOST'] ?? '');
+    $codigo404 = 'E-' . date('ymd') . '-' . strtoupper(substr(base_convert((string) random_int(46656, 1679615), 10, 36), 0, 4));
+    if ($usuario404 || ($origen404 !== '' && parse_url($origen404, PHP_URL_HOST) === $host404)) {
+        ra_registrar_error('Ruta inexistente ' . $codigo404 . ': uri=' . ($_SERVER['REQUEST_URI'] ?? '')
+            . ' | origen=' . ($origen404 ?: '(directo)')
+            . ' | usuario=' . ($usuario404['id'] ?? 'anónimo')
+            . ' | agente=' . substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 120));
+        http_response_code(404); // ra_registrar_error deja 500
+    }
+    $raiz404 = rtrim(dirname(BASE_URL), '/');
+    $h404 = static fn($t) => htmlspecialchars((string) $t, ENT_QUOTES, 'UTF-8');
+    ?><!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Página no encontrada · Academia Arjuna</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.5/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="<?= $h404(BASE_URL) ?>/assets/css/platform.css?v=3.33">
+</head>
+<body class="pf-body">
+  <main class="container py-5" style="max-width:560px">
+    <a href="<?= $h404($raiz404) ?>/"><img src="<?= $h404(BASE_URL) ?>/digital-creative/img/logo.png" alt="Reto Arjuna" height="48" onerror="this.replaceWith(document.createTextNode('Reto Arjuna'))"></a>
+    <h1 class="h3 mt-4">No encontramos esta página</h1>
+    <p class="text-muted">Puede que el enlace esté incompleto o que la página ya no exista.<?php if ($usuario404 || $origen404): ?> Si llegaste desde un botón de la plataforma, compártenos este código: <code><?= $h404($codigo404) ?></code><?php endif; ?></p>
+    <div class="d-flex flex-wrap gap-2 mt-3">
+      <?php if ($usuario404): ?><a class="btn btn-dark" href="<?= $h404(BASE_URL) ?>/panel/dashboard.php">Ir a Mi espacio</a><?php endif; ?>
+      <a class="btn btn-outline-dark" href="<?= $h404($raiz404) ?>/">Ir al inicio</a>
+    </div>
+  </main>
+</body>
+</html>
+<?php
+    exit;
+}
 
 // La portada es propuesta-inicio.php (copy V3, aprobada el 2026-12-08).
 // ?portada=actual muestra la anterior (sin indexar) por si hay que comparar.

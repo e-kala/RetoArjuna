@@ -42,4 +42,7 @@ $stmt->bind_param('si', $hash, $usuarioId);
 $stmt->execute();
 $stmt->close();
 
+// Cierra las sesiones permanentes de la app en otros celulares; la de este se vuelve a emitir sola.
+sesion_app_revocar_usuario($conn, (int) $usuarioId);
+
 echo json_encode(['success' => true]);

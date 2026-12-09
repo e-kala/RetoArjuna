@@ -3232,3 +3232,21 @@ CREATE TABLE IF NOT EXISTS promotor_orientacion (promotor_id INT UNSIGNED NOT NU
 CREATE TABLE IF NOT EXISTS promotor_mentores_seguidos (usuario_id INT UNSIGNED NOT NULL, mentor_id INT UNSIGNED NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (usuario_id,mentor_id), KEY idx_seguidos_mentor (mentor_id), CONSTRAINT fk_seguidos_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios_perfil(id) ON DELETE CASCADE, CONSTRAINT fk_seguidos_mentor FOREIGN KEY (mentor_id) REFERENCES usuarios_perfil(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE IF NOT EXISTS comision_fondo (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, comision_id BIGINT UNSIGNED NOT NULL, promotor_id INT UNSIGNED NOT NULL, monto DECIMAL(10,2) NOT NULL, motivo VARCHAR(255) NOT NULL, admin_id INT UNSIGNED NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY uq_fondo_comision (comision_id), KEY idx_fondo_promotor (promotor_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 ALTER TABLE usuario_roles ADD COLUMN IF NOT EXISTS acreditado TINYINT(1) NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS acreditacion_nota VARCHAR(255) NULL;
+
+-- Sesión permanente en la app Android (backend/sesion_app.php, 2026-12-09)
+CREATE TABLE IF NOT EXISTS `sesiones_app` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `usuario_id` int(10) unsigned NOT NULL,
+  `selector` char(24) NOT NULL,
+  `validador_hash` char(64) NOT NULL,
+  `app_version` varchar(40) DEFAULT NULL,
+  `creado_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `ultimo_uso_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `expira_at` datetime NOT NULL,
+  `revocado_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_sesion_app_selector` (`selector`),
+  KEY `idx_sesion_app_usuario` (`usuario_id`),
+  CONSTRAINT `fk_sesion_app_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;

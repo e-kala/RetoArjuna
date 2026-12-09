@@ -48,6 +48,9 @@ $stmt->bind_param('i', $fila['usuario_id']);
 $stmt->execute();
 $stmt->close();
 
+// Contraseña nueva: cierra las sesiones permanentes de la app (sesion_app.php).
+sesion_app_revocar_usuario($conn, (int) $fila['usuario_id']);
+
 // Ya demostró ser dueño de la cuenta (token de un solo uso recibido en su
 // correo), así que no tiene sentido pedirle usuario/contraseña otra vez —
 // se loguea directo, mismo punto de entrada que login nativo/Google.

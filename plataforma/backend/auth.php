@@ -28,6 +28,7 @@ require_once __DIR__ . '/perfiles.php';
 require_once __DIR__ . '/calificaciones.php';
 require_once __DIR__ . '/regalos.php';
 require_once __DIR__ . '/metricas.php';
+require_once __DIR__ . '/sesion_app.php';
 
 /**
  * Detecta la app Android oficial. Centralizarlo evita que cada layout use una
@@ -194,6 +195,9 @@ function redirect_post_login_con_aviso_sesion(string $volver = ''): string
 
 function logout_user(): void
 {
+    global $conn;
+    // App Android: cerrar sesión también cierra la sesión permanente (ver sesion_app.php).
+    sesion_app_revocar_actual($conn);
     $_SESSION = [];
     if (ini_get('session.use_cookies')) {
         $params = session_get_cookie_params();
@@ -206,6 +210,9 @@ function is_logged_in(): bool
 {
     return !empty($_SESSION['login']) && !empty($_SESSION['usuario_perfil_id']);
 }
+
+// App Android: reabre la sesión con la cookie permanente o la emite (ver sesion_app.php).
+sesion_app_sincronizar($conn);
 
 // Métricas (panel/admin/metricas.php): anota que el usuario entró hoy — una
 // sola escritura por día por sesión (ver metricas_registrar_actividad()).

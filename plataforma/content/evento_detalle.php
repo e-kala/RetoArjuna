@@ -238,9 +238,10 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
     <h1 class="mb-0"><?= htmlspecialchars($evento['titulo']) ?></h1>
     <?php pf_contenido_like_boton($conn, 'evento', $eventoId, $usuario); ?>
     <?php pf_compartir_boton(pf_compartir_ruta($conn, 'evento', (string) $evento['slug'], $eventoId), (string) $evento['titulo'], (string) $evento['slug']); ?>
-    <?php if ($regaloConfig && $regaloOpciones): // el modal #modalRegalarEvento sigue más abajo ?>
+    <?php // Contenedor siempre presente: al inscribirse sin recargar (pfLiberarContenidoEvento) se reemplaza con el botón ya visible. ?>
+    <span id="eventoRegaloBoton" style="display:contents;"><?php if ($regaloConfig && $regaloOpciones): // el modal #modalRegalarEvento sigue más abajo ?>
       <button type="button" id="btnRegalar" class="btn btn-sm" style="background:#fff8ec;border:1px solid #f7931e;color:#a35b00;" data-bs-toggle="modal" data-bs-target="#modalRegalarEvento">🎁 Regalar este evento</button>
-    <?php endif; ?>
+    <?php endif; ?></span>
     <?php if ($esAdminEvento): ?>
       <a href="panel/admin/contenido_form.php?tipo=evento&id=<?= $eventoId ?>" class="btn btn-outline-secondary btn-sm"><i class="bi bi-pencil-square"></i> Editar</a>
     <?php endif; ?>
@@ -361,7 +362,7 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
         <a href="<?= htmlspecialchars(navbar_href($evento['foro_url'], '../')) ?>" target="_blank" class="btn btn-outline-secondary btn-sm mb-3 mt-2">Discutir en el foro</a>
       <?php endif; ?>
 
-  <?php if ($regaloConfig && $regaloOpciones): ?>
+  <div id="eventoRegalo"><?php if ($regaloConfig && $regaloOpciones): ?>
 
     <div class="modal fade" id="modalRegalarEvento" tabindex="-1" aria-hidden="true">
       <div class="modal-dialog">
@@ -410,7 +411,7 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
         </div>
       </div>
     </div>
-  <?php endif; ?>
+  <?php endif; ?></div>
 
   <?php if ($puedeCalificar): ?>
     <div class="card p-3 mb-3" style="max-width:480px;">
@@ -473,7 +474,10 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
     const res = await fetch(window.location.href, { cache: 'no-store' });
     const html = await res.text();
     const doc = new DOMParser().parseFromString(html, 'text/html');
-    ['eventoMedia', 'eventoCTA', 'eventoContenido'].forEach(function (id) {
+    // eventoRegaloBoton/eventoRegalo: la opción «Regalar» depende de estar
+    // inscrito; sin esto solo aparecía al salir y volver a entrar (en la app
+    // no hay cómo recargar).
+    ['eventoMedia', 'eventoCTA', 'eventoContenido', 'eventoRegaloBoton', 'eventoRegalo'].forEach(function (id) {
       const nuevo = doc.getElementById(id);
       const actual = document.getElementById(id);
       if (nuevo && actual) {
@@ -559,7 +563,9 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
 </script>
 <?php endif; ?>
 
-<?php if ($regaloConfig && $regaloOpciones): ?>
+<?php // También sin inscripción todavía (si el evento permite regalar): todo va
+      // delegado en document, así funciona con el bloque que llega al inscribirse.
+if (($regaloConfig && $regaloOpciones) || ($usuario && !$inscrito && regalo_configuracion_publica(null, $eventoId))): ?>
 <script>
   (function () {
     const listaSelector = '#listaRegalos';

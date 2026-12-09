@@ -26,9 +26,12 @@ $pygPasos = [
     [4, 'Tus herramientas', $v3Activo ? 'disponible' : 'pendiente', 'herramientas'],
     [5, 'Formación y equipo', $v3Activo ? 'disponible' : 'pendiente', 'red'],
 ];
+// «Registrar a una persona» va en Mi red, después de las invitaciones pendientes.
+$pygRegistrar = '';
+if ($v3Activo) { ob_start(); include __DIR__ . '/_comisiones_v3_registrar.php'; $pygRegistrar = ob_get_clean(); }
 $pygPestanas = [
     'herramientas' => ['Herramientas', $pygJunta(['enlace', 'kit', 'enlaces', 'regalos', 'descuentos', 'cartera'])],
-    'red' => ['Mi red', $pygJunta(['invitaciones', 'vinculos', 'red', 'vinculo'])],
+    'red' => ['Mi red', trim($pygJunta(['invitaciones']) . $pygRegistrar . $pygJunta(['vinculos', 'red', 'vinculo']))],
     'formacion' => ['Mi formación', $pygJunta(['orientacion', 'formacion'])],
     'ganancias' => ['Ganancias', $pygJunta(['reserva', 'saldos', 'pagos', 'movimientos', 'retiros', 'ayuda'])],
 ];

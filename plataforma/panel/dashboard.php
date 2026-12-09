@@ -35,7 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', ar
             $conn->begin_transaction();$s=$conn->prepare("INSERT INTO comision_retiros(promotor_id,monto) VALUES(?,?)");$s->bind_param('id',$promotor['id'],$total);$s->execute();$retiroId=$s->insert_id;$s->close();$s=$conn->prepare("UPDATE comisiones SET estado='solicitada',retiro_id=? WHERE promotor_id=? AND estado='disponible'");$s->bind_param('ii',$retiroId,$promotor['id']);$s->execute();$s->close();$conn->commit();$mensaje='Solicitud enviada. Administración validará tus datos antes del primer pago.';
         }
     } catch(Throwable $e){$conn->rollback();$errorComision=$e->getMessage();}
-    if(es_peticion_ajax()){if($accionComision==='red3_solicitud'&&$errorComision===''){$_SESSION['comision_flash']=$mensaje;$_SESSION['comision_flash_error']=false;}header('Content-Type: application/json');echo json_encode(['success'=>$errorComision==='','mensaje'=>$errorComision?:$mensaje,'reload'=>true]);exit;}
+    if(es_peticion_ajax()){if(in_array($accionComision,['red3_solicitud','red3_registrar_persona','red3_registro_reenviar'],true)&&$errorComision===''){$_SESSION['comision_flash']=$mensaje;$_SESSION['comision_flash_error']=false;}header('Content-Type: application/json');echo json_encode(['success'=>$errorComision==='','mensaje'=>$errorComision?:$mensaje,'reload'=>true]);exit;}
     $_SESSION['comision_flash']=$errorComision?:$mensaje;$_SESSION['comision_flash_error']=$errorComision!=='';header('Location: dashboard.php?action=comisiones');exit;
 }
 

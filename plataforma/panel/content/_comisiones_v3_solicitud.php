@@ -11,8 +11,17 @@ $solPerfil = $s->get_result()->fetch_assoc() ?: [];
 $s->close();
 $solTel = preg_replace('/\D+/', '', (string) ($solPerfil['telefono'] ?? ''));
 if (strlen($solTel) === 12 && str_starts_with($solTel, '52')) $solTel = substr($solTel, 2);
+// Si un(a) promotor(a) lo registró desde su cuenta: datos prellenados y se une a su equipo.
+$solReg = red3_registro_de($conn, $usuarioPerfilId);
+$solRegNombre = $solReg ? red_nombre_usuario($conn, (int) $solReg['promotor_usuario_id']) : '';
+$solRegProm = $solReg ? red11_promotor_por_usuario($conn, (int) $solReg['promotor_usuario_id']) : null;
+$solEnEquipo = red_patrocinador_id($conn, $usuarioPerfilId, true) !== null;
+$solInvitoFijo = ($solReg && !$solEnEquipo && red3_promotor_activo($solRegProm)) ? (string) $solRegProm['codigo'] : '';
 ?>
-<div class="card border-0 shadow-sm mb-4 d-none" id="comisionesSolicitud"><div class="card-body">
+<div class="card border-0 shadow-sm mb-4 d-none" id="comisionesSolicitud"<?= ($solReg && $solReg['tipo'] === 'promotor') ? ' data-auto="1"' : '' ?>><div class="card-body">
+  <?php if ($solReg): ?><div class="alert alert-info small" id="solRegistradoPor"><?= $solReg['tipo'] === 'promotor'
+      ? '<strong>' . $solH($solRegNombre) . '</strong> te sumó a su equipo como promotor(a). Revisa tus datos, acepta el compromiso y los términos, y quedas activo(a).'
+      : 'Tu cuenta la creó <strong>' . $solH($solRegNombre) . '</strong>. Ya llenamos los datos que nos diste; al unirte, formarás parte de su equipo.' ?></div><?php endif; ?>
   <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
     <div><h3 class="h5 mb-1">Solicitar unirme al programa</h3>
       <p class="small text-muted mb-0">Completa tu registro. Tu cuenta de promotor(a) se activa en cuanto lo envíes. Los campos con * son obligatorios.</p></div>
@@ -20,12 +29,18 @@ if (strlen($solTel) === 12 && str_starts_with($solTel, '52')) $solTel = substr($
   </div>
   <form method="post" class="row g-3 mt-1" id="solicitudForm" novalidate><?= csrf_field() ?><input type="hidden" name="accion" value="red3_solicitud">
     <h4 class="h6 mb-0 col-12">Tus datos</h4>
-    <div class="col-md-6"><label class="form-label small fw-semibold" for="solNombre">Nombre completo *</label><input class="form-control" id="solNombre" name="nombre" required minlength="3" maxlength="150" autocomplete="name"></div>
+    <div class="col-md-6"><label class="form-label small fw-semibold" for="solNombre">Nombre completo *</label><input class="form-control" id="solNombre" name="nombre" required minlength="3" maxlength="150" autocomplete="name" value="<?= $solH($solReg['nombre'] ?? '') ?>"></div>
     <div class="col-md-6"><label class="form-label small fw-semibold" for="solWa">WhatsApp *</label><div class="input-group"><span class="input-group-text">+52</span><input class="form-control" id="solWa" name="whatsapp" required inputmode="tel" maxlength="20" placeholder="10 dígitos" value="<?= $solH($solTel) ?>" autocomplete="tel-national"></div><div class="form-text">Si no es de México, escríbelo con su lada internacional.</div></div>
-    <div class="col-md-6"><label class="form-label small fw-semibold" for="solCiudad">Ciudad *</label><input class="form-control" id="solCiudad" name="ciudad" required maxlength="100" autocomplete="address-level2"></div>
-    <div class="col-md-6"><label class="form-label small fw-semibold" for="solEstado">Estado *</label><input class="form-control" id="solEstado" name="estado_region" required maxlength="100" autocomplete="address-level1"></div>
+    <div class="col-md-6"><label class="form-label small fw-semibold" for="solCiudad">Ciudad *</label><input class="form-control" id="solCiudad" name="ciudad" required maxlength="100" autocomplete="address-level2" value="<?= $solH($solReg['ciudad'] ?? '') ?>"></div>
+    <div class="col-md-6"><label class="form-label small fw-semibold" for="solEstado">Estado *</label><input class="form-control" id="solEstado" name="estado_region" required maxlength="100" autocomplete="address-level1" value="<?= $solH($solReg['estado_region'] ?? '') ?>"></div>
     <div class="col-12"><label class="form-label small fw-semibold" for="solMotivo">¿Por qué quieres unirte a Promueve y gana? *</label><textarea class="form-control" id="solMotivo" name="motivo" rows="3" required minlength="20" maxlength="2000" placeholder="Cuéntanos qué te motiva a compartir Arjuna y cómo piensas hacerlo."></textarea></div>
+    <?php if ($solEnEquipo): ?>
+    <div class="col-12 small text-muted">Ya formas parte del equipo de <?= $solH(red_nombre_usuario($conn, (int) red_patrocinador_id($conn, $usuarioPerfilId, true))) ?>.</div>
+    <?php elseif ($solInvitoFijo !== ''): ?>
+    <div class="col-12"><label class="form-label small fw-semibold" for="solInvito">¿Quién te invitó?</label><input class="form-control" id="solInvito" name="invito" value="<?= $solH($solInvitoFijo) ?>" readonly><div class="form-text">Te registró <?= $solH($solRegNombre) ?>: te unirás a su equipo.</div></div>
+    <?php else: ?>
     <div class="col-12"><label class="form-label small fw-semibold" for="solInvito">¿Quién te invitó? <span class="text-muted fw-normal">(opcional)</span></label><input class="form-control" id="solInvito" name="invito" maxlength="190" placeholder="Correo, usuario o código del promotor(a)"><div class="form-text">Si alguien te invitó, te unirás a su equipo (si no tenías ya su invitación, esa persona deberá aceptarte).</div></div>
+    <?php endif; ?>
 
     <div class="col-12"><button class="btn btn-link p-0 small text-decoration-none" type="button" data-bs-toggle="collapse" data-bs-target="#solBanco" aria-expanded="false">+ Datos bancarios para recibir tus pagos (opcional, puedes agregarlos después)</button></div>
     <div class="collapse col-12" id="solBanco"><div class="row g-3">
@@ -66,7 +81,7 @@ if (strlen($solTel) === 12 && str_starts_with($solTel, '52')) $solTel = substr($
   }
   document.querySelectorAll('[data-pyg-solicitar]').forEach(function (b) { b.addEventListener('click', function () { verSolicitud(true); }); });
   document.querySelectorAll('[data-pyg-beneficios]').forEach(function (b) { b.addEventListener('click', verBeneficios); });
-  if (location.hash === '#pyg-solicitud') verSolicitud(false);
+  if (location.hash === '#pyg-solicitud' || sol.dataset.auto === '1') verSolicitud(false);
 
   // Envío sin recargar: si falta algo, el mensaje aparece aquí y no se pierde lo escrito.
   var form = document.getElementById('solicitudForm'), caja = document.getElementById('solError'), boton = document.getElementById('solEnviar');

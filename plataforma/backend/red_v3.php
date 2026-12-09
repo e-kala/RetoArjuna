@@ -47,10 +47,10 @@ function red3_asegurar_esquema(mysqli $conn): void
         "ALTER TABLE comision_config ADD COLUMN IF NOT EXISTS red_v3 TINYINT(1) NOT NULL DEFAULT 0",
         "ALTER TABLE comisiones MODIFY estado ENUM('esperando_pago','pendiente','disponible','solicitada','pagada','cancelada','reserva','fondo','controversia') NOT NULL DEFAULT 'esperando_pago'",
         "ALTER TABLE comisiones ADD COLUMN IF NOT EXISTS controversia_motivo VARCHAR(255) NULL, ADD COLUMN IF NOT EXISTS dividida_de_id BIGINT UNSIGNED NULL",
-        "ALTER TABLE comision_origenes MODIFY fuente ENUM('enlace','compra','correo','admin','migracion','regalo') NOT NULL DEFAULT 'enlace'",
+        "ALTER TABLE comision_origenes MODIFY fuente ENUM('enlace','compra','correo','admin','migracion','regalo','registro') NOT NULL DEFAULT 'enlace'",
         "ALTER TABLE red_invitaciones MODIFY tipo ENUM('correo','enlace','vinculo') NOT NULL DEFAULT 'correo'",
-        "ALTER TABLE red_patrocinios MODIFY origen ENUM('enlace','correo','admin','vinculo') NOT NULL DEFAULT 'enlace'",
-        "ALTER TABLE red_patrocinios_historial MODIFY origen ENUM('enlace','correo','admin','vinculo') NOT NULL",
+        "ALTER TABLE red_patrocinios MODIFY origen ENUM('enlace','correo','admin','vinculo','registro') NOT NULL DEFAULT 'enlace'",
+        "ALTER TABLE red_patrocinios_historial MODIFY origen ENUM('enlace','correo','admin','vinculo','registro') NOT NULL",
         "ALTER TABLE comision_promotores ADD COLUMN IF NOT EXISTS migracion VARCHAR(30) NULL",
         "CREATE TABLE IF NOT EXISTS promotor_orientacion (promotor_id INT UNSIGNED NOT NULL, tema TINYINT UNSIGNED NOT NULL, completado_at DATETIME NOT NULL, PRIMARY KEY (promotor_id,tema), CONSTRAINT fk_orient_promotor FOREIGN KEY (promotor_id) REFERENCES comision_promotores(id) ON DELETE CASCADE) $t",
         "CREATE TABLE IF NOT EXISTS promotor_mentores_seguidos (usuario_id INT UNSIGNED NOT NULL, mentor_id INT UNSIGNED NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (usuario_id,mentor_id), KEY idx_seguidos_mentor (mentor_id), CONSTRAINT fk_seguidos_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios_perfil(id) ON DELETE CASCADE, CONSTRAINT fk_seguidos_mentor FOREIGN KEY (mentor_id) REFERENCES usuarios_perfil(id) ON DELETE CASCADE) $t",
@@ -63,6 +63,9 @@ function red3_asegurar_esquema(mysqli $conn): void
         // propia red), 'pionero' = líder pionero(a) reconocido por el admin, 'invitacion' = entró por invitación.
         // Los independientes y pioneros quedan protegidos: la migración nunca les retira la condición.
         "ALTER TABLE comision_promotores ADD COLUMN IF NOT EXISTS alta_tipo VARCHAR(20) NULL",
+        // Un(a) promotor(a) registra a una persona desde su cuenta (2026-12-09): como consumidor(a)
+        // (queda en su cartera) o como promotor(a) (además entra a su equipo y acepta términos al entrar).
+        "CREATE TABLE IF NOT EXISTS promotor_registros (id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, promotor_usuario_id INT UNSIGNED NOT NULL, usuario_id INT UNSIGNED NOT NULL, tipo ENUM('consumidor','promotor') NOT NULL, nombre VARCHAR(150) NOT NULL, whatsapp VARCHAR(20) NOT NULL, ciudad VARCHAR(100) NULL, estado_region VARCHAR(100) NULL, correos_enviados TINYINT UNSIGNED NOT NULL DEFAULT 1, ultimo_correo_at DATETIME NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY uq_registro_usuario (usuario_id), KEY idx_registro_promotor (promotor_usuario_id,created_at), CONSTRAINT fk_registro_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios_perfil(id) ON DELETE CASCADE, CONSTRAINT fk_registro_promotor FOREIGN KEY (promotor_usuario_id) REFERENCES usuarios_perfil(id) ON DELETE CASCADE) $t",
     ];
     foreach ($sql as $q) $conn->query($q);
     // Relleno de quienes ya se activaron voluntariamente antes de existir la columna (solo toca filas sin dato).
@@ -672,7 +675,13 @@ function red3_solicitud_enviar(mysqli $conn, int $usuarioId, array $d): string
         try {
             $pend = null;
             foreach (red11_inv_recibidas($conn, $usuarioId) as $inv) if ((int) $inv['patrocinador_id'] === $invito) { $pend = $inv; break; }
-            if ($pend) {
+            $reg = red3_registro_de($conn, $usuarioId);
+            if ($reg && (int) $reg['promotor_usuario_id'] === $invito) {
+                // Quien lo registró desde su cuenta: entra directo a su equipo (decisión del 2026-12-09).
+                red_asignar($conn, $usuarioId, $invito, 'registro', $usuarioId);
+                red11_inv_avisar_aceptada($conn, $invito, $usuarioId);
+                $msg .= ' Ya formas parte del equipo de ' . red_nombre_usuario($conn, $invito) . '.';
+            } elseif ($pend) {
                 red11_inv_responder($conn, $usuarioId, (int) $pend['id'], true);
                 $msg .= ' Ya formas parte del equipo de ' . red_nombre_usuario($conn, $invito) . '.';
             } else {
@@ -724,12 +733,171 @@ function red3_solicitudes_recientes(mysqli $conn, int $limite = 200): array
 
 /* ───────────── Acciones ───────────── */
 
-const RED3_ACCIONES_USUARIO = ['red3_solicitud', 'red3_orientacion_registrar', 'red3_seguir_mentor', 'red3_seguir', 'red3_vinculo_solicitar', 'red3_vinculo_responder'];
+/** Registro que hizo un(a) promotor(a) de esta persona (o null). */
+function red3_registro_de(mysqli $conn, int $usuarioId): ?array
+{
+    red3_asegurar_esquema($conn);
+    $s = $conn->prepare('SELECT * FROM promotor_registros WHERE usuario_id=?');
+    $s->bind_param('i', $usuarioId);
+    $s->execute();
+    $r = $s->get_result()->fetch_assoc();
+    $s->close();
+    return $r ?: null;
+}
+
+/** Personas que registró un(a) promotor(a), con si ya entraron y su estado como promotor(a). */
+function red3_registrados_por(mysqli $conn, int $promotorUid): array
+{
+    red3_asegurar_esquema($conn);
+    $s = $conn->prepare("SELECT r.*, u.email_cache correo, (u.password_hash IS NOT NULL OR u.google_id IS NOT NULL OR u.ultimo_login IS NOT NULL) entro,
+            p.estado estado_promotor, p.terminos_version
+        FROM promotor_registros r JOIN usuarios_perfil u ON u.id=r.usuario_id LEFT JOIN comision_promotores p ON p.usuario_id=r.usuario_id
+        WHERE r.promotor_usuario_id=? ORDER BY r.created_at DESC LIMIT 200");
+    $s->bind_param('i', $promotorUid);
+    $s->execute();
+    $f = $s->get_result()->fetch_all(MYSQLI_ASSOC);
+    $s->close();
+    return $f;
+}
+
+/** Correo de bienvenida con enlace (7 días, un solo uso) para que la persona cree su contraseña. */
+function red3_registro_correo(mysqli $conn, int $usuarioId, int $promotorUid, string $tipo): void
+{
+    require_once __DIR__ . '/mailer.php';
+    $token = bin2hex(random_bytes(32));
+    $hash = hash('sha256', $token);
+    $expira = date('Y-m-d H:i:s', time() + 7 * 86400);
+    $s = $conn->prepare('INSERT INTO password_resets (usuario_id, token_hash, expira_en) VALUES (?, ?, ?)');
+    $s->bind_param('iss', $usuarioId, $hash, $expira);
+    $s->execute();
+    $s->close();
+    $correo = red11_correo_de($conn, $usuarioId);
+    if ($correo === '' || !function_exists('enviar_email')) return;
+    $quien = htmlspecialchars(red_nombre_usuario($conn, $promotorUid), ENT_QUOTES);
+    $enlace = SITE_URL . '/index.php?action=restablecer_contrasena&bienvenida=1&token=' . $token;
+    $extra = $tipo === 'promotor'
+        ? '<p>' . $quien . ' te sumó a su equipo de <strong>Promueve y gana</strong>. Al entrar, completa tu registro y acepta los términos del programa para activarte como promotor(a).</p>'
+        : '<p>' . $quien . ' será quien te acompañe en Academia Arjuna. Si algún día quieres compartir Arjuna y ganar comisiones, podrás unirte a Promueve y gana desde tu cuenta.</p>';
+    $html = plantilla_email('Tu Cuenta Arjuna ya está lista',
+        '<p>' . $quien . ' creó tu Cuenta Arjuna con este correo.</p>' . $extra
+        . '<p>Crea tu contraseña con el botón (el enlace vence en 7 días). También puedes entrar con Google usando este mismo correo.</p>'
+        . '<p style="font-size:13px;color:#666">Si no conoces a esta persona o no pediste la cuenta, ignora este correo o escríbenos.</p>',
+        'Crear mi contraseña', $enlace);
+    enviar_email($usuarioId, $correo, 'Tu Cuenta Arjuna ya está lista', $html, 'registro_por_promotor');
+}
+
+/**
+ * Un(a) promotor(a) activo(a) registra a una persona: crea su cuenta (sin
+ * contraseña; le llega un correo para crearla), la deja en su cartera (sus
+ * compras elegibles le generan comisión) y, si eligió «promotor», además la
+ * suma a su equipo: la persona activa su alta aceptando ella misma los términos
+ * (red3_solicitud_enviar, con el formulario ya prellenado).
+ */
+function red3_registrar_persona(mysqli $conn, int $promotorUid, array $d): string
+{
+    red3_asegurar_esquema($conn);
+    if (!red3_promotor_activo(red11_promotor_por_usuario($conn, $promotorUid))) throw new RuntimeException('Necesitas ser promotor(a) activo(a) para registrar personas.');
+    $txt = static fn($k, $max) => mb_substr(trim(preg_replace('/\s+/u', ' ', (string) ($d[$k] ?? ''))), 0, $max);
+    $nombre = $txt('nombre', 150);
+    $correo = mb_strtolower($txt('correo', 190));
+    $ciudad = $txt('ciudad', 100);
+    $region = $txt('estado_region', 100);
+    $tipo = ($d['tipo'] ?? '') === 'promotor' ? 'promotor' : (($d['tipo'] ?? '') === 'consumidor' ? 'consumidor' : '');
+    $wa = preg_replace('/\D+/', '', (string) ($d['whatsapp'] ?? ''));
+    if (mb_strlen($nombre) < 3) throw new RuntimeException('Escribe el nombre completo de la persona.');
+    if (!filter_var($correo, FILTER_VALIDATE_EMAIL)) throw new RuntimeException('Escribe un correo válido: ahí le llegará el enlace para crear su contraseña.');
+    if (strlen($wa) < 10 || strlen($wa) > 15) throw new RuntimeException('Escribe su WhatsApp con lada (10 dígitos o más).');
+    if (strlen($wa) === 10) $wa = '52' . $wa;
+    if ($tipo === '') throw new RuntimeException('Elige si la registras como consumidor(a) o como promotor(a).');
+    if (empty($d['autorizo'])) throw new RuntimeException('Confirma que la persona te autorizó a registrarla con estos datos.');
+    $s = $conn->prepare('SELECT COUNT(*) FROM promotor_registros WHERE promotor_usuario_id=? AND created_at >= NOW() - INTERVAL 1 DAY');
+    $s->bind_param('i', $promotorUid);
+    $s->execute();
+    $hoy = (int) $s->get_result()->fetch_row()[0];
+    $s->close();
+    if ($hoy >= RED_SUMAS_POR_DIA) throw new RuntimeException('Llegaste al máximo de ' . RED_SUMAS_POR_DIA . ' registros en 24 horas. Intenta mañana.');
+    $s = $conn->prepare('SELECT 1 FROM usuarios_perfil WHERE LOWER(email_cache)=? LIMIT 1');
+    $s->bind_param('s', $correo);
+    $s->execute();
+    $existe = (bool) $s->get_result()->fetch_row();
+    $s->close();
+    if ($existe) throw new RuntimeException('No se pudo registrar con ese correo: es posible que ya tenga una Cuenta Arjuna. Compártele tu enlace de promotor(a) o invítala a tu equipo por correo.');
+    // Nombre de usuario único a partir del nombre.
+    $usuario = $nombre;
+    for ($i = 2; $i < 200; $i++) {
+        $s = $conn->prepare('SELECT 1 FROM usuarios_perfil WHERE LOWER(username_cache)=LOWER(?) LIMIT 1');
+        $s->bind_param('s', $usuario);
+        $s->execute();
+        $ocupado = (bool) $s->get_result()->fetch_row();
+        $s->close();
+        if (!$ocupado) break;
+        $usuario = $nombre . ' ' . $i;
+    }
+    $conn->begin_transaction();
+    try {
+        $s = $conn->prepare("INSERT INTO usuarios_perfil (username_cache, email_cache, password_hash, telefono, rol, activo) VALUES (?, ?, NULL, ?, 'estudiante', 1)");
+        $s->bind_param('sss', $usuario, $correo, $wa);
+        $s->execute();
+        $nuevoId = (int) $s->insert_id;
+        $s->close();
+        $s = $conn->prepare('INSERT INTO promotor_registros (promotor_usuario_id, usuario_id, tipo, nombre, whatsapp, ciudad, estado_region, ultimo_correo_at) VALUES (?,?,?,?,?,?,?,NOW())');
+        $ciudadDb = $ciudad ?: null;
+        $regionDb = $region ?: null;
+        $s->bind_param('iisssss', $promotorUid, $nuevoId, $tipo, $nombre, $wa, $ciudadDb, $regionDb);
+        $s->execute();
+        $s->close();
+        red11_origen_registrar($conn, $nuevoId, $promotorUid, 'registro', 'Registrado por su promotor(a) como ' . $tipo, 'vigente', $promotorUid);
+        if ($tipo === 'promotor') {
+            red_asignar($conn, $nuevoId, $promotorUid, 'registro', $promotorUid);
+            comisiones_obtener_o_crear_promotor($conn, $nuevoId); // queda «sin activar» hasta que acepte términos
+            red3_marcar_alta($conn, $nuevoId, 'invitacion');
+        }
+        $conn->commit();
+    } catch (Throwable $e) {
+        $conn->rollback();
+        throw $e;
+    }
+    comisiones_auditar($conn, $promotorUid, 'registro_persona', 'usuarios_perfil', $nuevoId, null, ['tipo' => $tipo]);
+    try {
+        red3_registro_correo($conn, $nuevoId, $promotorUid, $tipo);
+    } catch (Throwable $e) {
+        error_log('red3_registrar_persona correo: ' . $e->getMessage());
+    }
+    if ($tipo === 'promotor' && function_exists('notificacion_crear')) {
+        notificacion_crear($nuevoId, 'aviso_admin', 'Completa tu registro en Promueve y gana', red_nombre_usuario($conn, $promotorUid) . ' te sumó a su equipo. Acepta los términos para activarte como promotor(a).', BASE_URL . '/panel/dashboard.php?action=comisiones#pyg-solicitud');
+    }
+    return 'Listo: registraste a ' . $nombre . ' como ' . ($tipo === 'promotor' ? 'promotor(a) de tu equipo' : 'consumidor(a) de tu cartera')
+        . '. Le enviamos un correo a ' . $correo . ' para que cree su contraseña.';
+}
+
+/** Reenvía el correo para crear contraseña (si aún no entra). Máximo 3 envíos, uno por hora. */
+function red3_registro_reenviar(mysqli $conn, int $promotorUid, int $registroId): string
+{
+    red3_asegurar_esquema($conn);
+    $r = null;
+    foreach (red3_registrados_por($conn, $promotorUid) as $x) if ((int) $x['id'] === $registroId) $r = $x;
+    if (!$r) throw new RuntimeException('No encontramos ese registro.');
+    if ((int) $r['entro']) throw new RuntimeException($r['nombre'] . ' ya entró a su cuenta.');
+    if ((int) $r['correos_enviados'] >= 3) throw new RuntimeException('Ya se enviaron 3 correos. Pídele que use «¿Olvidaste tu contraseña?» con su correo o que entre con Google.');
+    if ($r['ultimo_correo_at'] && strtotime((string) $r['ultimo_correo_at']) > time() - 3600) throw new RuntimeException('Espera una hora antes de reenviar el correo.');
+    red3_registro_correo($conn, (int) $r['usuario_id'], $promotorUid, (string) $r['tipo']);
+    $s = $conn->prepare('UPDATE promotor_registros SET correos_enviados=correos_enviados+1, ultimo_correo_at=NOW() WHERE id=?');
+    $s->bind_param('i', $registroId);
+    $s->execute();
+    $s->close();
+    return 'Reenviamos el correo a ' . $r['correo'] . '.';
+}
+
+const RED3_ACCIONES_USUARIO = ['red3_registrar_persona', 'red3_registro_reenviar', 'red3_solicitud', 'red3_orientacion_registrar', 'red3_seguir_mentor', 'red3_seguir', 'red3_vinculo_solicitar', 'red3_vinculo_responder'];
 
 function red3_accion_usuario(mysqli $conn, int $usuarioId, string $accion, array $post): string
 {
     if (!red3_on($conn)) throw new RuntimeException('Esta función no está disponible por ahora.');
     switch ($accion) {
+        case 'red3_registrar_persona':
+            return red3_registrar_persona($conn, $usuarioId, $post);
+        case 'red3_registro_reenviar':
+            return red3_registro_reenviar($conn, $usuarioId, (int) ($post['registro_id'] ?? 0));
         case 'red3_solicitud':
             return red3_solicitud_enviar($conn, $usuarioId, $post);
         case 'red3_orientacion_registrar':

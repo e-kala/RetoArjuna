@@ -4,6 +4,8 @@ if (is_logged_in()) {
     exit;
 }
 $token = (string) ($_GET['token'] ?? '');
+// Cuenta creada por un(a) promotor(a) (red3_registro_correo): mismo flujo, otro texto.
+$esBienvenida = !empty($_GET['bienvenida']);
 ?>
 <div class="container" style="margin-top: 143px; margin-bottom: 60px;">
   <div class="row justify-content-center">
@@ -19,8 +21,8 @@ $token = (string) ($_GET['token'] ?? '');
             <p class="text-muted text-center mb-4">Este enlace no incluye el token necesario. Solicita uno nuevo.</p>
             <a href="?action=olvide_contrasena" class="btn btn-lg w-100 fw-bold" style="background:#F6C500;color:#171717;">Solicitar enlace</a>
           <?php else: ?>
-            <h1 class="h3 fw-bold text-center mb-1" style="color:var(--pf-ink);">Nueva contraseña</h1>
-            <p class="text-muted text-center mb-4">Escribe tu nueva contraseña.</p>
+            <h1 class="h3 fw-bold text-center mb-1" style="color:var(--pf-ink);"><?= $esBienvenida ? 'Crea tu contraseña' : 'Nueva contraseña' ?></h1>
+            <p class="text-muted text-center mb-4"><?= $esBienvenida ? 'Bienvenido(a) a Academia Arjuna. Elige una contraseña para entrar a tu cuenta.' : 'Escribe tu nueva contraseña.' ?></p>
 
             <form id="formularioRestablecer">
               <input type="hidden" id="inputToken" value="<?= htmlspecialchars($token, ENT_QUOTES) ?>">
@@ -35,7 +37,7 @@ $token = (string) ($_GET['token'] ?? '');
                 <label for="inputPasswordNuevaConfirm">Confirma la contraseña</label>
               </div>
 
-              <button type="submit" class="btn btn-lg w-100 fw-bold" style="background:#F6C500;color:#171717;">Restablecer contraseña</button>
+              <button type="submit" class="btn btn-lg w-100 fw-bold" style="background:#F6C500;color:#171717;"><?= $esBienvenida ? 'Crear mi contraseña y entrar' : 'Restablecer contraseña' ?></button>
             </form>
           <?php endif; ?>
         </div>

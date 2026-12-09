@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 17:20 | Página 404 propia con estilos (antes: portada vieja sin CSS) y registro de enlaces rotos (d66bf3a) | ✅ | — |
 | 16:56 | Regalos: también los promotores deben tener el curso o estar inscritos al evento para ver «Regalar» (ad62ff1) | ✅ | — |
 | 14:18 | Campana de notificaciones en celular: el panel ya no se sale de la pantalla (efa49f8) | ✅ | — |
 | 14:13 | Promueve y gana: «¿Te compraron sin tu enlace?» — el promotor pide que se le asigne una compra hecha sin su enlace; el admin la revisa en Comisiones → Ventas sin enlace, aprueba (comisión + cliente como referido) o rechaza; bloqueado si la compra ya dio comisión (60c936a) | ✅ | — |

@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 13:26 | Admin → Pagos: las compras con tarjeta no completadas dicen por qué (según Stripe: abandonó, tarjeta rechazada y motivo, falta 3D Secure, OXXO sin pagar…); «Corresponde a» es un buscador; «Monto pagado» enlaza al cobro en Stripe o al comprobante. Checkout: cada opción explica qué se compra (evento solo o evento + membresía mensual) (3e2339c) | ✅ | — |
 | 13:06 | Admin → Pagos → «Editar compra»: muestra las ofertas vigentes del artículo (preventas, promociones, precio para miembros) con «usar este monto» (dcec331) | ✅ | — |
 | 12:11 | Promueve y gana: el promotor puede registrar a una persona desde «Mi red» como consumidor(a) (su cartera) o promotor(a) (su equipo); le llega un correo para crear su contraseña y su registro sale prellenado (b48e0b0) | ✅ | — |
 | 11:52 | Landing «Reto Arjuna, un encuentro con tu mejor versión»: 6 botones grandes «Quiero inscribirme» (portada, entre secciones y cierre) (contenido, no código) | — | ✅ |

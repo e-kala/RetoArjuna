@@ -1,0 +1,27 @@
+# Registro de cambios — Academia Arjuna
+
+Un renglón por cambio, del más reciente al más antiguo. Hora del centro de México.
+Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ subido · — no subido).
+
+## 2026-12-09
+
+| Hora | Cambio | Pruebas | Producción |
+|---|---|---|---|
+| 10:54 | Foro: «Escribir mi respuesta» lleva al editor; iniciar sesión o crear cuenta desde un tema regresa al mismo tema (83fb711) | ✅ | ✅ |
+| 10:36 | Promueve y gana: pantalla de Beneficios y registro «Solicitar unirme» (nombre, WhatsApp, motivo, compromiso, términos) (6478f5f) | ✅ | — |
+| 10:11 | Promueve y gana: recorrido de 5 pasos y pestañas; la orientación la registra un promotor certificado (8b0510a) | ✅ | — |
+| 09:51 | App Android: la sesión queda abierta de forma permanente para que siempre lleguen las notificaciones (9220cff) | ✅ | — |
+| 09:37 | Interruptor «Modelo de roles v3» encendido (configuración, no código) | ✅ | — |
+| 09:35 | Roles Arjuna v3.0.1: orientación, regalos de promotor, reserva/fondo, controversias, vinculación de redes, roles acreditados (187c524) | ✅ | — |
+| 02:01 | Se revirtió la navegación sin recargar (pf_nav.js) por errores (83b1af3) | ✅ | ✅ |
+
+## 2026-12-08
+
+| Hora | Cambio | Pruebas | Producción |
+|---|---|---|---|
+| 23:31 | Red: la invitación a un equipo llega también por correo y avisa a quien invitó cuando la aceptan (ea2c1bc) | ✅ | ✅ |
+| 23:07 | Red Arjuna v1.1.1: descuentos, becas, relaciones, reparto y roles, detrás de interruptores (6d0775f) | ✅ | ✅ |
+| — | Interruptor «Relaciones v1.1» encendido (configuración) | ✅ | ✅ |
+| — | Interruptor «Motor de planes» encendido (configuración) | ✅ | — |
+
+Historial anterior: `git log` en la rama `desarrollo`.

@@ -495,12 +495,14 @@ document.getElementById('responderForm').addEventListener('submit', function (e)
         // no aparecía, por eso se fuerza la recarga cuando solo cambia el ancla.
         const destino = new URL(data.redirect || window.location.href, window.location.href);
         const mismaPagina = destino.pathname === window.location.pathname && destino.search === window.location.search;
-        window.location.href = destino.href;
+        // Sin recargar (pf_nav.js): pide el tema de nuevo y baja hasta el #ancla.
+        if (window.pfNav && pfNav.soportado) { pfNav.ir(destino.href); return; }
+        location.href = destino.href;
         if (mismaPagina) {
           // Sin esto, al recargar el navegador restaura la posición previa
           // en vez de bajar hasta la respuesta recién publicada.
           history.scrollRestoration = 'manual';
-          window.location.reload();
+          (window.pfNav ? pfNav.recargar() : location.reload());
         }
       } else {
         mostrarError(data.message || 'No se pudo publicar la respuesta.');
@@ -603,7 +605,7 @@ document.getElementById('guardar-tema').addEventListener('click', function () {
       // (título/contenido) sí se actualiza al instante, sin recargar.
       if (borradorEditarTema) borradorEditarTema.limpiar();
       if (cursoEl || cambioCategoria) {
-        window.location.href = 'tema.php?id=' + TEMA_ID + '&guardado=1';
+        (window.pfNav ? pfNav.ir('tema.php?id=' + TEMA_ID + '&guardado=1') : (location.href = 'tema.php?id=' + TEMA_ID + '&guardado=1'));
         return;
       }
       document.getElementById('tema-titulo-texto').textContent = data.titulo;
@@ -810,7 +812,7 @@ document.querySelectorAll('.pf-forum-mod-actions button').forEach(function (btn)
         // deduce de qué acción se acaba de ejecutar, sin pedirle al backend
         // que lo repita.
         if (accion === 'eliminar') {
-          window.location.href = data.redirect || 'index.php';
+          (window.pfNav ? pfNav.ir(data.redirect || 'index.php') : (location.href = data.redirect || 'index.php'));
           return;
         }
         if (accion === 'fijar' || accion === 'desfijar') {

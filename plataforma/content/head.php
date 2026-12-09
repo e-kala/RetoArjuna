@@ -1,4 +1,5 @@
 <meta charset="utf-8" />
+  <script src="<?= htmlspecialchars(BASE_URL) ?>/assets/pf_nav.js?v=1"></script><?php // navegación sin recargar: debe ir antes que cualquier otro script ?>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <?php
 require_once __DIR__ . '/../backend/seo.php';
@@ -20,4 +21,4 @@ if (function_exists('metricas_recordar_utm')) metricas_recordar_utm();
 <script src="content/notify.min.js"></script>
 <script src="assets/contenido_likes.js?v=1" defer></script>
 <script src="assets/compartir.js?v=1" defer></script>
-<script src="assets/hora_local.js?v=3" defer></script>
+<script src="assets/hora_local.js?v=4" defer></script>

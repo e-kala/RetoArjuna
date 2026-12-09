@@ -140,7 +140,7 @@ $estadoSuscripcionLabel = ['gracia' => 'en gracia (paga pronto)'];
           return;
         }
         if (data.ya_confirmado) {
-          window.location.reload();
+          (window.pfNav ? pfNav.recargar() : location.reload());
           return;
         }
         const elements = stripe.elements({ clientSecret: data.client_secret });

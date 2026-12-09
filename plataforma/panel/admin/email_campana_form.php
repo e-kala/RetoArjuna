@@ -413,7 +413,7 @@ include __DIR__ . '/_header.php';
     if (offset >= totalReal) {
       textoProgreso.textContent = '¡Listo! ' + enviados + ' de ' + totalReal + ' correos entregados.';
       setTimeout(function () {
-        window.location.href = 'email_campanas.php?enviada=1&total=' + enviados + '&de=' + totalReal;
+        (window.pfNav ? pfNav.ir('email_campanas.php?enviada=1&total=' + enviados + '&de=' + totalReal) : (location.href = 'email_campanas.php?enviada=1&total=' + enviados + '&de=' + totalReal));
       }, 1200);
     } else {
       boton.disabled = false;

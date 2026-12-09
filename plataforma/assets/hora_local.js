@@ -51,4 +51,5 @@
 
   function iniciar() { document.querySelectorAll('time.pf-hora-local:not([data-convertida])').forEach(function (el) { el.dataset.convertida = '1'; convertir(el); }); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
+  document.addEventListener('pf:pagina', iniciar); // navegación sin recargar (pf_nav.js)
 })();

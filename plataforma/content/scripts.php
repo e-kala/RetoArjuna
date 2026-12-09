@@ -5,7 +5,7 @@
 </script>
 
 <?php if (current_user()): ?>
-<script src="content/session_watch.js?v=2" data-check-url="backend/session_check.php"<?php require_once __DIR__ . '/../backend/sesion_borradores.php'; echo pf_session_watch_atributos(); ?>></script>
+<script src="content/session_watch.js?v=3" data-check-url="backend/session_check.php"<?php require_once __DIR__ . '/../backend/sesion_borradores.php'; echo pf_session_watch_atributos(); ?>></script>
 <?php endif; ?>
 
 <!-- Botón "Descargar" bajo cada imagen del contenido guardado desde el
@@ -51,7 +51,7 @@
         const tarjeta = event.target.closest('.pf-card-clicable');
         if (!tarjeta || event.target.closest('a, button')) return;
 
-        window.location.href = tarjeta.dataset.href;
+        (window.pfNav ? pfNav.ir(tarjeta.dataset.href) : (location.href = tarjeta.dataset.href));
     });
 </script>
 

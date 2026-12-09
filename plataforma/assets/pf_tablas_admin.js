@@ -282,7 +282,7 @@
       .catch(function (e) {
         if (e && e.name === 'AbortError') return;
         main.classList.remove('pf-filtrando');
-        location.assign(url);
+        (window.pfNav ? pfNav.ir(url) : location.assign(url));
       });
   }
 

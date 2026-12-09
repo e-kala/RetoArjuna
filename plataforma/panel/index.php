@@ -64,6 +64,7 @@ if ($esAdmin && $action === 'inicio') {
 <!DOCTYPE html>
 <html lang="es">
 <head>
+  <script src="<?= htmlspecialchars(BASE_URL) ?>/assets/pf_nav.js?v=1"></script><?php // navegación sin recargar: debe ir antes que cualquier otro script ?>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Panel admin — Reto Arjuna</title>

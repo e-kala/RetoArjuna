@@ -18,6 +18,7 @@ header('X-Frame-Options: SAMEORIGIN');
 <html lang="es">
 <head>
   <meta charset="utf-8">
+  <script src="<?= htmlspecialchars(BASE_URL) ?>/assets/pf_nav.js?v=1"></script><?php // navegación sin recargar: debe ir antes que cualquier otro script ?>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kit de promotor — Reto Arjuna</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.5/dist/css/bootstrap.min.css" rel="stylesheet"

@@ -77,7 +77,7 @@ $yaAceptado = $regalo['estado'] === 'aceptado';
     const data = await res.json();
     const msg = document.getElementById('aceptarRegaloMsg');
     if (data.success) {
-      window.location.href = data.redirect;
+      (window.pfNav ? pfNav.ir(data.redirect) : (location.href = data.redirect));
     } else {
       msg.textContent = data.message || 'No se pudo aceptar el regalo.';
       msg.className = 'form-text text-danger mt-2';

@@ -113,7 +113,7 @@ $urlGoogleApp = 'google_app.php?google_app=1'
       }
     });
     <?php else: ?>
-    window.location.href = redirectNormal || 'panel/index.php';
+    (window.pfNav ? pfNav.ir(redirectNormal || 'panel/index.php') : (location.href = redirectNormal || 'panel/index.php'));
     <?php endif; ?>
   }
 
@@ -164,7 +164,7 @@ $urlGoogleApp = 'google_app.php?google_app=1'
         dataType: 'json',
         success: function (response) {
           if (response.success) {
-            window.location.href = response.redirect || 'panel/index.php';
+            (window.pfNav ? pfNav.ir(response.redirect || 'panel/index.php') : (location.href = response.redirect || 'panel/index.php'));
           } else {
             $error.text(response.message || 'No se pudo iniciar sesión.').removeClass('d-none');
           }

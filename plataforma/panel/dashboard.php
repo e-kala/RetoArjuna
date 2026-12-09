@@ -121,6 +121,7 @@ if (es_peticion_ajax()) {
 <!DOCTYPE html>
 <html lang="es">
 <head>
+  <script src="<?= htmlspecialchars(BASE_URL) ?>/assets/pf_nav.js?v=1"></script><?php // navegación sin recargar: debe ir antes que cualquier otro script ?>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Mi espacio — Reto Arjuna</title>
@@ -184,7 +185,7 @@ if (es_peticion_ajax()) {
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.5/dist/js/bootstrap.bundle.min.js"
     integrity="sha384-k6d4wzSIapyDyv1kpU366/PK5hCdSbCRGRCMv+eplOQJWyd1fbcAu9OCUj5zNLiq" crossorigin="anonymous"></script>
   <?php include 'content/_ajax_scripts.php'; ?>
-  <script src="../content/session_watch.js?v=2" data-check-url="../backend/session_check.php"<?php require_once __DIR__ . '/../backend/sesion_borradores.php'; echo pf_session_watch_atributos(); ?>></script>
+  <script src="../content/session_watch.js?v=3" data-check-url="../backend/session_check.php"<?php require_once __DIR__ . '/../backend/sesion_borradores.php'; echo pf_session_watch_atributos(); ?>></script>
   <script>
     // Pestañas asíncronas: el clic ya no navega — pide el fragmento HTML de
     // la pestaña por $.ajax() (dashboard.php lo detecta con es_peticion_ajax()

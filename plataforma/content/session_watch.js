@@ -38,7 +38,10 @@
   const huellaSesion = scriptActual.dataset.sesion || '';
   const CLAVE_BORRADORES = 'pfBorradores:' + usuarioId;
   const VIDA_BORRADOR_MS = 12 * 60 * 60 * 1000;
-  const paginaActual = window.location.pathname + window.location.search.replace(/([?&])(volver|sesion)=[^&]*/g, '$1').replace(/[?&]+$/, '');
+  function clavePagina() { return window.location.pathname + window.location.search.replace(/([?&])(volver|sesion)=[^&]*/g, '$1').replace(/[?&]+$/, ''); }
+  let paginaActual = clavePagina();
+  // Navegación sin recargar (pf_nav.js): la página cambia sin volver a cargar este script.
+  document.addEventListener('pf:pagina', function () { paginaActual = clavePagina(); }, true);
 
   function leerBorradores() {
     try { return JSON.parse(localStorage.getItem(CLAVE_BORRADORES) || '{}') || {}; } catch (e) { return {}; }
@@ -199,6 +202,7 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', restaurarBorradores);
   else restaurarBorradores();
+  document.addEventListener('pf:pagina', restaurarBorradores); // navegación sin recargar (pf_nav.js)
 
   window.pfAvisarSesionCerrada = window.pfAvisarSesionCerrada || (function () {
     let avisado = false;

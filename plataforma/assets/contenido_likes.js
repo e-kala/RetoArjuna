@@ -13,7 +13,7 @@
     const boton = event.target.closest('.pf-like-boton');
     if (!boton || boton.disabled) return;
     if (boton.dataset.autenticado !== '1') {
-      window.location.href = boton.dataset.ingreso;
+      (window.pfNav ? pfNav.ir(boton.dataset.ingreso) : (location.href = boton.dataset.ingreso));
       return;
     }
 

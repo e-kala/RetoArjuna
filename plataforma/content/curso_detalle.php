@@ -536,7 +536,7 @@ $respuestasCurso = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : [];
       }
       const data = await res.json();
       if (data.success) {
-        window.location.reload();
+        (window.pfNav ? pfNav.recargar() : location.reload());
       } else {
         msg.textContent = data.message || 'No se pudo generar el enlace.';
         msg.className = 'form-text text-danger mt-1';
@@ -573,7 +573,7 @@ $respuestasCurso = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : [];
     const data = await res.json();
     const msg = document.getElementById('inscribirCursoMsg');
     if (data.success) {
-      window.location.href = '?action=curso&slug=<?= urlencode($curso['slug']) ?>&bienvenida=gratis';
+      (window.pfNav ? pfNav.ir('?action=curso&slug=<?= urlencode($curso['slug']) ?>&bienvenida=gratis') : (location.href = '?action=curso&slug=<?= urlencode($curso['slug']) ?>&bienvenida=gratis'));
     } else {
       msg.textContent = data.message || 'No se pudo completar la inscripción.';
       msg.className = 'form-text text-danger mt-2';
@@ -656,7 +656,7 @@ $respuestasCurso = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : [];
         }
         textarea.value = '';
         $.notify('¡Publicado!', { className: 'success', position: 'top right', autoHideDelay: 2500 });
-        window.location.reload();
+        (window.pfNav ? pfNav.recargar() : location.reload());
       } catch (e) {
         msg.textContent = 'Error de conexión. Intenta de nuevo.';
         msg.className = 'form-text text-danger mt-1';

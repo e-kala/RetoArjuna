@@ -1371,7 +1371,7 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
         }
         textarea.value = '';
         $.notify('¡Publicado!', { className: 'success', position: 'top right', autoHideDelay: 2500 });
-        window.location.reload();
+        (window.pfNav ? pfNav.recargar() : location.reload());
       } catch (e) {
         msg.textContent = 'Error de conexión. Intenta de nuevo.';
         msg.className = 'form-text text-danger mt-1';

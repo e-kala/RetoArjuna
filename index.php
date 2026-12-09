@@ -43,6 +43,7 @@ $productosDestacados = $conn->query(
 <html lang="es">
 <head>
   <meta charset="utf-8">
+  <script src="<?= htmlspecialchars(BASE_URL) ?>/assets/pf_nav.js?v=1"></script><?php // navegación sin recargar: debe ir antes que cualquier otro script ?>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <?php seo_render_meta([
     'titulo' => 'Academia Arjuna · Reto Arjuna | Bhagavad Gita y Sri Krishna',
@@ -313,7 +314,7 @@ $productosDestacados = $conn->query(
     document.addEventListener('click', function (event) {
       const tarjeta = event.target.closest('.pf-card-clicable');
       if (!tarjeta || event.target.closest('a, button')) return;
-      window.location.href = tarjeta.dataset.href;
+      (window.pfNav ? pfNav.ir(tarjeta.dataset.href) : (location.href = tarjeta.dataset.href));
     });
   </script>
 

@@ -7,7 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
-| 11:05 | Foro: un enlace a un tema privado abierto sin sesión pide iniciar sesión y luego regresa a ese tema | ✅ | — |
+| 11:05 | Foro: un enlace a un tema privado abierto sin sesión pide iniciar sesión y luego regresa a ese tema (92110ae) | ✅ | ✅ |
 | 10:54 | Foro: «Escribir mi respuesta» lleva al editor; iniciar sesión o crear cuenta desde un tema regresa al mismo tema (83fb711) | ✅ | ✅ |
 | 10:36 | Promueve y gana: pantalla de Beneficios y registro «Solicitar unirme» (nombre, WhatsApp, motivo, compromiso, términos) (6478f5f) | ✅ | — |
 | 10:11 | Promueve y gana: recorrido de 5 pasos y pestañas; la orientación la registra un promotor certificado (8b0510a) | ✅ | — |

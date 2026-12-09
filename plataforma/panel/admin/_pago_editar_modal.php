@@ -12,7 +12,7 @@ $peTipos = ['curso' => 'Cursos', 'evento' => 'Eventos', 'producto' => 'Productos
     <p class="small text-muted mb-3">Para corregir a qué corresponde un pago (por ejemplo, una transferencia registrada con el producto equivocado). <span data-pe="resumen"></span></p>
     <label class="form-label small fw-semibold" for="peArticulo">Corresponde a</label>
     <select class="form-select mb-1" id="peArticulo" required>
-      <?php foreach ($peTipos as $t => $tt): ?><optgroup label="<?= htmlspecialchars($tt) ?>"><?php foreach ($peArticulos[$t] as $id => $a): ?><option value="<?= $t . ':' . (int) $id ?>" data-precio="<?= htmlspecialchars((string) $a['precio']) ?>"><?= htmlspecialchars($a['nombre']) ?> — $<?= number_format($a['precio'], 2) ?><?= $a['activo'] ? '' : ' (inactivo)' ?></option><?php endforeach; ?></optgroup><?php endforeach; ?>
+      <?php foreach ($peTipos as $t => $tt): ?><optgroup label="<?= htmlspecialchars($tt) ?>"><?php foreach ($peArticulos[$t] as $id => $a): ?><option value="<?= $t . ':' . (int) $id ?>" data-precio="<?= htmlspecialchars((string) $a['precio']) ?>" data-ofertas="<?= htmlspecialchars(json_encode($a['ofertas'], JSON_UNESCAPED_UNICODE), ENT_QUOTES) ?>"><?= htmlspecialchars($a['nombre']) ?> — $<?= number_format($a['precio'], 2) ?><?= $a['ofertas'] ? ' · con oferta' : '' ?><?= $a['activo'] ? '' : ' (inactivo)' ?></option><?php endforeach; ?></optgroup><?php endforeach; ?>
     </select>
     <div class="small text-muted mb-3" data-pe="precio"></div>
     <div class="row g-2 mb-3">
@@ -37,7 +37,12 @@ $peTipos = ['curso' => 'Cursos', 'evento' => 'Eventos', 'producto' => 'Productos
   function pintar() {
     var o = sel.selectedOptions[0], tipo = sel.value.split(':')[0];
     $('cantidad-box').hidden = tipo !== 'producto';
-    $('precio').innerHTML = o ? 'Precio de lista: ' + dinero(o.dataset.precio) + ' · <a href="#" data-pe="usar-precio">usar este monto</a>' : '';
+    var ofertas = []; try { ofertas = JSON.parse((o && o.dataset.ofertas) || '[]'); } catch (e) {}
+    var esc = function (t) { var d = document.createElement('div'); d.textContent = t; return d.innerHTML; };
+    $('precio').innerHTML = o ? 'Precio de lista: ' + dinero(o.dataset.precio) + ' · <a href="#" data-pe="usar-precio" data-monto="' + o.dataset.precio + '">usar este monto</a>'
+      + (ofertas.length ? '<div class="mt-1 fw-semibold">Ofertas vigentes:</div><ul class="mb-0 ps-3">' + ofertas.map(function (x) {
+          return '<li>' + esc(x.nombre) + ': <strong>' + dinero(x.precio) + '</strong>' + (x.hasta ? ' (hasta el ' + esc(x.hasta) + ')' : '') + ' · <a href="#" data-pe="usar-precio" data-monto="' + x.precio + '">usar este monto</a></li>';
+        }).join('') + '</ul>' : '<div class="mt-1">Sin ofertas vigentes para este artículo.</div>') : '';
     var cambia = actual && sel.value !== actual.tipo + ':' + actual.item_id;
     $('avisar-box').hidden = !(actual && actual.estado === 'confirmado' && cambia);
     $('efecto').textContent = !actual ? '' : actual.estado === 'confirmado'
@@ -45,7 +50,7 @@ $peTipos = ['curso' => 'Cursos', 'evento' => 'Eventos', 'producto' => 'Productos
       : 'El pago aún no está confirmado: al confirmarlo dará acceso a lo que elijas.';
   }
   sel.addEventListener('change', pintar);
-  modal.addEventListener('click', function (e) { if (e.target.closest('[data-pe="usar-precio"]')) { e.preventDefault(); document.getElementById('peMonto').value = sel.selectedOptions[0].dataset.precio; } });
+  modal.addEventListener('click', function (e) { var u = e.target.closest('[data-pe="usar-precio"]'); if (u) { e.preventDefault(); document.getElementById('peMonto').value = u.dataset.monto; } });
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-pago-editar]'); if (!b) return;
     actual = JSON.parse(b.getAttribute('data-pago-editar'));

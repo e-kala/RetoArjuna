@@ -25,8 +25,50 @@ function pagos_edicion_articulos(mysqli $conn): array
 {
     $res = ['curso' => [], 'evento' => [], 'producto' => []];
     $sql = "SELECT 'curso' t,id,titulo n,precio,activo FROM cursos UNION ALL SELECT 'evento',id,titulo,precio,activo FROM eventos UNION ALL SELECT 'producto',id,nombre,precio,activo FROM productos ORDER BY t, activo DESC, n";
-    foreach ($conn->query($sql) as $f) $res[$f['t']][(int) $f['id']] = ['nombre' => $f['n'], 'precio' => (float) $f['precio'], 'activo' => (int) $f['activo']];
+    foreach ($conn->query($sql) as $f) $res[$f['t']][(int) $f['id']] = ['nombre' => $f['n'], 'precio' => (float) $f['precio'], 'activo' => (int) $f['activo'], 'ofertas' => []];
+    // Ofertas vigentes hoy de cada artículo (para elegir el monto correcto al corregir una compra).
+    foreach (pagos_edicion_ofertas($conn) as [$t, $id, $oferta]) {
+        if (isset($res[$t][$id])) $res[$t][$id]['ofertas'][] = $oferta;
+    }
     return $res;
+}
+
+/**
+ * Ofertas vigentes en este momento: promociones activas dentro de sus fechas
+ * (mismo cálculo de precio que resolver_oferta en ofertas.php) y el descuento
+ * o acceso para miembros de cursos y eventos. Devuelve [tipo, id, oferta].
+ */
+function pagos_edicion_ofertas(mysqli $conn): array
+{
+    $out = [];
+    $precios = [];
+    $sql = "SELECT 'curso' t,id,precio,incluido_membresia,descuento_miembro_pct FROM cursos UNION ALL SELECT 'evento',id,precio,incluido_membresia,descuento_miembro_pct FROM eventos";
+    foreach ($conn->query($sql) as $f) {
+        $t = $f['t'];
+        $id = (int) $f['id'];
+        $precio = (float) $f['precio'];
+        $precios[$t][$id] = $precio;
+        if ((int) $f['incluido_membresia'] === 1) {
+            $out[] = [$t, $id, ['nombre' => 'Incluido con membresía', 'precio' => 0.0, 'hasta' => null]];
+        } elseif ((float) $f['descuento_miembro_pct'] > 0) {
+            $pct = (float) $f['descuento_miembro_pct'];
+            $out[] = [$t, $id, ['nombre' => 'Precio para miembros (' . rtrim(rtrim(number_format($pct, 2), '0'), '.') . '% menos)', 'precio' => round(max(0, $precio * (1 - $pct / 100)), 2), 'hasta' => null]];
+        }
+    }
+    foreach ($conn->query('SELECT id, precio FROM productos') as $f) $precios['producto'][(int) $f['id']] = (float) $f['precio'];
+    $r = $conn->query("SELECT nombre, modalidad, tipo_descuento, valor, fecha_fin, curso_id, evento_id, producto_id FROM promociones
+        WHERE activo = 1 AND NOW() BETWEEN fecha_inicio AND fecha_fin AND (curso_id IS NOT NULL OR evento_id IS NOT NULL OR producto_id IS NOT NULL)
+        ORDER BY fecha_fin");
+    foreach ($r as $p) {
+        $t = $p['curso_id'] ? 'curso' : ($p['evento_id'] ? 'evento' : 'producto');
+        $id = (int) ($p['curso_id'] ?: $p['evento_id'] ?: $p['producto_id']);
+        $base = $precios[$t][$id] ?? null;
+        if ($base === null) continue;
+        $precio = $p['tipo_descuento'] === 'precio_fijo' ? (float) $p['valor'] : max(0.0, $base * (1 - (float) $p['valor'] / 100));
+        $nombre = ($p['modalidad'] === 'preventa' ? 'Preventa' : 'Promoción') . ': ' . $p['nombre'];
+        $out[] = [$t, $id, ['nombre' => $nombre, 'precio' => round($precio, 2), 'hasta' => date('d/m/Y', strtotime((string) $p['fecha_fin']))]];
+    }
+    return $out;
 }
 
 function pagos_edicion_tipo(array $p): ?string

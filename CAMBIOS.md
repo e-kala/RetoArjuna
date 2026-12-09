@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 13:06 | Admin → Pagos → «Editar compra»: muestra las ofertas vigentes del artículo (preventas, promociones, precio para miembros) con «usar este monto» (dcec331) | ✅ | — |
 | 12:11 | Promueve y gana: el promotor puede registrar a una persona desde «Mi red» como consumidor(a) (su cartera) o promotor(a) (su equipo); le llega un correo para crear su contraseña y su registro sale prellenado (b48e0b0) | ✅ | — |
 | 11:52 | Landing «Reto Arjuna, un encuentro con tu mejor versión»: 6 botones grandes «Quiero inscribirme» (portada, entre secciones y cierre) (contenido, no código) | — | ✅ |
 | 11:27 | Producción: interruptor «Modelo de roles v3» encendido y migración aplicada: 23 promotores automáticos sin red retirados (todos con saldo $0); se mantienen 12 (Srivas + su red) | — | ✅ |

@@ -70,6 +70,21 @@ function pf_url_stripe_pago(array $p): ?string
         : null;
 }
 
+/** Correcciones («Editar compra») de un pago, cargadas una sola vez por página. */
+function pf_pago_ediciones(int $pagoId, bool $esPago): array
+{
+    static $todas = null;
+    if (!$esPago) return [];
+    if ($todas === null) {
+        global $conn;
+        require_once __DIR__ . '/../../backend/pagos_edicion.php';
+        pagos_edicion_asegurar_esquema($conn);
+        $todas = [];
+        foreach ($conn->query('SELECT e.*, u.username_cache admin FROM pagos_ediciones e LEFT JOIN usuarios_perfil u ON u.id=e.admin_id ORDER BY e.id DESC') as $e) $todas[(int) $e['pago_id']][] = $e;
+    }
+    return $todas[$pagoId] ?? [];
+}
+
 function pf_pintar_fila_pago(array $p, array $estadoBadge, string $volverQs = ''): void
 {
     [$estadoTexto, $estadoClase, $estadoAyuda, $estadoDetalle] = array_pad(pf_presentacion_estado_pago($p), 4, '');
@@ -87,6 +102,9 @@ function pf_pintar_fila_pago(array $p, array $estadoBadge, string $volverQs = ''
           <a href="../../index.php?action=producto&slug=<?= urlencode($p['producto_slug']) ?>" target="_blank"><?= htmlspecialchars((string) $p['articulo']) ?></a>
         <?php else: ?>
           <?= htmlspecialchars((string) $p['articulo']) ?>
+        <?php endif; ?>
+        <?php $peEd = pf_pago_ediciones((int) $p['id'], ($p['origen'] ?? '') === 'pago'); if ($peEd): $pe0 = $peEd[0]; $peA = json_decode((string) $pe0['antes'], true) ?: []; ?>
+          <div class="small text-muted mt-1" title="<?= htmlspecialchars('Motivo: ' . $pe0['motivo'], ENT_QUOTES) ?>"><i class="bi bi-pencil"></i> Corregido por <?= htmlspecialchars((string) $pe0['admin']) ?> el <?= htmlspecialchars(date('d/m/Y', strtotime($pe0['created_at']))) ?> (antes: <?= htmlspecialchars((string) ($peA['articulo'] ?? '—')) ?>, $<?= number_format((float) ($peA['monto'] ?? 0), 2) ?>)<?= count($peEd) > 1 ? ' · ' . count($peEd) . ' correcciones' : '' ?></div>
         <?php endif; ?>
       </td>
       <td><?= $p['cantidad'] !== null ? (int) $p['cantidad'] : '—' ?></td>
@@ -144,6 +162,9 @@ function pf_pintar_fila_pago(array $p, array $estadoBadge, string $volverQs = ''
               <?php if ($volverQs !== ''): ?><input type="hidden" name="volver_qs" value="<?= htmlspecialchars($volverQs, ENT_QUOTES) ?>"><?php endif; ?>
               <button class="btn btn-sm btn-danger">Rechazar</button>
             </form>
+          <?php endif; ?>
+          <?php if ($p['origen'] === 'pago' && empty($p['es_combo']) && trim((string) ($p['combo_suscripcion_id'] ?? '')) === '' && ($p['curso_id'] || $p['evento_id'] || $p['producto_id'])): ?>
+            <button type="button" class="btn btn-sm btn-outline-primary" data-pago-editar="<?= htmlspecialchars(json_encode(['id' => (int) $p['id'], 'usuario' => (string) $p['username_cache'], 'tipo' => $p['curso_id'] ? 'curso' : ($p['evento_id'] ? 'evento' : 'producto'), 'item_id' => (int) ($p['curso_id'] ?: $p['evento_id'] ?: $p['producto_id']), 'articulo' => (string) $p['articulo'], 'monto' => (float) $p['monto'], 'cantidad' => $p['cantidad'] !== null ? (int) $p['cantidad'] : 1, 'estado' => (string) $p['estado']]), ENT_QUOTES) ?>"><i class="bi bi-pencil"></i> Editar compra</button>
           <?php endif; ?>
           <?php if ($p['origen'] === 'pago' && $p['producto_id'] && $p['estado'] === 'confirmado'): ?>
             <form method="post" data-ajax="accion" data-confirm="¿Quitar el acceso de <?= htmlspecialchars((string) $p['username_cache'], ENT_QUOTES) ?> a este producto? Dejará de verlo como comprado, aunque el registro del pago se conserva.">

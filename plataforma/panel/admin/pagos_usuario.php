@@ -123,4 +123,5 @@ include __DIR__ . '/_header.php';
   </tbody>
 </table>
 </div>
+<?php include __DIR__ . '/_pago_editar_modal.php'; ?>
 <?php include __DIR__ . '/_footer.php'; ?>

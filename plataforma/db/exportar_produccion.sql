@@ -2971,3 +2971,18 @@ CREATE TABLE IF NOT EXISTS `comision_auditoria` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 ;
 /*!40101 SET character_set_client = @saved_cs_client */;
+
+-- Admin → Pagos → «Editar compra»: bitácora (backend/pagos_edicion.php, 2026-12-08)
+CREATE TABLE IF NOT EXISTS `pagos_ediciones` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `pago_id` int(10) unsigned NOT NULL,
+  `admin_id` int(10) unsigned NOT NULL,
+  `antes` longtext DEFAULT NULL,
+  `despues` longtext DEFAULT NULL,
+  `motivo` text NOT NULL,
+  `aviso_comisiones` varchar(255) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_pagos_ediciones_pago` (`pago_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;

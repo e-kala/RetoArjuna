@@ -268,11 +268,12 @@ function comisiones_regla_guardar_post(mysqli $conn, string $tipo, int $itemId, 
     $s->bind_param('siiidss',$tipo,$itemId,$activo,$excluir,$pct,$d,$h);$s->execute();$s->close();
 }
 
-function comisiones_vincular_pago(mysqli $conn, int $pagoId): void
+/** $promotorForzado: al recalcular una compra editada por el admin (no hay cookie de enlace). */
+function comisiones_vincular_pago(mysqli $conn, int $pagoId, ?array $promotorForzado = null): void
 {
     comisiones_asegurar_esquema($conn);
     $s=$conn->prepare("SELECT usuario_id,monto,modo,CASE WHEN curso_id IS NOT NULL THEN 'curso' WHEN evento_id IS NOT NULL THEN 'evento' ELSE 'producto' END tipo,COALESCE(curso_id,evento_id,producto_id) item_id FROM pagos WHERE id=?");$s->bind_param('i',$pagoId);$s->execute();$pago=$s->get_result()->fetch_assoc();$s->close();
-    if(!$pago||$pago['modo']!=='live'||(float)$pago['monto']<=0)return;$promotor=comisiones_promotor_atribuido($conn,(int)$pago['usuario_id']);if(!$promotor)return;
+    if(!$pago||$pago['modo']!=='live'||(float)$pago['monto']<=0)return;$promotor=$promotorForzado??comisiones_promotor_atribuido($conn,(int)$pago['usuario_id']);if(!$promotor)return;
     if(comisiones_motor_activo($conn)){comisiones_venta_registrar_v11($conn,'pago_id',$pagoId,(int)$pago['usuario_id'],$pago['tipo'],(int)$pago['item_id'],(float)$pago['monto'],$promotor);return;}
     $pct=comisiones_porcentaje($conn,$pago['tipo'],(int)$pago['item_id']);if($pct===null||$pct<=0)return;$comision=round((float)$pago['monto']*$pct/100,2);
     $s=$conn->prepare("INSERT IGNORE INTO comisiones(promotor_id,comprador_id,pago_id,tipo,item_id,monto_base,porcentaje,monto_comision) VALUES(?,?,?,?,?,?,?,?)");$s->bind_param('iiisiddd',$promotor['id'],$pago['usuario_id'],$pagoId,$pago['tipo'],$pago['item_id'],$pago['monto'],$pct,$comision);$s->execute();$s->close();

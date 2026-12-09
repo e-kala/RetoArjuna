@@ -59,8 +59,33 @@ function red3_asegurar_esquema(mysqli $conn): void
         "ALTER TABLE promotor_orientacion ADD COLUMN IF NOT EXISTS registrado_por INT UNSIGNED NULL",
         // Registro «Solicitar unirme al programa» (2026-12-09): una fila por cada alta.
         "CREATE TABLE IF NOT EXISTS promotor_solicitudes (id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, usuario_id INT UNSIGNED NOT NULL, promotor_id INT UNSIGNED NOT NULL, nombre VARCHAR(150) NOT NULL, whatsapp VARCHAR(20) NOT NULL, ciudad VARCHAR(100) NOT NULL, estado_region VARCHAR(100) NOT NULL, motivo TEXT NOT NULL, invito_id INT UNSIGNED NULL, contacto_whatsapp TINYINT(1) NOT NULL DEFAULT 0, mayor_edad TINYINT(1) NOT NULL DEFAULT 0, compromiso TINYINT(1) NOT NULL DEFAULT 0, terminos_version VARCHAR(20) NOT NULL, ip VARCHAR(45) NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, KEY idx_solicitud_usuario (usuario_id), KEY idx_solicitud_fecha (created_at), CONSTRAINT fk_solicitud_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios_perfil(id) ON DELETE CASCADE) $t",
+        // Cómo se dio de alta (2026-12-09): 'independiente' = se registró sin que nadie lo invitara (inicia su
+        // propia red), 'pionero' = líder pionero(a) reconocido por el admin, 'invitacion' = entró por invitación.
+        // Los independientes y pioneros quedan protegidos: la migración nunca les retira la condición.
+        "ALTER TABLE comision_promotores ADD COLUMN IF NOT EXISTS alta_tipo VARCHAR(20) NULL",
     ];
     foreach ($sql as $q) $conn->query($q);
+    // Relleno de quienes ya se activaron voluntariamente antes de existir la columna (solo toca filas sin dato).
+    try {
+        $conn->query("UPDATE comision_promotores p LEFT JOIN red_patrocinios rp ON rp.usuario_id=p.usuario_id
+            SET p.alta_tipo=IF(rp.patrocinador_id IS NULL,'independiente','invitacion')
+            WHERE p.alta_tipo IS NULL AND p.terminos_version IS NOT NULL AND p.terminos_version<>'legado'");
+        $conn->query("UPDATE comision_promotores p JOIN rol_mentoria_comercial m ON m.promotor_usuario_id=p.usuario_id AND m.estado='vigente' AND m.excepcion_pionera=1
+            SET p.alta_tipo='pionero' WHERE p.alta_tipo IS NULL OR p.alta_tipo='independiente'");
+    } catch (Throwable $e) {
+        // rol_mentoria_comercial puede no existir aún; no bloquea.
+    }
+}
+
+/** Guarda cómo se dio de alta el promotor(a) (ver alta_tipo en red3_asegurar_esquema). */
+function red3_marcar_alta(mysqli $conn, int $usuarioId, string $tipo, bool $sobrescribir = true): void
+{
+    red3_asegurar_esquema($conn);
+    $sql = 'UPDATE comision_promotores SET alta_tipo=? WHERE usuario_id=?' . ($sobrescribir ? " AND (alta_tipo IS NULL OR alta_tipo<>'pionero')" : ' AND alta_tipo IS NULL');
+    $s = $conn->prepare($sql);
+    $s->bind_param('si', $tipo, $usuarioId);
+    $s->execute();
+    $s->close();
 }
 
 function red3_on(mysqli $conn): bool
@@ -392,7 +417,8 @@ function red3_regalos_habilitados(mysqli $conn, int $usuarioId): array
 /** Clasifica: red (tiene patrocinador), raíz (sin patrocinador con equipo o con términos nuevos), automático (resto). */
 function red3_migracion_clasificar(mysqli $conn): array
 {
-    $sql = "SELECT p.id, p.usuario_id, p.estado, p.terminos_version, p.migracion, u.username_cache nombre, u.email_cache correo,
+    red3_asegurar_esquema($conn);
+    $sql = "SELECT p.id, p.usuario_id, p.estado, p.terminos_version, p.migracion, p.alta_tipo, u.username_cache nombre, u.email_cache correo,
               rp.patrocinador_id, (SELECT COUNT(*) FROM red_patrocinios h WHERE h.patrocinador_id=p.usuario_id) hijos,
               (SELECT COALESCE(SUM(monto_comision),0) FROM comisiones c WHERE c.promotor_id=p.id AND c.estado='disponible') disponible,
               (SELECT COALESCE(SUM(monto_comision),0) FROM comisiones c WHERE c.promotor_id=p.id AND c.estado IN ('pendiente','esperando_pago','reserva')) por_liberar
@@ -401,6 +427,7 @@ function red3_migracion_clasificar(mysqli $conn): array
     $out = [];
     foreach ($conn->query($sql) as $r) {
         if ($r['patrocinador_id'] !== null) $r['clase'] = 'red';
+        elseif (in_array($r['alta_tipo'], ['independiente', 'pionero'], true)) $r['clase'] = 'independiente';
         elseif ((int) $r['hijos'] > 0 || ($r['terminos_version'] !== null && $r['terminos_version'] !== 'legado')) $r['clase'] = 'raiz';
         elseif ($r['estado'] === 'activo') $r['clase'] = 'automatico';
         else $r['clase'] = 'sin_condicion';
@@ -417,7 +444,7 @@ function red3_migracion_aplicar(mysqli $conn, array $promotorIds, string $motivo
     foreach (red3_migracion_clasificar($conn) as $r) $porId[(int) $r['id']] = $r;
     $n = 0;
     foreach ($porId as $id => $r) {
-        if ($r['clase'] === 'red' || $r['clase'] === 'raiz') {
+        if (in_array($r['clase'], ['red', 'raiz', 'independiente'], true)) {
             $s = $conn->prepare('UPDATE comision_promotores SET migracion=? WHERE id=? AND migracion IS NULL');
             $s->bind_param('si', $r['clase'], $id);
             $s->execute();
@@ -638,6 +665,8 @@ function red3_solicitud_enviar(mysqli $conn, int $usuarioId, array $d): string
         throw $e;
     }
 
+    // Queda registrado desde el alta si entró sin invitación, para que nunca se le retire como «automático».
+    red3_marcar_alta($conn, $usuarioId, $invito !== null || red_patrocinador_id($conn, $usuarioId, true) !== null ? 'invitacion' : 'independiente');
     $msg = '¡Bienvenido(a) a Promueve y gana! Tu cuenta de promotor(a) ya está activa.';
     if ($invito !== null && (int) ($cfg = comisiones_config($conn))['red_activa'] && red_patrocinador_id($conn, $usuarioId, true) === null) {
         try {

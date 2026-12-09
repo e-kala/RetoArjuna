@@ -10,7 +10,7 @@ $vAbrir = str_starts_with($vAcc, 'red3_') || isset($_GET['v3']);
 $vOn = red3_on($conn);
 $vAdmin = (int) $_SESSION['usuario_perfil_id'];
 $vClasif = red3_migracion_clasificar($conn);
-$vClases = ['red' => ['Vinculado a red', 'bg-success'], 'raiz' => ['Raíz reconocida', 'bg-success'], 'automatico' => ['Automático sin red', 'bg-warning text-dark'], 'sin_condicion' => ['Sin condición activa', 'bg-light text-dark border']];
+$vClases = ['red' => ['Vinculado a red', 'bg-success'], 'raiz' => ['Raíz reconocida', 'bg-success'], 'independiente' => ['Independiente / líder pionero', 'bg-success'], 'automatico' => ['Automático sin red', 'bg-warning text-dark'], 'sin_condicion' => ['Sin condición activa', 'bg-light text-dark border']];
 $vAuto = array_filter($vClasif, fn($r) => $r['clase'] === 'automatico');
 $vReservas = $conn->query("SELECT p.id, p.estado, p.estado_motivo, u.username_cache nombre, COALESCE(SUM(c.monto_comision),0) total, COUNT(c.id) movimientos FROM comisiones c JOIN comision_promotores p ON p.id=c.promotor_id JOIN usuarios_perfil u ON u.id=p.usuario_id WHERE c.estado='reserva' GROUP BY p.id ORDER BY total DESC")->fetch_all(MYSQLI_ASSOC);
 $vFondo = $conn->query("SELECT f.*, u.username_cache promotor, a.username_cache admin FROM comision_fondo f JOIN comision_promotores p ON p.id=f.promotor_id JOIN usuarios_perfil u ON u.id=p.usuario_id LEFT JOIN usuarios_perfil a ON a.id=f.admin_id ORDER BY f.id DESC LIMIT 50")->fetch_all(MYSQLI_ASSOC);
@@ -45,7 +45,7 @@ $vCandidatas = $conn->query("SELECT c.id, c.monto_comision, c.estado, c.created_
   </tbody></table></div>
 
   <h3 class="h6">Migración de promotores existentes <span class="badge bg-light text-dark border"><?= count($vAuto) ?> automático(s) sin red</span></h3>
-  <p class="small text-muted">Se retira la condición comercial de los perfiles creados automáticamente que no tienen red (sin patrocinador, sin equipo y con términos de legado). Se conservan compras, regalos, orígenes, saldos e historial, y la persona puede volver a activarse aceptando los términos. Desmarca las raíces legítimas que participan voluntariamente.</p>
+  <p class="small text-muted">Se retira la condición comercial de los perfiles creados automáticamente que no tienen red (sin patrocinador, sin equipo y con términos de legado). Se conservan compras, regalos, orígenes, saldos e historial, y la persona puede volver a activarse aceptando los términos. Desmarca las raíces legítimas que participan voluntariamente. Quienes se registraron sin invitación (independientes) o fueron reconocidos como líderes pioneros quedan protegidos desde su alta y nunca aparecen para retiro.</p>
   <form method="post" class="mb-4"><?= csrf_field() ?><input type="hidden" name="accion" value="red3_migracion">
     <div class="table-responsive" style="max-height:360px;overflow:auto"><table class="table table-sm align-middle"><thead class="sticky-top bg-body"><tr><th></th><th>Cuenta</th><th>Clasificación</th><th>Equipo</th><th>Saldo disponible</th><th>Por liberar</th></tr></thead><tbody>
       <?php if (!$vClasif): ?><tr><td colspan="6" class="text-muted small">No hay promotores.</td></tr><?php endif; ?>

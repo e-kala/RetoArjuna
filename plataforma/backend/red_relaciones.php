@@ -253,6 +253,7 @@ function red11_aceptar_terminos(mysqli $conn, int $usuarioId): void
     $s->execute();
     $s->close();
     // Sus referencias previas como voluntario(a) no se vuelven remuneradas solas (no retroactivo).
+    if (function_exists('red3_marcar_alta')) red3_marcar_alta($conn, $usuarioId, red_patrocinador_id($conn, $usuarioId, true) === null ? 'independiente' : 'invitacion', false);
     comisiones_auditar($conn, $usuarioId, 'terminos_aceptar', 'comision_promotores', (int) $p['id'], null, ['version' => $version]);
 }
 

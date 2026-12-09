@@ -290,6 +290,7 @@ function roles_mentoria_comercial_asignar(mysqli $conn, array $d, int $adminId):
         $conn->rollback();
         throw $e;
     }
+    if ($pionera && function_exists('red3_marcar_alta')) red3_marcar_alta($conn, $prom, 'pionero'); // líder pionero(a): nunca se retira como automático
     roles_auditar($conn, $adminId, 'mentoria_comercial_asignar', 'rol_mentoria_comercial', $id, $motivo ?: null, ['mentor' => $mentor ?: null, 'promotor' => $prom, 'pionera' => $pionera, 'reemplaza' => $previa['id'] ?? null]);
 }
 

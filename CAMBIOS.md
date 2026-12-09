@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 14:13 | Promueve y gana: «¿Te compraron sin tu enlace?» — el promotor pide que se le asigne una compra hecha sin su enlace; el admin la revisa en Comisiones → Ventas sin enlace, aprueba (comisión + cliente como referido) o rechaza; bloqueado si la compra ya dio comisión (60c936a) | ✅ | — |
 | 13:37 | Admin → Pagos → «Editar compra»: se puede cambiar cómo se pagó (tarjeta o transferencia); no deja marcar como transferencia un pago que Stripe sí cobró (69aad01) | ✅ | — |
 | 13:26 | Admin → Pagos: las compras con tarjeta no completadas dicen por qué (según Stripe: abandonó, tarjeta rechazada y motivo, falta 3D Secure, OXXO sin pagar…); «Corresponde a» es un buscador; «Monto pagado» enlaza al cobro en Stripe o al comprobante. Checkout: cada opción explica qué se compra (evento solo o evento + membresía mensual) (3e2339c) | ✅ | ✅ |
 | 13:06 | Admin → Pagos → «Editar compra»: muestra las ofertas vigentes del artículo (preventas, promociones, precio para miembros) con «usar este monto» (dcec331) | ✅ | ✅ |

@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 11:13 | Promueve y gana: quien se registra sin invitación (independiente) o es líder pionero queda marcado desde su alta y la migración nunca lo retira (ec0fb5d) | ✅ | — |
 | 11:06 | Promueve y gana: migración v3 en pruebas, 8 promotores automáticos sin red pasan a «sin activar» (ven Beneficios y «Solicitar unirme»); saldos intactos (datos, no código) | ✅ | — |
 | 11:05 | Foro: un enlace a un tema privado abierto sin sesión pide iniciar sesión y luego regresa a ese tema (92110ae) | ✅ | ✅ |
 | 10:54 | Foro: «Escribir mi respuesta» lleva al editor; iniciar sesión o crear cuenta desde un tema regresa al mismo tema (83fb711) | ✅ | ✅ |

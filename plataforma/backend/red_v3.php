@@ -57,6 +57,8 @@ function red3_asegurar_esquema(mysqli $conn): void
         "CREATE TABLE IF NOT EXISTS comision_fondo (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, comision_id BIGINT UNSIGNED NOT NULL, promotor_id INT UNSIGNED NOT NULL, monto DECIMAL(10,2) NOT NULL, motivo VARCHAR(255) NOT NULL, admin_id INT UNSIGNED NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY uq_fondo_comision (comision_id), KEY idx_fondo_promotor (promotor_id)) $t",
         // La orientación la registra un promotor certificado (mentor de promotores acreditado), no el propio promotor.
         "ALTER TABLE promotor_orientacion ADD COLUMN IF NOT EXISTS registrado_por INT UNSIGNED NULL",
+        // Registro «Solicitar unirme al programa» (2026-12-09): una fila por cada alta.
+        "CREATE TABLE IF NOT EXISTS promotor_solicitudes (id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, usuario_id INT UNSIGNED NOT NULL, promotor_id INT UNSIGNED NOT NULL, nombre VARCHAR(150) NOT NULL, whatsapp VARCHAR(20) NOT NULL, ciudad VARCHAR(100) NOT NULL, estado_region VARCHAR(100) NOT NULL, motivo TEXT NOT NULL, invito_id INT UNSIGNED NULL, contacto_whatsapp TINYINT(1) NOT NULL DEFAULT 0, mayor_edad TINYINT(1) NOT NULL DEFAULT 0, compromiso TINYINT(1) NOT NULL DEFAULT 0, terminos_version VARCHAR(20) NOT NULL, ip VARCHAR(45) NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, KEY idx_solicitud_usuario (usuario_id), KEY idx_solicitud_fecha (created_at), CONSTRAINT fk_solicitud_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios_perfil(id) ON DELETE CASCADE) $t",
     ];
     foreach ($sql as $q) $conn->query($q);
 }
@@ -547,14 +549,160 @@ function red3_controversia_resolver(mysqli $conn, int $comisionId, string $resul
     comisiones_auditar($conn, $adminId, 'controversia_' . ($estado === 'cancelada' ? 'anulada' : 'liberada'), 'comisiones', $comisionId, $motivo, null);
 }
 
+/* ───────────── DO01 · «Solicitar unirme al programa» ───────────── */
+
+const RED3_COMPROMISO = 'Me comprometo a completar la orientación básica con un(a) promotor(a) certificado(a), a dar información veraz sobre los contenidos, precios y condiciones, a no prometer resultados personales ni económicos y a respetar la privacidad y la decisión de cada persona.';
+
+/** Última solicitud registrada del usuario, o null. */
+function red3_solicitud_de(mysqli $conn, int $usuarioId): ?array
+{
+    red3_asegurar_esquema($conn);
+    $s = $conn->prepare('SELECT * FROM promotor_solicitudes WHERE usuario_id=? ORDER BY id DESC LIMIT 1');
+    $s->bind_param('i', $usuarioId);
+    $s->execute();
+    $r = $s->get_result()->fetch_assoc();
+    $s->close();
+    return $r ?: null;
+}
+
+/**
+ * Registro de alta al programa. Activación inmediata (sin aprobación): valida,
+ * guarda la solicitud, datos bancarios opcionales, acepta términos y, si dijo
+ * quién lo invitó, acepta esa invitación pendiente o le pide unirse a su equipo
+ * (esa persona debe aceptar).
+ */
+function red3_solicitud_enviar(mysqli $conn, int $usuarioId, array $d): string
+{
+    red3_asegurar_esquema($conn);
+    $txt = static fn($k, $max) => mb_substr(trim(preg_replace('/\s+/u', ' ', (string) ($d[$k] ?? ''))), 0, $max);
+    $nombre = $txt('nombre', 150);
+    $ciudad = $txt('ciudad', 100);
+    $region = $txt('estado_region', 100);
+    $motivo = mb_substr(trim((string) ($d['motivo'] ?? '')), 0, 2000);
+    $wa = preg_replace('/\D+/', '', (string) ($d['whatsapp'] ?? ''));
+    if (mb_strlen($nombre) < 3) throw new RuntimeException('Escribe tu nombre completo.');
+    if (strlen($wa) < 10 || strlen($wa) > 15) throw new RuntimeException('Escribe tu WhatsApp con lada (10 dígitos o más).');
+    if (strlen($wa) === 10) $wa = '52' . $wa; // México por defecto
+    if ($ciudad === '' || $region === '') throw new RuntimeException('Escribe tu ciudad y tu estado.');
+    if (mb_strlen($motivo) < 20) throw new RuntimeException('Cuéntanos con un poco más de detalle por qué quieres unirte (mínimo 20 caracteres).');
+    if (empty($d['mayor_edad'])) throw new RuntimeException('Para unirte debes ser mayor de 18 años.');
+    if (empty($d['compromiso'])) throw new RuntimeException('Marca tu compromiso como promotor(a).');
+    if (empty($d['acepto'])) throw new RuntimeException('Acepta los términos y condiciones del programa.');
+
+    $p = comisiones_obtener_o_crear_promotor($conn, $usuarioId);
+    if (in_array($p['estado'], ['suspendido', 'retirado', 'bloqueado'], true)) throw new RuntimeException('Tu cuenta de promotor(a) no está disponible. Escríbenos si crees que es un error.');
+    if (red3_promotor_activo($p)) throw new RuntimeException('Tu cuenta de promotor(a) ya está activa.');
+
+    // Quién lo invitó (opcional).
+    $invito = null;
+    $invTxt = trim((string) ($d['invito'] ?? ''));
+    if ($invTxt !== '') {
+        $ip = red3_buscar_promotor($conn, $invTxt);
+        if (!$ip || !red3_promotor_activo($ip) || (int) $ip['usuario_id'] === $usuarioId) throw new RuntimeException('No encontramos a un(a) promotor(a) activo(a) con ese correo, usuario o código. Puedes dejarlo vacío.');
+        $invito = (int) $ip['usuario_id'];
+    }
+
+    // Datos bancarios (opcionales; si se llenan, completos).
+    $titular = $txt('titular', 180);
+    $banco = $txt('banco', 120);
+    $clabe = preg_replace('/\D+/', '', (string) ($d['clabe'] ?? ''));
+    $hayBanco = $titular !== '' || $banco !== '' || $clabe !== '';
+    if ($hayBanco && ($titular === '' || $banco === '' || strlen($clabe) !== 18)) throw new RuntimeException('Si capturas tus datos bancarios, completa titular, banco y una CLABE de 18 dígitos (o déjalos vacíos para después).');
+
+    $conn->begin_transaction();
+    try {
+        $version = (string) red11_cfg($conn)['terminos_version'];
+        $contacto = empty($d['contacto_whatsapp']) ? 0 : 1;
+        $ipCliente = substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+        $s = $conn->prepare('INSERT INTO promotor_solicitudes (usuario_id,promotor_id,nombre,whatsapp,ciudad,estado_region,motivo,invito_id,contacto_whatsapp,mayor_edad,compromiso,terminos_version,ip) VALUES (?,?,?,?,?,?,?,?,?,1,1,?,?)');
+        $s->bind_param('iisssssiiss', $usuarioId, $p['id'], $nombre, $wa, $ciudad, $region, $motivo, $invito, $contacto, $version, $ipCliente);
+        $s->execute();
+        $s->close();
+        if ($hayBanco) {
+            $cif = comisiones_cifrar($clabe);
+            $ult = substr($clabe, -4);
+            $s = $conn->prepare('UPDATE comision_promotores SET titular=?,banco=?,clabe_cifrada=?,clabe_ultimos4=?,datos_validados_at=NULL,datos_validados_por=NULL WHERE id=?');
+            $s->bind_param('ssssi', $titular, $banco, $cif, $ult, $p['id']);
+            $s->execute();
+            $s->close();
+        }
+        // El WhatsApp también queda en su perfil si aún no tenía teléfono.
+        $s = $conn->prepare("UPDATE usuarios_perfil SET telefono=? WHERE id=? AND (telefono IS NULL OR telefono='')");
+        $s->bind_param('si', $wa, $usuarioId);
+        $s->execute();
+        $s->close();
+        red11_aceptar_terminos($conn, $usuarioId);
+        $conn->commit();
+    } catch (Throwable $e) {
+        $conn->rollback();
+        throw $e;
+    }
+
+    $msg = '¡Bienvenido(a) a Promueve y gana! Tu cuenta de promotor(a) ya está activa.';
+    if ($invito !== null && (int) ($cfg = comisiones_config($conn))['red_activa'] && red_patrocinador_id($conn, $usuarioId, true) === null) {
+        try {
+            $pend = null;
+            foreach (red11_inv_recibidas($conn, $usuarioId) as $inv) if ((int) $inv['patrocinador_id'] === $invito) { $pend = $inv; break; }
+            if ($pend) {
+                red11_inv_responder($conn, $usuarioId, (int) $pend['id'], true);
+                $msg .= ' Ya formas parte del equipo de ' . red_nombre_usuario($conn, $invito) . '.';
+            } else {
+                red3_vinculo_solicitar($conn, $usuarioId, (string) red11_promotor_por_usuario($conn, $invito)['codigo'], true);
+                $msg .= ' Enviamos tu solicitud para unirte al equipo de ' . red_nombre_usuario($conn, $invito) . '; falta que la acepte.';
+            }
+        } catch (Throwable $e) {
+            $msg .= ' No pudimos unirte al equipo de quien te invitó: ' . $e->getMessage();
+        }
+    }
+    comisiones_auditar($conn, $usuarioId, 'solicitud_promotor', 'comision_promotores', (int) $p['id'], null, ['invito' => $invito, 'contacto_whatsapp' => !empty($d['contacto_whatsapp'])]);
+    return $msg . ' Un(a) promotor(a) certificado(a) te acompañará en tu orientación básica.';
+}
+
+/** Promotores activos con orientación incompleta que autorizaron contacto por WhatsApp (para certificados y admins). */
+function red3_pendientes_orientacion(mysqli $conn, int $excluir = 0): array
+{
+    red3_asegurar_esquema($conn);
+    $total = count(RED3_ORIENTACION);
+    $s = $conn->prepare("SELECT s.usuario_id, s.nombre, s.whatsapp, s.ciudad, s.estado_region, s.created_at,
+               (SELECT COUNT(*) FROM promotor_orientacion o WHERE o.promotor_id=p.id) temas
+        FROM promotor_solicitudes s
+        JOIN (SELECT usuario_id, MAX(id) id FROM promotor_solicitudes GROUP BY usuario_id) u ON u.id=s.id
+        JOIN comision_promotores p ON p.usuario_id=s.usuario_id AND p.estado='activo'
+        WHERE s.contacto_whatsapp=1 AND s.usuario_id<>?
+        HAVING temas < ? ORDER BY s.created_at DESC LIMIT 100");
+    $s->bind_param('ii', $excluir, $total);
+    $s->execute();
+    $f = $s->get_result()->fetch_all(MYSQLI_ASSOC);
+    $s->close();
+    return $f;
+}
+
+/** Últimas solicitudes (admin). */
+function red3_solicitudes_recientes(mysqli $conn, int $limite = 200): array
+{
+    red3_asegurar_esquema($conn);
+    $s = $conn->prepare("SELECT s.*, u.email_cache correo, iu.username_cache invito_nombre, p.estado estado_promotor,
+               (SELECT COUNT(*) FROM promotor_orientacion o WHERE o.promotor_id=s.promotor_id) temas
+        FROM promotor_solicitudes s JOIN usuarios_perfil u ON u.id=s.usuario_id
+        LEFT JOIN usuarios_perfil iu ON iu.id=s.invito_id LEFT JOIN comision_promotores p ON p.id=s.promotor_id
+        ORDER BY s.id DESC LIMIT ?");
+    $s->bind_param('i', $limite);
+    $s->execute();
+    $f = $s->get_result()->fetch_all(MYSQLI_ASSOC);
+    $s->close();
+    return $f;
+}
+
 /* ───────────── Acciones ───────────── */
 
-const RED3_ACCIONES_USUARIO = ['red3_orientacion_registrar', 'red3_seguir_mentor', 'red3_seguir', 'red3_vinculo_solicitar', 'red3_vinculo_responder'];
+const RED3_ACCIONES_USUARIO = ['red3_solicitud', 'red3_orientacion_registrar', 'red3_seguir_mentor', 'red3_seguir', 'red3_vinculo_solicitar', 'red3_vinculo_responder'];
 
 function red3_accion_usuario(mysqli $conn, int $usuarioId, string $accion, array $post): string
 {
     if (!red3_on($conn)) throw new RuntimeException('Esta función no está disponible por ahora.');
     switch ($accion) {
+        case 'red3_solicitud':
+            return red3_solicitud_enviar($conn, $usuarioId, $post);
         case 'red3_orientacion_registrar':
             return red3_orientacion_registrar($conn, $usuarioId, (string) ($post['destino'] ?? ''), (array) ($post['temas'] ?? []));
         case 'red3_seguir_mentor':

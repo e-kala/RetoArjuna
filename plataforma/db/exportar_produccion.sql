@@ -3251,3 +3251,27 @@ CREATE TABLE IF NOT EXISTS `sesiones_app` (
   CONSTRAINT `fk_sesion_app_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 ;
+
+-- Promueve y gana v3: registro «Solicitar unirme al programa» (backend/red_v3.php, 2026-12-09)
+CREATE TABLE IF NOT EXISTS `promotor_solicitudes` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `usuario_id` int(10) unsigned NOT NULL,
+  `promotor_id` int(10) unsigned NOT NULL,
+  `nombre` varchar(150) NOT NULL,
+  `whatsapp` varchar(20) NOT NULL,
+  `ciudad` varchar(100) NOT NULL,
+  `estado_region` varchar(100) NOT NULL,
+  `motivo` text NOT NULL,
+  `invito_id` int(10) unsigned DEFAULT NULL,
+  `contacto_whatsapp` tinyint(1) NOT NULL DEFAULT 0,
+  `mayor_edad` tinyint(1) NOT NULL DEFAULT 0,
+  `compromiso` tinyint(1) NOT NULL DEFAULT 0,
+  `terminos_version` varchar(20) NOT NULL,
+  `ip` varchar(45) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_solicitud_usuario` (`usuario_id`),
+  KEY `idx_solicitud_fecha` (`created_at`),
+  CONSTRAINT `fk_solicitud_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;

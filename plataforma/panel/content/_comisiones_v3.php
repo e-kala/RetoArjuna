@@ -3,7 +3,7 @@
 // Solo con comision_config.red_v3 encendido (backend/red_v3.php). Cada
 // sección se marca con pyg_corte() para que _comisiones_v3_pagina.php la
 // acomode en su paso/pestaña:
-// - conoce: paso 1 (qué es el programa y en qué se diferencia de Regalar).
+// - conoce: paso 1, beneficios y botón «Solicitar unirme al programa» (el formulario está en _comisiones_v3_solicitud.php).
 // - reserva: reserva condicional y montos en revisión (Ganancias).
 // - vinculos: solicitudes de vinculación de red recibidas (Mi red).
 // - orientacion: orientación básica; la registra un promotor certificado (Mi formación).
@@ -24,7 +24,7 @@ $s->close();
 ?>
 <?php pyg_corte('conoce'); if (!$v3Activo): ?>
 <div class="card border-0 shadow-sm mb-4" id="comisionesConoce"><div class="card-body">
-  <h3 class="h5 mb-1">Conoce el programa de promotores</h3>
+  <h3 class="h5 mb-1">Beneficios de ser promotor(a) Arjuna</h3>
   <p class="small text-muted">Promueve y gana es el programa de colaboración comercial de Academia Arjuna. Puedes incorporarte por iniciativa propia o por invitación de otro(a) promotor(a): no necesitas comprar cursos, tener una membresía ni contar con un patrocinador.</p>
   <div class="row g-3 small">
     <div class="col-md-6"><div class="border rounded-3 p-3 h-100">
@@ -45,7 +45,8 @@ $s->close();
       </ol>
     </div></div>
   </div>
-  <p class="small text-muted mt-3 mb-0">¿Solo quieres compartir algo que te gustó? Usa <strong>Regalar</strong> desde el curso o evento que adquiriste: no necesitas incorporarte a este programa y no hay comisiones.</p>
+  <p class="small text-muted mt-3">¿Solo quieres compartir algo que te gustó? Usa <strong>Regalar</strong> desde el curso o evento que adquiriste: no necesitas incorporarte a este programa y no hay comisiones.</p>
+  <?php if ($promotor['estado'] === 'invitado'): ?><button type="button" class="btn btn-dark" data-pyg-solicitar>Solicitar unirme al programa</button><?php endif; ?>
 </div></div>
 <?php endif; ?>
 

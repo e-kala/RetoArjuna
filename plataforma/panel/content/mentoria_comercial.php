@@ -11,6 +11,16 @@ $estadoTxt = ['activo' => 'Activo', 'invitado' => 'Sin aceptar términos', 'susp
 <h2 class="h4 mb-1">Mentoría de promotores</h2>
 <p class="text-muted">Promotores que acompañas en lo comercial. Aquí no se muestran datos de su experiencia educativa.</p>
 <?php if (function_exists('red3_on') && red3_on($conn)): $seguidores = red3_seguidores($conn, $usuarioPerfilId); ?>
+<?php $mcPend = red3_pendientes_orientacion($conn, $usuarioPerfilId); if ($mcPend): ?>
+<div class="card border-0 shadow-sm mb-4" id="mcPendientes"><div class="card-body">
+  <h3 class="h6 mb-1">Promotores nuevos por orientar</h3>
+  <p class="small text-muted">Se unieron al programa, aún no completan su orientación básica y autorizaron que los contacten por WhatsApp.</p>
+  <div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Persona</th><th>Lugar</th><th>Desde</th><th>Temas</th><th></th></tr></thead><tbody>
+  <?php foreach ($mcPend as $x): ?><tr><td><?= $h($x['nombre']) ?></td><td class="small"><?= $h($x['ciudad']) ?>, <?= $h($x['estado_region']) ?></td><td class="small"><?= $h(date('d/m/Y', strtotime((string) $x['created_at']))) ?></td><td><?= (int) $x['temas'] ?>/<?= count(RED3_ORIENTACION) ?></td>
+    <td class="text-end"><a class="btn btn-sm btn-success" href="https://wa.me/<?= $h($x['whatsapp']) ?>" target="_blank" rel="noopener">WhatsApp</a></td></tr><?php endforeach; ?>
+  </tbody></table></div>
+</div></div>
+<?php endif; ?>
 <div class="card border-0 shadow-sm mb-4" id="mcOrientacion"><div class="card-body">
   <h3 class="h6 mb-1">Registrar orientación básica</h3>
   <p class="small text-muted">Como promotor(a) certificado(a), registra los temas que ya impartiste a otro(a) promotor(a) activo(a). La persona recibe un aviso. Tu propia orientación la registra otro promotor certificado.</p>

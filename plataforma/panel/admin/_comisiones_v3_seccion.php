@@ -28,6 +28,22 @@ $vCandidatas = $conn->query("SELECT c.id, c.monto_comision, c.estado, c.created_
     <div class="row g-2 align-items-end"><div class="col-md-9"><label class="form-label small fw-semibold" for="v3Motivo">Motivo / aprobación (obligatorio al cambiar)</label><input class="form-control" id="v3Motivo" name="motivo" maxlength="255"></div><div class="col-md-3"><button class="btn btn-dark w-100">Guardar</button></div></div>
   </form>
 
+  <?php $vSolic = red3_solicitudes_recientes($conn); ?>
+  <h3 class="h6">Solicitudes de ingreso al programa <span class="badge bg-light text-dark border"><?= count($vSolic) ?></span></h3>
+  <p class="small text-muted">Registro «Solicitar unirme al programa». La activación es inmediata; aquí se da seguimiento (orientación, contacto) y, si algo está mal, se suspende desde Promotores.</p>
+  <div class="table-responsive mb-4" style="max-height:420px;overflow:auto"><table class="table table-sm align-middle"><thead class="sticky-top bg-white"><tr><th>Fecha</th><th>Persona</th><th>WhatsApp</th><th>Lugar</th><th>Motivo</th><th>Invitó</th><th>Orientación</th></tr></thead><tbody>
+    <?php if (!$vSolic): ?><tr><td colspan="7" class="text-muted small">Aún no hay solicitudes.</td></tr><?php endif; ?>
+    <?php foreach ($vSolic as $r): ?><tr>
+      <td class="small text-nowrap"><?= $vh(date('d/m/Y', strtotime((string) $r['created_at']))) ?></td>
+      <td><?= $vh($r['nombre']) ?><div class="small text-muted"><?= $vh($r['correo']) ?> · <?= $vh($r['estado_promotor'] ?? '') ?></div></td>
+      <td class="small text-nowrap"><a href="https://wa.me/<?= $vh($r['whatsapp']) ?>" target="_blank" rel="noopener">+<?= $vh($r['whatsapp']) ?></a><?= (int) $r['contacto_whatsapp'] ? '' : '<div class="text-muted">sin autorización de contacto</div>' ?></td>
+      <td class="small"><?= $vh($r['ciudad']) ?>, <?= $vh($r['estado_region']) ?></td>
+      <td class="small" style="min-width:220px"><?= $vh($r['motivo']) ?></td>
+      <td class="small"><?= $vh($r['invito_nombre'] ?? '—') ?></td>
+      <td class="small text-nowrap"><?= (int) $r['temas'] ?>/<?= count(RED3_ORIENTACION) ?></td>
+    </tr><?php endforeach; ?>
+  </tbody></table></div>
+
   <h3 class="h6">Migración de promotores existentes <span class="badge bg-light text-dark border"><?= count($vAuto) ?> automático(s) sin red</span></h3>
   <p class="small text-muted">Se retira la condición comercial de los perfiles creados automáticamente que no tienen red (sin patrocinador, sin equipo y con términos de legado). Se conservan compras, regalos, orígenes, saldos e historial, y la persona puede volver a activarse aceptando los términos. Desmarca las raíces legítimas que participan voluntariamente.</p>
   <form method="post" class="mb-4"><?= csrf_field() ?><input type="hidden" name="accion" value="red3_migracion">

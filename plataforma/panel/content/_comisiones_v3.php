@@ -150,14 +150,14 @@ $s->close();
 <?php pyg_corte('regalos'); ?>
 <div class="card border-0 shadow-sm mb-4" id="comisionesRegalos"><div class="card-body">
   <h3 class="h5 mb-1">Regalos habilitados</h3>
-  <p class="small text-muted">Como promotor(a) activo(a) puedes regalar los cursos y eventos habilitados aunque no los hayas adquirido. Generar un regalo no da comisión; si la persona lo acepta y luego compra algo elegible, la venta puede beneficiarte según el origen y el plan.</p>
+  <p class="small text-muted">Puedes regalar los cursos que tienes y los eventos en los que estás inscrito(a), si tienen regalos habilitados. Generar un regalo no da comisión; si la persona lo acepta y luego compra algo elegible, la venta puede beneficiarte según el origen y el plan.</p>
   <?php if ($v3Regalos): ?>
   <div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Contenido</th><th>Acceso disponible</th><th>Descuentos disponibles</th><th></th></tr></thead><tbody>
     <?php foreach ($v3Regalos as $r): ?>
       <tr><td><?= $v3H($r['titulo']) ?></td><td><?= (int) $r['acceso'] ?></td><td><?= (int) $r['descuento'] ?></td><td class="text-end"><a class="btn btn-sm btn-outline-dark" href="<?= $v3H($r['url']) ?>">🎁 Regalar</a></td></tr>
     <?php endforeach; ?>
   </tbody></table></div>
-  <?php else: ?><p class="small text-muted mb-0">Por ahora no hay contenidos habilitados para regalar.</p><?php endif; ?>
+  <?php else: ?><p class="small text-muted mb-0">Por ahora no tienes contenidos que se puedan regalar. Aparecen aquí los cursos que tienes y los eventos en los que estás inscrito(a), si tienen regalos habilitados.</p><?php endif; ?>
 </div></div>
 
 <?php pyg_corte('vinculo'); if ($v3Raiz || $v3Enviados): ?>

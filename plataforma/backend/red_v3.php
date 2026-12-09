@@ -380,9 +380,12 @@ function red3_adquirio(mysqli $conn, int $usuarioId, ?int $cursoId, ?int $evento
 function red3_puede_regalar(mysqli $conn, int $usuarioId, ?int $cursoId, ?int $eventoId, bool $tieneAcceso): bool
 {
     if (!$usuarioId) return false;
-    if (!red3_on($conn)) return $tieneAcceso;
+    // 2026-12-09: todos (también promotores activos) deben tener el curso o
+    // estar inscritos al evento para regalarlo.
+    if (!$tieneAcceso) return false;
+    if (!red3_on($conn)) return true;
     if (red3_promotor_activo(red11_promotor_por_usuario($conn, $usuarioId))) return true;
-    return $tieneAcceso && red3_adquirio($conn, $usuarioId, $cursoId, $eventoId);
+    return red3_adquirio($conn, $usuarioId, $cursoId, $eventoId);
 }
 
 /** Aceptar un regalo registra el origen (nunca sobrescribe). Sin comisión ni alta comercial. */
@@ -404,6 +407,11 @@ function red3_regalos_habilitados(mysqli $conn, int $usuarioId): array
         $eid = $f['evento_id'] !== null ? (int) $f['evento_id'] : null;
         $cfg = regalo_configuracion_publica($cid, $eid);
         if (!$cfg) continue;
+        // Solo lo que el usuario ya tiene (curso) o en lo que está inscrito (evento).
+        $tiene = $cid !== null
+            ? (function_exists('usuario_tiene_acceso_curso') && usuario_tiene_acceso_curso($usuarioId, $cid))
+            : (function_exists('usuario_esta_inscrito_evento') && usuario_esta_inscrito_evento($usuarioId, (int) $eid));
+        if (!$tiene) continue;
         $acceso = 0;
         $descuento = 0;
         foreach (regalo_opciones_usuario($cfg, $usuarioId) as $o) {

@@ -24,7 +24,7 @@ $tieneAcceso = $cursoId !== null
     : usuario_esta_inscrito_evento($usuarioPerfilId, $eventoId);
 if (!regalo_puede_regalar($usuarioPerfilId, $cursoId, $eventoId, (bool) $tieneAcceso)) {
     http_response_code(403);
-    echo json_encode(['success' => false, 'message' => 'Para regalar este contenido necesitas haberlo adquirido (o ser promotor(a) activo(a)).']);
+    echo json_encode(['success' => false, 'message' => 'Para regalar este contenido necesitas tenerlo (o estar inscrito(a) al evento).']);
     exit;
 }
 

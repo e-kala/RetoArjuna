@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 11:52 | Landing «Reto Arjuna, un encuentro con tu mejor versión»: 6 botones grandes «Quiero inscribirme» (portada, entre secciones y cierre) (contenido, no código) | — | ✅ |
 | 11:27 | Producción: interruptor «Modelo de roles v3» encendido y migración aplicada: 23 promotores automáticos sin red retirados (todos con saldo $0); se mantienen 12 (Srivas + su red) | — | ✅ |
 | 11:20 | Roles v3 completo subido a producción (20 archivos); interruptor «Modelo de roles v3» sigue apagado allá, nadie ve cambios aún | — | ✅ |
 | 11:13 | Promueve y gana: quien se registra sin invitación (independiente) o es líder pionero queda marcado desde su alta y la migración nunca lo retira (ec0fb5d) | ✅ | ✅ código (interruptor apagado) |

@@ -18,6 +18,7 @@ $crEditar = ['curso' => 'contenido_form.php?tipo=curso&id=', 'evento' => 'conten
 $crEstados = [
     'general' => ['Usa comisión general', '#e6f4ea', '#1e7d3c'],
     'vigente' => ['Específica vigente', '#d1f0dd', '#146c43'],
+    'plan' => ['Usa plan v1.1', '#e7f1ff', '#0a58ca'],
     'programada' => ['Específica programada', '#dbe7ff', '#0a58ca'],
     'vencida' => ['Vencida: usa la general', '#fff1d6', '#8a5300'],
     'sin_comision' => ['Sin comisión vigente', '#fff1d6', '#8a5300'],
@@ -44,7 +45,7 @@ foreach ($conn->query('SELECT * FROM comision_reglas')->fetch_all(MYSQLI_ASSOC) 
     $crFilas[] = ['clave' => $clave, 'tipo' => $r['tipo'], 'id' => (int) $r['item_id'], 'nombre' => 'Contenido eliminado (#' . (int) $r['item_id'] . ')', 'publicado' => 0,
         'estado' => 'eliminado', 'pct' => null, 'pct_futuro' => null, 'regla' => $r, 'elegible' => false];
 }
-$crOrden = ['vigente' => 0, 'programada' => 1, 'vencida' => 2, 'general' => 3, 'sin_comision' => 4, 'excluido' => 5, 'gratis' => 6, 'eliminado' => 7];
+$crOrden = ['plan' => 0, 'vigente' => 0, 'programada' => 1, 'vencida' => 2, 'general' => 3, 'sin_comision' => 4, 'excluido' => 5, 'gratis' => 6, 'eliminado' => 7];
 usort($crFilas, fn($a, $b) => [$crOrden[$a['estado']], -$a['publicado'], mb_strtolower($a['nombre'])] <=> [$crOrden[$b['estado']], -$b['publicado'], mb_strtolower($b['nombre'])]);
 $crConEspecifica = count(array_filter($crFilas, fn($f) => in_array($f['estado'], ['vigente', 'programada'], true)));
 $crHuerfanas = count(array_filter($crFilas, fn($f) => $f['estado'] === 'eliminado'));

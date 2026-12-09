@@ -12,7 +12,7 @@ $ayRangos = $ayRed ? red_rangos($conn) : [];
       <div id="ayEstados" class="accordion-collapse collapse" data-bs-parent="#ayudaComisiones"><div class="accordion-body small">
         <ol class="mb-2">
           <li><strong>Esperando pago:</strong> alguien compró con tu enlace (o es cliente de tu red), pero su pago aún no se confirma (por ejemplo, un OXXO o una transferencia sin validar).</li>
-          <li><strong>En espera (retención):</strong> el pago ya se confirmó. La comisión espera <strong><?= (int) $cfg['dias_retencion'] ?> días</strong> antes de liberarse.</li>
+          <li><strong>En espera (retención):</strong> el pago ya se confirmó. La comisión espera <strong><?= htmlspecialchars(comisiones_texto_retencion($cfg)) ?></strong> antes de liberarse.</li>
           <li><strong>Disponible:</strong> pasó la retención; ya puedes pedir que te la paguemos.</li>
           <li><strong>Solicitada:</strong> la incluiste en una solicitud de retiro y estamos procesando la transferencia.</li>
           <li><strong>Pagada:</strong> te la transferimos; en «Retiros» ves la referencia SPEI.</li>
@@ -21,7 +21,7 @@ $ayRangos = $ayRed ? red_rangos($conn) : [];
       </div></div></div>
     <div class="accordion-item"><h4 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#ayRetencion">¿Qué es la retención?</button></h4>
       <div id="ayRetencion" class="accordion-collapse collapse" data-bs-parent="#ayudaComisiones"><div class="accordion-body small">
-        <p>Es un periodo de seguridad de <strong><?= (int) $cfg['dias_retencion'] ?> días</strong> desde que se confirma el pago de la compra. Sirve por si la persona pide un reembolso o su banco desconoce el cargo: así no se pagan comisiones de ventas que después se caen.</p>
+        <p>Es un periodo de seguridad de <strong><?= htmlspecialchars(comisiones_texto_retencion($cfg)) ?></strong> desde que se confirma el pago de la compra. Sirve por si la persona pide un reembolso o su banco desconoce el cargo: así no se pagan comisiones de ventas que después se caen.</p>
         <p class="mb-0">Al terminar ese plazo la comisión pasa sola a <strong>Disponible</strong>. En la tabla de comisiones ves la fecha en que se libera cada una.</p>
       </div></div></div>
     <div class="accordion-item"><h4 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#ayRetiros">¿Cómo cobro?</button></h4>

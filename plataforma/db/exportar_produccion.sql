@@ -2867,3 +2867,107 @@ CREATE TABLE IF NOT EXISTS `usuarios_fusiones` (
   KEY `idx_fusion_origen_correo` (`origen_correo`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 ;
+
+-- Arquitectura Red Arjuna v1.1, fase 1 (backend/comisiones_planes.php, 2026-12-08): motor de planes (apagado por defecto)
+ALTER TABLE `comision_config` ADD COLUMN IF NOT EXISTS `motor_planes` tinyint(1) NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `tope_ordinario_pct` decimal(5,2) NOT NULL DEFAULT 35.00, ADD COLUMN IF NOT EXISTS `iva_pct` decimal(5,2) NOT NULL DEFAULT 16.00, ADD COLUMN IF NOT EXISTS `retencion_online` smallint(5) unsigned NOT NULL DEFAULT 15, ADD COLUMN IF NOT EXISTS `retencion_membresia` smallint(5) unsigned NOT NULL DEFAULT 10, ADD COLUMN IF NOT EXISTS `retencion_presencial_post` smallint(5) unsigned NOT NULL DEFAULT 7, ADD COLUMN IF NOT EXISTS `retencion_fisico` smallint(5) unsigned NOT NULL DEFAULT 15;
+ALTER TABLE `comisiones` ADD COLUMN IF NOT EXISTS `venta_id` bigint(20) unsigned DEFAULT NULL, ADD COLUMN IF NOT EXISTS `movimiento` enum('comision','ajuste') NOT NULL DEFAULT 'comision', ADD COLUMN IF NOT EXISTS `ajuste_de_id` bigint(20) unsigned DEFAULT NULL, ADD COLUMN IF NOT EXISTS `ajuste_motivo` varchar(255) DEFAULT NULL, ADD COLUMN IF NOT EXISTS `cancelada_ref` varchar(120) DEFAULT NULL, ADD KEY IF NOT EXISTS `idx_comisiones_venta` (`venta_id`), ADD KEY IF NOT EXISTS `idx_comisiones_ajuste` (`ajuste_de_id`);
+ALTER TABLE `comision_retiros` ADD COLUMN IF NOT EXISTS `recalculado_at` datetime DEFAULT NULL;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
+CREATE TABLE IF NOT EXISTS `comision_planes` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `clave` varchar(60) NOT NULL,
+  `version` smallint(5) unsigned NOT NULL DEFAULT 1,
+  `nombre` varchar(140) NOT NULL,
+  `alcance` enum('categoria','items') NOT NULL DEFAULT 'categoria',
+  `categoria` varchar(30) DEFAULT NULL,
+  `n1_pct` decimal(5,2) NOT NULL DEFAULT 0.00,
+  `n2_pct` decimal(5,2) NOT NULL DEFAULT 0.00,
+  `n3_pct` decimal(5,2) NOT NULL DEFAULT 0.00,
+  `tope_pct` decimal(5,2) NOT NULL DEFAULT 35.00,
+  `dias_retencion` smallint(5) unsigned DEFAULT NULL,
+  `estado` enum('borrador','aprobado','archivado') NOT NULL DEFAULT 'borrador',
+  `vigencia_desde` datetime DEFAULT NULL,
+  `vigencia_hasta` datetime DEFAULT NULL,
+  `motivo` text DEFAULT NULL,
+  `excepcion_motivo` text DEFAULT NULL,
+  `autor_id` int(10) unsigned DEFAULT NULL,
+  `aprobado_por` int(10) unsigned DEFAULT NULL,
+  `aprobado_at` datetime DEFAULT NULL,
+  `sustituye_id` int(10) unsigned DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_plan_clave_version` (`clave`,`version`),
+  KEY `idx_plan_estado` (`estado`,`categoria`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
+CREATE TABLE IF NOT EXISTS `comision_plan_items` (
+  `plan_id` int(10) unsigned NOT NULL,
+  `tipo` enum('curso','evento','producto','membresia') NOT NULL,
+  `item_id` int(10) unsigned NOT NULL,
+  PRIMARY KEY (`plan_id`,`tipo`,`item_id`),
+  KEY `idx_plan_items_item` (`tipo`,`item_id`),
+  CONSTRAINT `fk_plan_items_plan` FOREIGN KEY (`plan_id`) REFERENCES `comision_planes` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
+CREATE TABLE IF NOT EXISTS `comision_ventas` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `pago_id` int(10) unsigned DEFAULT NULL,
+  `membresia_suscripcion_id` int(10) unsigned DEFAULT NULL,
+  `comprador_id` int(10) unsigned NOT NULL,
+  `tipo` enum('curso','evento','producto','membresia') NOT NULL,
+  `item_id` int(10) unsigned NOT NULL,
+  `categoria` varchar(30) DEFAULT NULL,
+  `motor` enum('legado','v11') NOT NULL DEFAULT 'legado',
+  `fuente` varchar(30) DEFAULT NULL,
+  `plan_id` int(10) unsigned DEFAULT NULL,
+  `plan_clave` varchar(60) DEFAULT NULL,
+  `plan_version` smallint(5) unsigned DEFAULT NULL,
+  `moneda` char(3) NOT NULL DEFAULT 'MXN',
+  `monto_cobrado` decimal(10,2) NOT NULL,
+  `impuesto` decimal(10,2) NOT NULL DEFAULT 0.00,
+  `base` decimal(10,2) NOT NULL,
+  `tope_pct` decimal(5,2) DEFAULT NULL,
+  `presupuesto_max` decimal(10,2) DEFAULT NULL,
+  `comision_devengada` decimal(10,2) NOT NULL DEFAULT 0.00,
+  `margen_no_devengado` decimal(10,2) DEFAULT NULL,
+  `fraccion_reembolsada` decimal(9,6) NOT NULL DEFAULT 0.000000,
+  `contracargo` enum('ninguno','abierto','perdido','ganado') NOT NULL DEFAULT 'ninguno',
+  `confirmada_at` datetime DEFAULT NULL,
+  `instantanea` longtext DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_ventas_pago` (`pago_id`),
+  UNIQUE KEY `uq_ventas_membresia` (`membresia_suscripcion_id`),
+  KEY `idx_ventas_plan` (`plan_id`),
+  KEY `fk_ventas_comprador` (`comprador_id`),
+  CONSTRAINT `fk_ventas_comprador` FOREIGN KEY (`comprador_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_ventas_pago` FOREIGN KEY (`pago_id`) REFERENCES `pagos` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
+CREATE TABLE IF NOT EXISTS `comision_auditoria` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `actor_id` int(10) unsigned DEFAULT NULL,
+  `accion` varchar(60) NOT NULL,
+  `entidad` varchar(40) NOT NULL,
+  `entidad_id` bigint(20) unsigned DEFAULT NULL,
+  `motivo` text DEFAULT NULL,
+  `detalle` longtext DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_aud_entidad` (`entidad`,`entidad_id`),
+  KEY `idx_aud_fecha` (`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+/*!40101 SET character_set_client = @saved_cs_client */;

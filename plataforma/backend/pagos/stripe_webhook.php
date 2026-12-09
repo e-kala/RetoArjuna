@@ -342,6 +342,16 @@ if (($evento['type'] ?? '') === 'payment_intent.succeeded' && ($evento['data']['
             sincronizar_inscripciones_regulares((int) $susc['usuario_id'], usuario_tiene_membresia_activa((int) $susc['usuario_id']));
         }
     }
+} elseif (($evento['type'] ?? '') === 'charge.refunded') {
+    // Reembolso total o parcial hecho en Stripe: ajusta las comisiones de la
+    // venta (backend/comisiones_planes.php). Idempotente: usa el acumulado
+    // amount_refunded, así un reintento del webhook no descuenta dos veces.
+    try { comisiones_stripe_reembolso($conn, $evento['data']['object'] ?? []); }
+    catch (Throwable $e) { error_log('webhook charge.refunded: ' . $e->getMessage()); }
+} elseif (in_array($evento['type'] ?? '', ['charge.dispute.created', 'charge.dispute.updated', 'charge.dispute.closed'], true)) {
+    // Contracargo: abierto/perdido revierte la comisión; ganado la restituye.
+    try { comisiones_stripe_contracargo($conn, $evento['data']['object'] ?? [], (string) $evento['type']); }
+    catch (Throwable $e) { error_log('webhook ' . $evento['type'] . ': ' . $e->getMessage()); }
 }
 
 http_response_code(200);

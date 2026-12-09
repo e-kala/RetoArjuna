@@ -5,6 +5,7 @@
  * La red de mercadeo (patrocinios, rangos y niveles 2–3) vive en red_mercadeo.php. */
 
 require_once __DIR__ . '/red_mercadeo.php';
+require_once __DIR__ . '/comisiones_planes.php';
 
 function comisiones_asegurar_esquema(mysqli $conn): void
 {
@@ -43,6 +44,7 @@ function comisiones_asegurar_esquema(mysqli $conn): void
     if(($regla['DELETE_RULE']??'')!=='SET NULL'){$conn->query('ALTER TABLE comisiones DROP FOREIGN KEY fk_comisiones_pago');$conn->query('ALTER TABLE comisiones ADD CONSTRAINT fk_comisiones_pago FOREIGN KEY (pago_id) REFERENCES pagos(id) ON DELETE SET NULL');}
     $listo = true;
     red_asegurar_esquema($conn);
+    planes_asegurar_esquema($conn);
 }
 
 function comisiones_config(mysqli $conn): array
@@ -151,6 +153,7 @@ function comisiones_regla_estado(?array $r): string
 function comisiones_porcentaje(mysqli $conn, string $tipo, int $itemId): ?float
 {
     $cfg=comisiones_config($conn);if(!(int)$cfg['activo'])return null;
+    if((int)($cfg['motor_planes']??0)){$res=planes_resolver($conn,$tipo,$itemId,$cfg);return $res&&$res['n1']>0?$res['n1']:null;} // motor v1.1: N1 del plan
     $r=comisiones_regla($conn,$tipo,$itemId);$estado=comisiones_regla_estado($r);
     if($estado==='excluido')return null;
     if(comisiones_item_gratuito($conn,$tipo,$itemId))return null; // lo gratuito nunca es elegible
@@ -198,6 +201,14 @@ function comisiones_estado_item(mysqli $conn, string $tipo, int $itemId, ?array 
     $out = ['regla' => $r, 'elegible' => $est !== 'excluido', 'pct' => null, 'pct_futuro' => null];
     if (comisiones_item_gratuito($conn, $tipo, $itemId)) return $out + ['estado' => 'gratis'];
     if ($est === 'excluido') return $out + ['estado' => 'excluido'];
+    if ((int) ($cfg['motor_planes'] ?? 0)) {
+        // Motor v1.1: lo que paga sale del plan resuelto (producto → específica → categoría → general).
+        $res = planes_resolver($conn, $tipo, $itemId, $cfg);
+        $out['pct'] = $res ? $res['n1'] : null;
+        $out['plan'] = $res;
+        if (!$res) return $out + ['estado' => 'sin_comision'];
+        return $out + ['estado' => $res['fuente'] === 'especifica' ? 'vigente' : ($res['fuente'] === 'general' ? 'general' : 'plan')];
+    }
     $especifica = $r && $r['porcentaje'] !== null ? (float) $r['porcentaje'] : (float) $cfg['porcentaje_default'];
     if ($est === 'vigente') { $out['pct'] = $especifica; return $out + ['estado' => 'vigente']; }
     $out['pct'] = $general;
@@ -261,14 +272,19 @@ function comisiones_vincular_pago(mysqli $conn, int $pagoId): void
 {
     comisiones_asegurar_esquema($conn);
     $s=$conn->prepare("SELECT usuario_id,monto,modo,CASE WHEN curso_id IS NOT NULL THEN 'curso' WHEN evento_id IS NOT NULL THEN 'evento' ELSE 'producto' END tipo,COALESCE(curso_id,evento_id,producto_id) item_id FROM pagos WHERE id=?");$s->bind_param('i',$pagoId);$s->execute();$pago=$s->get_result()->fetch_assoc();$s->close();
-    if(!$pago||$pago['modo']!=='live'||(float)$pago['monto']<=0)return;$promotor=comisiones_promotor_atribuido($conn,(int)$pago['usuario_id']);if(!$promotor)return;$pct=comisiones_porcentaje($conn,$pago['tipo'],(int)$pago['item_id']);if($pct===null||$pct<=0)return;$comision=round((float)$pago['monto']*$pct/100,2);
+    if(!$pago||$pago['modo']!=='live'||(float)$pago['monto']<=0)return;$promotor=comisiones_promotor_atribuido($conn,(int)$pago['usuario_id']);if(!$promotor)return;
+    if(comisiones_motor_activo($conn)){comisiones_venta_registrar_v11($conn,'pago_id',$pagoId,(int)$pago['usuario_id'],$pago['tipo'],(int)$pago['item_id'],(float)$pago['monto'],$promotor);return;}
+    $pct=comisiones_porcentaje($conn,$pago['tipo'],(int)$pago['item_id']);if($pct===null||$pct<=0)return;$comision=round((float)$pago['monto']*$pct/100,2);
     $s=$conn->prepare("INSERT IGNORE INTO comisiones(promotor_id,comprador_id,pago_id,tipo,item_id,monto_base,porcentaje,monto_comision) VALUES(?,?,?,?,?,?,?,?)");$s->bind_param('iiisiddd',$promotor['id'],$pago['usuario_id'],$pagoId,$pago['tipo'],$pago['item_id'],$pago['monto'],$pct,$comision);$s->execute();$s->close();
     red_generar_niveles($conn,'pago_id',$pagoId);
+    comisiones_venta_registrar_legado($conn,'pago_id',$pagoId);
 }
 
 function comisiones_confirmar_pago(mysqli $conn, int $pagoId): void
 {
-    comisiones_asegurar_esquema($conn);$cfg=comisiones_config($conn);$dias=max(0,(int)$cfg['dias_retencion']);
+    comisiones_asegurar_esquema($conn);
+    $venta=comisiones_venta_por($conn,'pago_id',$pagoId);if($venta&&$venta['motor']==='v11'){comisiones_venta_confirmar($conn,$venta);return;}
+    $cfg=comisiones_config($conn);$dias=max(0,(int)$cfg['dias_retencion']);
     $s=$conn->prepare("UPDATE comisiones SET estado='pendiente',disponible_at=DATE_ADD(NOW(),INTERVAL ? DAY) WHERE pago_id=? AND estado='esperando_pago'");$s->bind_param('ii',$dias,$pagoId);$s->execute();$s->close();
 }
 
@@ -279,18 +295,27 @@ function comisiones_confirmar_transaccion(mysqli $conn, string $transaccionId): 
 
 function comisiones_vincular_membresia(mysqli $conn, int $suscripcionId, float $monto): void
 {
-    if($monto<=0)return;comisiones_asegurar_esquema($conn);$s=$conn->prepare('SELECT usuario_id,membresia_id,modo FROM membresia_suscripciones WHERE id=?');$s->bind_param('i',$suscripcionId);$s->execute();$sus=$s->get_result()->fetch_assoc();$s->close();if(!$sus||$sus['modo']!=='live')return;$promotor=comisiones_promotor_atribuido($conn,(int)$sus['usuario_id']);if(!$promotor)return;$pct=comisiones_porcentaje($conn,'membresia',(int)$sus['membresia_id']);if($pct===null||$pct<=0)return;$comision=round($monto*$pct/100,2);$tipo='membresia';$s=$conn->prepare("INSERT IGNORE INTO comisiones(promotor_id,comprador_id,membresia_suscripcion_id,tipo,item_id,monto_base,porcentaje,monto_comision) VALUES(?,?,?,?,?,?,?,?)");$s->bind_param('iiisiddd',$promotor['id'],$sus['usuario_id'],$suscripcionId,$tipo,$sus['membresia_id'],$monto,$pct,$comision);$s->execute();$s->close();
+    if($monto<=0)return;comisiones_asegurar_esquema($conn);$s=$conn->prepare('SELECT usuario_id,membresia_id,modo FROM membresia_suscripciones WHERE id=?');$s->bind_param('i',$suscripcionId);$s->execute();$sus=$s->get_result()->fetch_assoc();$s->close();if(!$sus||$sus['modo']!=='live')return;$promotor=comisiones_promotor_atribuido($conn,(int)$sus['usuario_id']);if(!$promotor)return;
+    if(comisiones_motor_activo($conn)){comisiones_venta_registrar_v11($conn,'membresia_suscripcion_id',$suscripcionId,(int)$sus['usuario_id'],'membresia',(int)$sus['membresia_id'],$monto,$promotor);return;}
+    $pct=comisiones_porcentaje($conn,'membresia',(int)$sus['membresia_id']);if($pct===null||$pct<=0)return;$comision=round($monto*$pct/100,2);$tipo='membresia';$s=$conn->prepare("INSERT IGNORE INTO comisiones(promotor_id,comprador_id,membresia_suscripcion_id,tipo,item_id,monto_base,porcentaje,monto_comision) VALUES(?,?,?,?,?,?,?,?)");$s->bind_param('iiisiddd',$promotor['id'],$sus['usuario_id'],$suscripcionId,$tipo,$sus['membresia_id'],$monto,$pct,$comision);$s->execute();$s->close();
     red_generar_niveles($conn,'membresia_suscripcion_id',$suscripcionId);
+    comisiones_venta_registrar_legado($conn,'membresia_suscripcion_id',$suscripcionId);
 }
 
 function comisiones_confirmar_membresia(mysqli $conn, int $suscripcionId): void
 {
-    comisiones_asegurar_esquema($conn);$cfg=comisiones_config($conn);$dias=max(0,(int)$cfg['dias_retencion']);$s=$conn->prepare("UPDATE comisiones SET estado='pendiente',disponible_at=DATE_ADD(NOW(),INTERVAL ? DAY) WHERE membresia_suscripcion_id=? AND estado='esperando_pago'");$s->bind_param('ii',$dias,$suscripcionId);$s->execute();$s->close();
+    comisiones_asegurar_esquema($conn);
+    $venta=comisiones_venta_por($conn,'membresia_suscripcion_id',$suscripcionId);if($venta&&$venta['motor']==='v11'){comisiones_venta_confirmar($conn,$venta);return;}
+    $cfg=comisiones_config($conn);$dias=max(0,(int)$cfg['dias_retencion']);$s=$conn->prepare("UPDATE comisiones SET estado='pendiente',disponible_at=DATE_ADD(NOW(),INTERVAL ? DAY) WHERE membresia_suscripcion_id=? AND estado='esperando_pago'");$s->bind_param('ii',$dias,$suscripcionId);$s->execute();$s->close();
 }
 
 function comisiones_cancelar_pago(mysqli $conn, int $pagoId): void
 {
-    comisiones_asegurar_esquema($conn);$s=$conn->prepare("UPDATE comisiones SET estado='cancelada' WHERE pago_id=? AND estado<>'pagada'");$s->bind_param('i',$pagoId);$s->execute();$s->close();
+    comisiones_asegurar_esquema($conn);
+    // Motor v1.1 (o venta registrada con él): reversión total con ajustes, sin perder lo ya pagado.
+    $venta=comisiones_venta_por($conn,'pago_id',$pagoId);
+    if(($venta&&$venta['motor']==='v11')||comisiones_motor_activo($conn)){comisiones_venta_reversion($conn,'pago_id',$pagoId,1.0,null,'cancelacion:pago:'.$pagoId,'Pago rechazado o acceso revocado',isset($_SESSION['usuario_perfil_id'])?(int)$_SESSION['usuario_perfil_id']:null);return;}
+    $s=$conn->prepare("UPDATE comisiones SET estado='cancelada' WHERE pago_id=? AND estado<>'pagada'");$s->bind_param('i',$pagoId);$s->execute();$s->close();
 }
 
 function comisiones_cancelar_transaccion(mysqli $conn, string $transaccionId): void

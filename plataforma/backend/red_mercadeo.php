@@ -227,7 +227,7 @@ function red_ventas_personales(mysqli $conn, array $usuarioIds, string $desde, s
     $usuarioIds = array_values(array_unique(array_filter(array_map('intval', $usuarioIds))));
     if (!$usuarioIds) return [];
     $lista = implode(',', $usuarioIds);
-    $s = $conn->prepare("SELECT p.usuario_id, COALESCE(SUM(c.monto_base),0) total, COUNT(*) n FROM comisiones c JOIN comision_promotores p ON p.id=c.promotor_id JOIN usuarios_perfil u ON u.id=c.comprador_id WHERE c.nivel=1 AND c.estado IN (" . RED_ESTADOS_REALES . ") AND u.es_prueba=0 AND c.created_at>=? AND c.created_at<? AND p.usuario_id IN ($lista) GROUP BY p.usuario_id");
+    $s = $conn->prepare("SELECT p.usuario_id, COALESCE(SUM(c.monto_base),0) total, COUNT(CASE WHEN c.movimiento='comision' THEN 1 END) n FROM comisiones c JOIN comision_promotores p ON p.id=c.promotor_id JOIN usuarios_perfil u ON u.id=c.comprador_id WHERE c.nivel=1 AND c.estado IN (" . RED_ESTADOS_REALES . ") AND u.es_prueba=0 AND c.created_at>=? AND c.created_at<? AND p.usuario_id IN ($lista) GROUP BY p.usuario_id");
     $s->bind_param('ss', $desde, $hasta);
     $s->execute();
     $res = [];
@@ -365,19 +365,20 @@ function red_arbol_html(array $nodos): string
  * (normalmente «esperando_pago»): confirmar, cancelar y liberar ya actúan
  * por pago_id / membresia_suscripcion_id sobre todas las filas.
  */
-function red_generar_niveles(mysqli $conn, string $campo, int $refId): void
+function red_generar_niveles(mysqli $conn, string $campo, int $refId, ?array $pctsPlan = null): void
 {
     if (!in_array($campo, ['pago_id', 'membresia_suscripcion_id'], true)) return;
     $cfg = comisiones_config($conn);
     if (!(int) $cfg['activo'] || !(int) ($cfg['red_activa'] ?? 0)) return;
-    $s = $conn->prepare("SELECT c.*, p.usuario_id promotor_usuario_id FROM comisiones c JOIN comision_promotores p ON p.id=c.promotor_id WHERE c.$campo=? AND c.nivel=1");
+    $s = $conn->prepare("SELECT c.*, p.usuario_id promotor_usuario_id FROM comisiones c JOIN comision_promotores p ON p.id=c.promotor_id WHERE c.$campo=? AND c.nivel=1 AND c.movimiento='comision'");
     $s->bind_param('i', $refId);
     $s->execute();
     $base = $s->get_result()->fetch_assoc();
     $s->close();
     if (!$base || !in_array($base['estado'], ['esperando_pago', 'pendiente', 'disponible'], true)) return;
     $estado = $base['estado'] === 'disponible' ? 'pendiente' : $base['estado'];
-    $pcts = [2 => (float) $cfg['nivel2_pct'], 3 => (float) $cfg['nivel3_pct']];
+    // Motor v1.1: las tasas vienen del plan de la venta (instantánea), no de la config.
+    $pcts = $pctsPlan ?? [2 => (float) $cfg['nivel2_pct'], 3 => (float) $cfg['nivel3_pct']];
     $actual = (int) $base['promotor_usuario_id'];
     for ($nivel = 2; $nivel <= RED_NIVELES_MAX; $nivel++) {
         $patrocinador = red_patrocinador_id($conn, $actual);

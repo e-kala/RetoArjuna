@@ -2987,6 +2987,16 @@ CREATE TABLE IF NOT EXISTS `pagos_ediciones` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 ;
 
+-- Admin → Pagos: motivo de las compras con tarjeta no completadas, consultado a Stripe y guardado (backend/pagos_diagnostico.php, 2026-12-09)
+CREATE TABLE IF NOT EXISTS `pagos_stripe_diagnostico` (
+  `clave` varchar(191) NOT NULL,
+  `texto` varchar(500) NOT NULL,
+  `final` tinyint(1) NOT NULL DEFAULT 0,
+  `consultado_at` datetime NOT NULL,
+  PRIMARY KEY (`clave`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+
 -- Red Arjuna v1.1.1, P0 (descuentos/becas) + P1 (relaciones, reparto, invitaciones, recurrencia) + P2 (roles) — backend/red_relaciones.php y backend/roles_arjuna.php, 2026-12-08. Todo apagado por defecto.
 ALTER TABLE `comision_config` ADD COLUMN IF NOT EXISTS `relaciones_v11` tinyint(1) NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `reparto_compartido` tinyint(1) NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `reparto_origen_pct` decimal(5,2) NOT NULL DEFAULT 70.00, ADD COLUMN IF NOT EXISTS `descuentos_promotor` tinyint(1) NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `descuento_promotor_max_pct` decimal(5,2) NOT NULL DEFAULT 0.00, ADD COLUMN IF NOT EXISTS `descuento_promotor_usos_max` smallint(5) unsigned NOT NULL DEFAULT 20, ADD COLUMN IF NOT EXISTS `descuento_promotor_dias_max` smallint(5) unsigned NOT NULL DEFAULT 30, ADD COLUMN IF NOT EXISTS `recurrencia_activa` tinyint(1) NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `invitacion_dias` smallint(5) unsigned NOT NULL DEFAULT 30, ADD COLUMN IF NOT EXISTS `terminos_version` varchar(20) NOT NULL DEFAULT '2026-12', ADD COLUMN IF NOT EXISTS `terminos_texto` text DEFAULT NULL;
 ALTER TABLE `comision_planes` ADD COLUMN IF NOT EXISTS `descuento_max_pct` decimal(5,2) DEFAULT NULL;

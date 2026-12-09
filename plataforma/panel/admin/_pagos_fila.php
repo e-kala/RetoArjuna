@@ -89,6 +89,13 @@ function pf_pintar_fila_pago(array $p, array $estadoBadge, string $volverQs = ''
 {
     [$estadoTexto, $estadoClase, $estadoAyuda, $estadoDetalle] = array_pad(pf_presentacion_estado_pago($p), 4, '');
     $stripeUrl = pf_url_stripe_pago($p);
+    // Compra con tarjeta no completada: por qué, según Stripe (caché 30 min).
+    $estadoMotivo = null;
+    if (($p['estado'] ?? '') === 'pendiente' && ($p['metodo_pago'] ?? '') === 'stripe') {
+        global $conn;
+        require_once __DIR__ . '/../../backend/pagos_diagnostico.php';
+        try { $estadoMotivo = pago_diag_motivo($conn, $p); } catch (Throwable $e) { $estadoMotivo = null; }
+    }
     ?>
     <tr>
       <td><a href="../../index.php?action=perfil_publico&usuario=<?= (int) $p['usuario_id'] ?>" target="_blank"><?= htmlspecialchars((string) $p['username_cache']) ?></a><br><span class="text-muted small"><?= htmlspecialchars((string) $p['email_cache']) ?></span></td>
@@ -122,6 +129,7 @@ function pf_pintar_fila_pago(array $p, array $estadoBadge, string $volverQs = ''
       <td data-ajax-estado>
         <span class="badge <?= htmlspecialchars($estadoClase, ENT_QUOTES) ?>"<?= $estadoAyuda !== '' ? ' title="' . htmlspecialchars($estadoAyuda, ENT_QUOTES) . '"' : '' ?>><?= htmlspecialchars($estadoTexto) ?></span>
         <?php if ($estadoDetalle !== ''): ?><div class="small mt-1"><?= htmlspecialchars($estadoDetalle) ?></div><?php endif; ?>
+        <?php if ($estadoMotivo): ?><div class="small mt-1 text-body-secondary" style="max-width:22rem"><i class="bi bi-info-circle"></i> <strong>Por qué:</strong> <?= htmlspecialchars($estadoMotivo) ?></div><?php endif; ?>
         <?php if (($p['modo'] ?? 'live') === 'prueba'): ?><span class="badge bg-dark" title="Pago hecho en modo prueba de Stripe — no es dinero real">🧪 prueba</span><?php endif; ?>
       </td>
       <td>
@@ -164,7 +172,7 @@ function pf_pintar_fila_pago(array $p, array $estadoBadge, string $volverQs = ''
             </form>
           <?php endif; ?>
           <?php if ($p['origen'] === 'pago' && empty($p['es_combo']) && trim((string) ($p['combo_suscripcion_id'] ?? '')) === '' && ($p['curso_id'] || $p['evento_id'] || $p['producto_id'])): ?>
-            <button type="button" class="btn btn-sm btn-outline-primary" data-pago-editar="<?= htmlspecialchars(json_encode(['id' => (int) $p['id'], 'usuario' => (string) $p['username_cache'], 'tipo' => $p['curso_id'] ? 'curso' : ($p['evento_id'] ? 'evento' : 'producto'), 'item_id' => (int) ($p['curso_id'] ?: $p['evento_id'] ?: $p['producto_id']), 'articulo' => (string) $p['articulo'], 'monto' => (float) $p['monto'], 'cantidad' => $p['cantidad'] !== null ? (int) $p['cantidad'] : 1, 'estado' => (string) $p['estado']]), ENT_QUOTES) ?>"><i class="bi bi-pencil"></i> Editar compra</button>
+            <button type="button" class="btn btn-sm btn-outline-primary" data-pago-editar="<?= htmlspecialchars(json_encode(['id' => (int) $p['id'], 'usuario' => (string) $p['username_cache'], 'tipo' => $p['curso_id'] ? 'curso' : ($p['evento_id'] ? 'evento' : 'producto'), 'item_id' => (int) ($p['curso_id'] ?: $p['evento_id'] ?: $p['producto_id']), 'articulo' => (string) $p['articulo'], 'monto' => (float) $p['monto'], 'cantidad' => $p['cantidad'] !== null ? (int) $p['cantidad'] : 1, 'estado' => (string) $p['estado'], 'stripe_url' => $stripeUrl, 'comprobante_url' => $p['comprobante_url'] ? '../../' . $p['comprobante_url'] : null]), ENT_QUOTES) ?>"><i class="bi bi-pencil"></i> Editar compra</button>
           <?php endif; ?>
           <?php if ($p['origen'] === 'pago' && $p['producto_id'] && $p['estado'] === 'confirmado'): ?>
             <form method="post" data-ajax="accion" data-confirm="¿Quitar el acceso de <?= htmlspecialchars((string) $p['username_cache'], ENT_QUOTES) ?> a este producto? Dejará de verlo como comprado, aunque el registro del pago se conserva.">

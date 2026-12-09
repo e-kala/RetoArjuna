@@ -392,7 +392,7 @@ if ($mostrarCombo) {
     /* Combo Membresía + Evento/Curso. */
     .pf-combo-toggle { display: flex; flex-direction: column; gap: 10px; margin-bottom: 4px; }
     .pf-combo-opcion {
-      display: flex; align-items: center; gap: 10px;
+      display: flex; align-items: flex-start; gap: 10px;
       border: 2px solid var(--pf-line); border-radius: var(--pf-radius-md);
       padding: 12px 14px; cursor: pointer; font-weight: 600; font-size: 14.5px;
     }
@@ -498,12 +498,14 @@ if ($mostrarCombo) {
           <div class="pf-combo-toggle mb-3">
             <label class="pf-combo-opcion pf-combo-opcion-activa">
               <input type="radio" name="modoCompra" value="solo" checked>
-              Solo este <?= htmlspecialchars(mb_strtolower($etiquetaTipo)) ?>
+              <span>Solo este <?= htmlspecialchars(mb_strtolower($etiquetaTipo)) ?>
+                <span class="d-block small text-muted fw-normal">Compras únicamente «<?= htmlspecialchars($item['titulo']) ?>»: $<?= number_format($item['precio_final'], 2) ?> MXN, pago único.</span></span>
             </label>
             <label class="pf-combo-opcion">
               <input type="radio" name="modoCompra" value="combo">
-              Membresía Camino Arjuna + <?= htmlspecialchars($etiquetaTipo) ?>
+              <span><?= htmlspecialchars((string) $membresiaVisible['nombre']) ?> + <?= htmlspecialchars($etiquetaTipo) ?>
               <span class="pf-badge-recomendado">OPCIÓN RECOMENDADA</span>
+                <span class="d-block small text-muted fw-normal">Compras dos cosas: «<?= htmlspecialchars($item['titulo']) ?>» y la <?= htmlspecialchars((string) $membresiaVisible['nombre']) ?>, una suscripción que se cobra automáticamente cada <?= $membresiaVisible['intervalo'] === 'anual' ? 'año' : 'mes' ?> ($<?= number_format((float) $membresiaVisible['precio'], 2) ?> MXN<?= $membresiaVisible['intervalo'] === 'anual' ? ' al año' : ' al mes' ?>).<?php if (trim((string) $membresiaVisible['descripcion']) !== ''): ?> <?= htmlspecialchars(trim(strip_tags((string) $membresiaVisible['descripcion']))) ?><?php endif; ?> <a href="<?= htmlspecialchars(BASE_URL . '/index.php?action=membresia') ?>" target="_blank" rel="noopener">Ver qué incluye la membresía</a></span></span>
             </label>
           </div>
           <div id="comboDesglose" class="pf-combo-card d-none">

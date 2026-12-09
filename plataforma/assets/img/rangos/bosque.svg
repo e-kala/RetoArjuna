@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title desc">
+  <title id="title">Rango Bosque</title>
+  <desc id="desc">Un bosque de copas entrelazadas y distintos niveles.</desc>
+  <circle cx="64" cy="64" r="60" fill="#fffaf0" stroke="#171717" stroke-width="3"/>
+  <circle cx="64" cy="64" r="54.5" fill="none" stroke="#f6c500" stroke-width="3"/>
+  <g stroke="#171717" stroke-width="3" stroke-linejoin="round">
+    <path d="M29 69v25h9V69Zm61 0v25h9V69ZM47 58v38h11V58Zm24 0v38h11V58Z" fill="#c96a00"/>
+    <path d="m33 32-20 40h13l-10 15h34L40 72h13Z" fill="#78A83A"/>
+    <path d="m95 32-20 40h13L78 87h34l-10-15h13Z" fill="#176B38"/>
+    <path d="m53 20-23 46h15L34 83h39L62 66h15Z" fill="#1e7d3c"/>
+    <path d="m75 20-23 46h15L56 83h39L84 66h15Z" fill="#14532D"/>
+  </g>
+  <path d="M24 97c18-6 62-6 80 0" fill="none" stroke="#B8860B" stroke-width="4" stroke-linecap="round"/>
+  <path d="M55 96c4-7 7-10 9-10s5 3 9 10" fill="none" stroke="#f6c500" stroke-width="3" stroke-linecap="round"/>
+</svg>

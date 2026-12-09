@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title desc">
+  <title id="title">Rango Árbol</title>
+  <desc id="desc">Un árbol firme de copa amplia y raíces visibles.</desc>
+  <circle cx="64" cy="64" r="60" fill="#fffaf0" stroke="#171717" stroke-width="3"/>
+  <circle cx="64" cy="64" r="54.5" fill="none" stroke="#f6c500" stroke-width="3"/>
+  <path d="M60 67c0 13-1 21-6 29h20c-5-8-6-16-6-29Z" fill="#c96a00" stroke="#171717" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M64 76 49 60m15 11 16-18" fill="none" stroke="#c96a00" stroke-width="5" stroke-linecap="round"/>
+  <path d="M33 55c-5-12 4-24 16-24 6-12 25-13 32-2 13-1 22 10 18 22 9 8 4 23-8 25-8 10-22 9-28 1-9 8-24 5-27-7-9-2-11-11-3-15Z" fill="#1e7d3c" stroke="#171717" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M44 45c8-9 28-13 40-3" fill="none" stroke="#78A83A" stroke-width="5" stroke-linecap="round"/>
+  <path d="M42 98c9-4 35-4 44 0" fill="none" stroke="#B8860B" stroke-width="4" stroke-linecap="round"/>
+</svg>

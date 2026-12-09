@@ -270,6 +270,15 @@ if (($evento['type'] ?? '') === 'payment_intent.succeeded' && ($evento['data']['
         $stmt->execute();
         $stmt->close();
         if ($suscripcionPrevia && $suscripcionPrevia['estado'] === 'pendiente') comisiones_confirmar_membresia($conn, (int)$suscripcionPrevia['id']);
+        // Red Arjuna v1.1 (recurrencia_activa, apagada por defecto): cada
+        // renovación cobrada es una venta nueva con el id de la factura.
+        if ($suscripcionPrevia && $suscripcionPrevia['estado'] !== 'pendiente' && ($factura['billing_reason'] ?? '') === 'subscription_cycle') {
+            try {
+                comisiones_renovacion_membresia($conn, (int) $suscripcionPrevia['id'], (string) ($factura['id'] ?? ''), round(((int) ($factura['amount_paid'] ?? 0)) / 100, 2));
+            } catch (Throwable $e) {
+                ra_registrar_error_suave('Comisión de renovación (factura ' . ($factura['id'] ?? '?') . '): ' . $e->getMessage());
+            }
+        }
 
         // Combo Membresía + Evento/Curso (ver checkout_combo_iniciar.php):
         // solo se molesta en buscar metadata de combo la primera vez que esta

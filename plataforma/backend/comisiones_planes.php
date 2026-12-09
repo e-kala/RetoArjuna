@@ -25,7 +25,12 @@
  * Todo esto solo corre con comision_config.motor_planes = 1 («bandera»).
  * Apagado, comisiones.php se comporta exactamente como antes; solo se
  * guarda además la instantánea de cada venta (plan «GENERAL-LEGADO»).
+ *
+ * P1/P0 restante (origen, invitaciones, reparto 70/30, descuentos y becas,
+ * recurrencia): backend/red_relaciones.php, con sus propios interruptores.
  */
+
+require_once __DIR__ . '/red_relaciones.php';
 
 const PLANES_CATEGORIAS = [
     'autogestivo' => 'Cursos autogestivos',
@@ -74,6 +79,7 @@ function planes_asegurar_esquema(mysqli $conn): void
             ('AUTOGESTIVOS',1,'Cursos autogestivos','categoria','autogestivo',25,7,3,35,NULL,NULL,'Arquitectura Red Arjuna v1.1, sección 05 (pendiente de aprobación).',NULL),
             ('MEMBRESIAS',1,'Membresías','categoria','membresia',15,5,3,23,NULL,NULL,'Arquitectura Red Arjuna v1.1, sección 05 (pendiente de aprobación).',NULL)");
     }
+    red11_asegurar_esquema($conn);
 }
 
 function comisiones_motor_activo(mysqli $conn): bool
@@ -218,11 +224,11 @@ function comisiones_texto_retencion(array $cfg): string
 
 /* ───────────── Venta: registro, confirmación e instantánea ───────────── */
 
-function comisiones_venta_por(mysqli $conn, string $campo, int $refId): ?array
+function comisiones_venta_por(mysqli $conn, string $campo, int $refId, string $cobroRef = ''): ?array
 {
     if (!in_array($campo, ['pago_id', 'membresia_suscripcion_id'], true)) return null;
-    $s = $conn->prepare("SELECT * FROM comision_ventas WHERE $campo=?");
-    $s->bind_param('i', $refId);
+    $s = $conn->prepare("SELECT * FROM comision_ventas WHERE $campo=? AND cobro_ref=?");
+    $s->bind_param('is', $refId, $cobroRef);
     $s->execute();
     $v = $s->get_result()->fetch_assoc() ?: null;
     $s->close();
@@ -233,45 +239,57 @@ function comisiones_venta_por(mysqli $conn, string $campo, int $refId): ?array
  * Crea la venta y su comisión directa (nivel 1) con el motor v1.1. Los
  * niveles 2 y 3 se generan al confirmar el pago (comisiones_venta_confirmar).
  */
-function comisiones_venta_registrar_v11(mysqli $conn, string $campo, int $refId, int $compradorId, string $tipo, int $itemId, float $cobrado, array $promotor): void
+function comisiones_venta_registrar_v11(mysqli $conn, string $campo, int $refId, int $compradorId, string $tipo, int $itemId, float $cobrado, ?array $promotor, ?array $atribucion = null, string $cobroRef = '', ?int $cuponId = null): void
 {
     $cfg = comisiones_config($conn);
     $res = planes_resolver($conn, $tipo, $itemId, $cfg);
     if (!$res) return;
     [$base, $impuesto] = planes_base_neta($cobrado, $cfg);
     if ($base <= 0) return;
+    $reparto = $atribucion['reparto'] ?? null;
+    $detalle = $atribucion['detalle'] ?? ['escenario' => $promotor ? 'vendedor' : 'sin_beneficiario'];
+    if (!$promotor && !$reparto) return;
     $plan = $res['plan'];
     $planId = $plan ? (int) $plan['id'] : null;
     $clave = $plan ? $plan['clave'] : ($res['fuente'] === 'especifica' ? 'ESPECIFICA' : 'GENERAL');
     $version = $plan ? (int) $plan['version'] : null;
     $presupuesto = round($base * $res['tope'] / 100, 2);
     $inst = [
-        'version_instantanea' => 1,
+        'version_instantanea' => 2,
         'plan' => ['id' => $planId, 'clave' => $clave, 'version' => $version, 'nombre' => $plan['nombre'] ?? null, 'fuente' => $res['fuente'],
             'n1' => $res['n1'], 'n2' => $res['n2'], 'n3' => $res['n3'], 'tope' => $res['tope'], 'recortado' => $res['recortado'],
             'dias_retencion' => $res['dias_retencion']],
-        'importe' => ['cobrado' => $cobrado, 'moneda' => 'MXN', 'iva_pct' => (float) $cfg['iva_pct'], 'impuesto' => $impuesto, 'base' => $base],
-        'origen' => ['modalidad' => comisiones_ref_cookie_codigo() !== null ? 'enlace' : 'cliente_permanente', 'promotor_id' => (int) $promotor['id'], 'usuario_id' => (int) $promotor['usuario_id']],
+        'importe' => ['cobrado' => $cobrado, 'moneda' => 'MXN', 'iva_pct' => (float) $cfg['iva_pct'], 'impuesto' => $impuesto, 'base' => $base, 'cupon_id' => $cuponId],
+        'origen' => ['modalidad' => comisiones_ref_cookie_codigo() !== null ? 'enlace' : 'cliente_permanente', 'promotor_id' => $promotor ? (int) $promotor['id'] : null, 'usuario_id' => $promotor ? (int) $promotor['usuario_id'] : null],
+        'atribucion' => $detalle,
+        'reparto' => $reparto ? ['pct_origen' => $reparto['pct_origen'], 'eleccion' => $reparto['eleccion'], 'origen_promotor_id' => $reparto['origen'] ? (int) $reparto['origen']['id'] : null, 'origen_usuario_id' => $reparto['origen_usuario_id'] ?? null, 'vendedor_promotor_id' => (int) $reparto['vendedor']['id'], 'redondeo' => 'c=round(base*n1/100,2); origen=round(c*pct,2); vendedor=c-origen', 'cadena' => 'vendedor'] : null,
+        'cobro_ref' => $cobroRef,
         'retencion' => ['categoria' => $res['categoria'], 'cfg' => ['online' => (int) $cfg['retencion_online'], 'membresia' => (int) $cfg['retencion_membresia'], 'presencial_post' => (int) $cfg['retencion_presencial_post'], 'fisico' => (int) $cfg['retencion_fisico']]],
         'registrada_at' => date('c'),
     ];
     $json = json_encode($inst, JSON_UNESCAPED_UNICODE);
     $pagoId = $campo === 'pago_id' ? $refId : null;
     $susId = $campo === 'membresia_suscripcion_id' ? $refId : null;
-    $s = $conn->prepare("INSERT IGNORE INTO comision_ventas (pago_id,membresia_suscripcion_id,comprador_id,tipo,item_id,categoria,motor,fuente,plan_id,plan_clave,plan_version,monto_cobrado,impuesto,base,tope_pct,presupuesto_max,instantanea) VALUES (?,?,?,?,?,?,'v11',?,?,?,?,?,?,?,?,?,?)");
-    $s->bind_param('iiisissisiddddds', $pagoId, $susId, $compradorId, $tipo, $itemId, $res['categoria'], $res['fuente'], $planId, $clave, $version, $cobrado, $impuesto, $base, $res['tope'], $presupuesto, $json);
+    $escenario = mb_substr((string) ($detalle['escenario'] ?? ''), 0, 40);
+    $origenU = $detalle['origen_usuario_id'] ?? null;
+    $vendU = $detalle['vendedor_usuario_id'] ?? ($promotor ? (int) $promotor['usuario_id'] : null);
+    $eleccion = $reparto['eleccion'] ?? null;
+    $s = $conn->prepare("INSERT IGNORE INTO comision_ventas (pago_id,membresia_suscripcion_id,cobro_ref,comprador_id,tipo,item_id,categoria,motor,fuente,plan_id,plan_clave,plan_version,monto_cobrado,impuesto,base,tope_pct,presupuesto_max,instantanea,escenario,origen_usuario_id,vendedor_usuario_id,eleccion_comprador,cupon_id) VALUES (?,?,?,?,?,?,?,'v11',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+    $s->bind_param('iisisissisidddddssiisi', $pagoId, $susId, $cobroRef, $compradorId, $tipo, $itemId, $res['categoria'], $res['fuente'], $planId, $clave, $version, $cobrado, $impuesto, $base, $res['tope'], $presupuesto, $json, $escenario, $origenU, $vendU, $eleccion, $cuponId);
     $s->execute();
+    $nueva = $s->affected_rows > 0;
     $s->close();
-    $venta = comisiones_venta_por($conn, $campo, $refId);
+    // Ya registrada (reintento del mismo cobro): no se vuelve a calcular nada.
+    if (!$nueva) return;
+    $venta = comisiones_venta_por($conn, $campo, $refId, $cobroRef);
     if (!$venta || $venta['motor'] !== 'v11') return;
-    if ($res['n1'] <= 0) return;
-    $monto = round($base * $res['n1'] / 100, 2);
-    if ($monto <= 0) return;
     $ventaId = (int) $venta['id'];
-    $s = $conn->prepare("INSERT IGNORE INTO comisiones (promotor_id,nivel,comprador_id,pago_id,membresia_suscripcion_id,tipo,item_id,monto_base,porcentaje,monto_comision,venta_id) VALUES (?,1,?,?,?,?,?,?,?,?,?)");
-    $s->bind_param('iiiisidddi', $promotor['id'], $compradorId, $pagoId, $susId, $tipo, $itemId, $base, $res['n1'], $monto, $ventaId);
-    $s->execute();
-    $s->close();
+    foreach (red11_filas_directas($base, (float) $res['n1'], $promotor, $reparto) as $f) {
+        $s = $conn->prepare("INSERT IGNORE INTO comisiones (promotor_id,nivel,comprador_id,pago_id,membresia_suscripcion_id,cobro_ref,tipo,item_id,monto_base,porcentaje,monto_comision,venta_id,reparto_rol) VALUES (?,1,?,?,?,?,?,?,?,?,?,?,?)");
+        $s->bind_param('iiiissidddis', $f['promotor']['id'], $compradorId, $pagoId, $susId, $cobroRef, $tipo, $itemId, $f['base'], $f['pct'], $f['monto'], $ventaId, $f['rol']);
+        $s->execute();
+        $s->close();
+    }
 }
 
 /** Instantánea mínima de una venta del motor anterior (para auditoría y reembolsos). */
@@ -337,13 +355,12 @@ function comisiones_venta_confirmar(mysqli $conn, array $venta): void
     $s->execute();
     $s->close();
     $inst = json_decode((string) $venta['instantanea'], true) ?: [];
-    red_generar_niveles($conn, $campo, $refId, [2 => (float) ($inst['plan']['n2'] ?? 0), 3 => (float) ($inst['plan']['n3'] ?? 0)]);
-    $conn->query('UPDATE comisiones SET venta_id=' . (int) $venta['id'] . " WHERE $campo=$refId AND venta_id IS NULL");
+    red_generar_niveles($conn, $campo, $refId, [2 => (float) ($inst['plan']['n2'] ?? 0), 3 => (float) ($inst['plan']['n3'] ?? 0)], (int) $venta['id']);
     $benef = [];
     $total = 0.0;
-    foreach ($conn->query("SELECT c.id,c.nivel,c.promotor_id,c.porcentaje,c.monto_comision,p.usuario_id FROM comisiones c JOIN comision_promotores p ON p.id=c.promotor_id WHERE c.venta_id=" . (int) $venta['id'] . " AND c.movimiento='comision' AND c.estado<>'cancelada' ORDER BY c.nivel") as $c) {
+    foreach ($conn->query("SELECT c.id,c.nivel,c.reparto_rol,c.promotor_id,c.porcentaje,c.monto_comision,p.usuario_id FROM comisiones c JOIN comision_promotores p ON p.id=c.promotor_id WHERE c.venta_id=" . (int) $venta['id'] . " AND c.movimiento='comision' AND c.estado<>'cancelada' ORDER BY c.nivel") as $c) {
         $rango = red_rango($conn, (int) $c['usuario_id']);
-        $benef[] = ['nivel' => (int) $c['nivel'], 'comision_id' => (int) $c['id'], 'promotor_id' => (int) $c['promotor_id'], 'usuario_id' => (int) $c['usuario_id'], 'rango' => $rango['rango']['nombre'] ?? null, 'rango_origen' => $rango['origen'] ?? null, 'pct' => (float) $c['porcentaje'], 'monto' => (float) $c['monto_comision']];
+        $benef[] = ['nivel' => (int) $c['nivel'], 'reparto_rol' => $c['reparto_rol'], 'comision_id' => (int) $c['id'], 'promotor_id' => (int) $c['promotor_id'], 'usuario_id' => (int) $c['usuario_id'], 'rango' => $rango['rango']['nombre'] ?? null, 'rango_origen' => $rango['origen'] ?? null, 'pct' => (float) $c['porcentaje'], 'monto' => (float) $c['monto_comision']];
         $total += (float) $c['monto_comision'];
     }
     $inst['beneficiarios'] = $benef;
@@ -624,6 +641,8 @@ function planes_admin_accion(mysqli $conn, string $accion, array $post, int $adm
         if ($pcts['n1_pct'] + $pcts['n2_pct'] + $pcts['n3_pct'] > $pcts['tope_pct'] + 0.0001) throw new RuntimeException('N1 + N2 + N3 (' . ($pcts['n1_pct'] + $pcts['n2_pct'] + $pcts['n3_pct']) . '%) no puede pasar del tope del plan (' . $pcts['tope_pct'] . '%).');
         $dias = trim((string) ($post['dias_retencion'] ?? ''));
         $dias = $dias === '' ? null : max(0, (int) $dias);
+        $dmax = trim((string) ($post['descuento_max_pct'] ?? ''));
+        $dmax = $dmax === '' ? null : max(0.0, min(100.0, round((float) $dmax, 2)));
         $desde = str_replace('T', ' ', trim((string) ($post['vigencia_desde'] ?? ''))) ?: null;
         $hasta = str_replace('T', ' ', trim((string) ($post['vigencia_hasta'] ?? ''))) ?: null;
         if ($desde && $hasta && $hasta <= $desde) throw new RuntimeException('La vigencia debe terminar después de empezar.');
@@ -638,12 +657,12 @@ function planes_admin_accion(mysqli $conn, string $accion, array $post, int $adm
         }
         $conn->begin_transaction();
         if ($previo) {
-            $s = $conn->prepare('UPDATE comision_planes SET nombre=?, clave=?, alcance=?, categoria=?, n1_pct=?, n2_pct=?, n3_pct=?, tope_pct=?, dias_retencion=?, vigencia_desde=?, vigencia_hasta=?, motivo=?, excepcion_motivo=? WHERE id=?');
-            $s->bind_param('ssssddddissssi', $nombre, $clave, $alcance, $categoria, $pcts['n1_pct'], $pcts['n2_pct'], $pcts['n3_pct'], $pcts['tope_pct'], $dias, $desde, $hasta, $motivo, $excepcion, $id);
+            $s = $conn->prepare('UPDATE comision_planes SET nombre=?, clave=?, alcance=?, categoria=?, n1_pct=?, n2_pct=?, n3_pct=?, tope_pct=?, dias_retencion=?, vigencia_desde=?, vigencia_hasta=?, motivo=?, excepcion_motivo=?, descuento_max_pct=? WHERE id=?');
+            $s->bind_param('ssssddddissssdi', $nombre, $clave, $alcance, $categoria, $pcts['n1_pct'], $pcts['n2_pct'], $pcts['n3_pct'], $pcts['tope_pct'], $dias, $desde, $hasta, $motivo, $excepcion, $dmax, $id);
         } else {
             $version = (int) ($conn->query("SELECT COALESCE(MAX(version),0)+1 FROM comision_planes WHERE clave='" . $conn->real_escape_string($clave) . "'")->fetch_row()[0]);
-            $s = $conn->prepare('INSERT INTO comision_planes (clave,version,nombre,alcance,categoria,n1_pct,n2_pct,n3_pct,tope_pct,dias_retencion,vigencia_desde,vigencia_hasta,motivo,excepcion_motivo,autor_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
-            $s->bind_param('sisssddddissssi', $clave, $version, $nombre, $alcance, $categoria, $pcts['n1_pct'], $pcts['n2_pct'], $pcts['n3_pct'], $pcts['tope_pct'], $dias, $desde, $hasta, $motivo, $excepcion, $adminId);
+            $s = $conn->prepare('INSERT INTO comision_planes (clave,version,nombre,alcance,categoria,n1_pct,n2_pct,n3_pct,tope_pct,dias_retencion,vigencia_desde,vigencia_hasta,motivo,excepcion_motivo,autor_id,descuento_max_pct) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+            $s->bind_param('sisssddddissssid', $clave, $version, $nombre, $alcance, $categoria, $pcts['n1_pct'], $pcts['n2_pct'], $pcts['n3_pct'], $pcts['tope_pct'], $dias, $desde, $hasta, $motivo, $excepcion, $adminId, $dmax);
         }
         if (!$s->execute()) { $err = $s->errno === 1062 ? 'Ya existe esa clave y versión.' : 'No se pudo guardar el plan.'; $s->close(); $conn->rollback(); throw new RuntimeException($err); }
         $id = $id ?: (int) $s->insert_id;
@@ -655,7 +674,7 @@ function planes_admin_accion(mysqli $conn, string $accion, array $post, int $adm
             $s->execute();
             $s->close();
         }
-        comisiones_auditar($conn, $adminId, $previo ? 'plan_editar' : 'plan_crear', 'plan', $id, $motivo, ['clave' => $clave, 'pcts' => $pcts, 'alcance' => $alcance, 'categoria' => $categoria, 'items' => array_values($items), 'desde' => $desde, 'hasta' => $hasta]);
+        comisiones_auditar($conn, $adminId, $previo ? 'plan_editar' : 'plan_crear', 'plan', $id, $motivo, ['clave' => $clave, 'pcts' => $pcts, 'descuento_max_pct' => $dmax, 'alcance' => $alcance, 'categoria' => $categoria, 'items' => array_values($items), 'desde' => $desde, 'hasta' => $hasta]);
         $conn->commit();
         return 'Borrador guardado. No paga nada hasta que lo apruebes.';
     }
@@ -698,7 +717,7 @@ function planes_admin_accion(mysqli $conn, string $accion, array $post, int $adm
         if ($plan['estado'] === 'borrador') throw new RuntimeException('Este plan aún es borrador: edítalo directamente.');
         $version = (int) ($conn->query("SELECT COALESCE(MAX(version),0)+1 FROM comision_planes WHERE clave='" . $conn->real_escape_string($plan['clave']) . "'")->fetch_row()[0]);
         $conn->begin_transaction();
-        $s = $conn->prepare('INSERT INTO comision_planes (clave,version,nombre,alcance,categoria,n1_pct,n2_pct,n3_pct,tope_pct,dias_retencion,vigencia_hasta,excepcion_motivo,autor_id,sustituye_id) SELECT clave,?,nombre,alcance,categoria,n1_pct,n2_pct,n3_pct,tope_pct,dias_retencion,vigencia_hasta,excepcion_motivo,?,id FROM comision_planes WHERE id=?');
+        $s = $conn->prepare('INSERT INTO comision_planes (clave,version,nombre,alcance,categoria,n1_pct,n2_pct,n3_pct,tope_pct,dias_retencion,vigencia_hasta,excepcion_motivo,autor_id,sustituye_id,descuento_max_pct) SELECT clave,?,nombre,alcance,categoria,n1_pct,n2_pct,n3_pct,tope_pct,dias_retencion,vigencia_hasta,excepcion_motivo,?,id,descuento_max_pct FROM comision_planes WHERE id=?');
         $s->bind_param('iii', $version, $adminId, $id);
         $s->execute();
         $nuevo = (int) $s->insert_id;

@@ -46,13 +46,8 @@ function red_asegurar_esquema(mysqli $conn): void
         "ALTER TABLE comision_promotores ADD COLUMN IF NOT EXISTS rango_minimo_id INT UNSIGNED NULL",
         "ALTER TABLE comisiones ADD COLUMN IF NOT EXISTS nivel TINYINT UNSIGNED NOT NULL DEFAULT 1 AFTER promotor_id",
         "ALTER TABLE comisiones ADD COLUMN IF NOT EXISTS origen_promotor_id INT UNSIGNED NULL AFTER nivel",
-        // Una venta ya no es una sola fila: una por nivel. Primero los índices
-        // nuevos (el FK de pago_id necesita uno que empiece por pago_id) y
-        // después se quitan los viejos de una fila por pago/suscripción.
-        "ALTER TABLE comisiones ADD UNIQUE KEY IF NOT EXISTS uq_comisiones_pago_nivel (pago_id,nivel)",
-        "ALTER TABLE comisiones ADD UNIQUE KEY IF NOT EXISTS uq_comisiones_membresia_nivel (membresia_suscripcion_id,nivel)",
-        "ALTER TABLE comisiones DROP INDEX IF EXISTS uq_comisiones_pago",
-        "ALTER TABLE comisiones DROP INDEX IF EXISTS uq_comisiones_membresia",
+        // Llaves únicas de una fila por pago/suscripción + nivel (+ papel en el
+        // reparto + cobro): las crea red11_asegurar_esquema (red_relaciones.php).
     ];
     foreach ($sql as $consulta) {
         if (!$conn->query($consulta)) throw new RuntimeException('No se pudo preparar la red de mercadeo: ' . $conn->error);
@@ -127,6 +122,11 @@ function red_asignar_desde_cookie(mysqli $conn, int $usuarioId): void
     $_SESSION['red_cookie_revisada'] = $usuarioId;
     try {
         comisiones_asegurar_esquema($conn);
+        // v1.1: el registro con enlace deja el ORIGEN comercial (siempre se
+        // registra); con relaciones_v11 encendido ya no mete a nadie a la red
+        // (eso solo pasa aceptando una invitación).
+        red11_origen_desde_cookie($conn, $usuarioId);
+        if (red11_flag($conn, 'relaciones_v11')) return;
         $codigo = comisiones_ref_cookie_codigo();
         if ($codigo === null || red_patrocinador_id($conn, $usuarioId) !== null) return;
         $s = $conn->prepare("SELECT p.usuario_id, u.created_at >= NOW() - INTERVAL 2 DAY nuevo FROM comision_promotores p JOIN comision_config c ON c.id=1 JOIN usuarios_perfil u ON u.id=? WHERE p.codigo=? AND p.estado='activo' AND c.activo=1 AND c.red_activa=1");
@@ -151,6 +151,8 @@ function red_sumar_por_correo(mysqli $conn, int $patrocinadorId, string $correo)
     red_asegurar_esquema($conn);
     $cfg = comisiones_config($conn);
     if (!(int) $cfg['activo'] || !(int) $cfg['red_activa']) throw new RuntimeException('La red no está activa por ahora.');
+    // v1.1: ya no se suma directo; se envía una invitación que la persona acepta.
+    if (red11_flag($conn, 'relaciones_v11')) return red11_invitar_por_correo($conn, $patrocinadorId, $correo);
     $correo = mb_strtolower(trim($correo));
     if (!filter_var($correo, FILTER_VALIDATE_EMAIL)) throw new RuntimeException('Escribe el correo completo con el que se registró la persona.');
     $s = $conn->prepare("SELECT COUNT(*) FROM red_patrocinios_historial WHERE hecho_por=? AND origen='correo' AND created_at >= NOW() - INTERVAL 1 DAY");
@@ -291,7 +293,7 @@ function red_rango(mysqli $conn, int $usuarioId, bool $refrescar = false): array
         if (red_rango_califica($r, $mes) && (int) $r['orden'] >= (int) $mejor['orden']) { $mejor = $r; $origen = 'mes'; }
         elseif (red_rango_califica($r, $anterior) && (int) $r['orden'] > (int) $mejor['orden']) { $mejor = $r; $origen = 'mes_anterior'; }
     }
-    $s = $conn->prepare('SELECT r.* FROM comision_promotores p JOIN comision_rangos r ON r.id=p.rango_minimo_id WHERE p.usuario_id=?');
+    $s = $conn->prepare('SELECT r.* FROM comision_promotores p JOIN comision_rangos r ON r.id=p.rango_minimo_id WHERE p.usuario_id=? AND (p.rango_minimo_vence IS NULL OR p.rango_minimo_vence>NOW())');
     $s->bind_param('i', $usuarioId);
     $s->execute();
     $minimo = $s->get_result()->fetch_assoc();
@@ -365,16 +367,25 @@ function red_arbol_html(array $nodos): string
  * (normalmente «esperando_pago»): confirmar, cancelar y liberar ya actúan
  * por pago_id / membresia_suscripcion_id sobre todas las filas.
  */
-function red_generar_niveles(mysqli $conn, string $campo, int $refId, ?array $pctsPlan = null): void
+function red_generar_niveles(mysqli $conn, string $campo, int $refId, ?array $pctsPlan = null, ?int $ventaId = null): void
 {
     if (!in_array($campo, ['pago_id', 'membresia_suscripcion_id'], true)) return;
     $cfg = comisiones_config($conn);
     if (!(int) $cfg['activo'] || !(int) ($cfg['red_activa'] ?? 0)) return;
-    $s = $conn->prepare("SELECT c.*, p.usuario_id promotor_usuario_id FROM comisiones c JOIN comision_promotores p ON p.id=c.promotor_id WHERE c.$campo=? AND c.nivel=1 AND c.movimiento='comision'");
-    $s->bind_param('i', $refId);
+    if ($ventaId) {
+        // Motor v1.1: una sola cadena indirecta por venta, la del vendedor
+        // efectivo (o la del origen si es el único que cobra), sobre la base
+        // completa de la venta aunque la directa esté repartida.
+        $s = $conn->prepare("SELECT c.*, p.usuario_id promotor_usuario_id, v.base venta_base FROM comisiones c JOIN comision_promotores p ON p.id=c.promotor_id JOIN comision_ventas v ON v.id=c.venta_id WHERE c.venta_id=? AND c.nivel=1 AND c.movimiento='comision' ORDER BY FIELD(c.reparto_rol,'vendedor','unico','origen') LIMIT 1");
+        $s->bind_param('i', $ventaId);
+    } else {
+        $s = $conn->prepare("SELECT c.*, p.usuario_id promotor_usuario_id FROM comisiones c JOIN comision_promotores p ON p.id=c.promotor_id WHERE c.$campo=? AND c.cobro_ref='' AND c.nivel=1 AND c.movimiento='comision'");
+        $s->bind_param('i', $refId);
+    }
     $s->execute();
     $base = $s->get_result()->fetch_assoc();
     $s->close();
+    if ($base && isset($base['venta_base'])) $base['monto_base'] = $base['venta_base'];
     if (!$base || !in_array($base['estado'], ['esperando_pago', 'pendiente', 'disponible'], true)) return;
     $estado = $base['estado'] === 'disponible' ? 'pendiente' : $base['estado'];
     // Motor v1.1: las tasas vienen del plan de la venta (instantánea), no de la config.
@@ -393,8 +404,9 @@ function red_generar_niveles(mysqli $conn, string $campo, int $refId, ?array $pc
         if ($monto <= 0) continue;
         $pagoId = $base['pago_id'] !== null ? (int) $base['pago_id'] : null;
         $susId = $base['membresia_suscripcion_id'] !== null ? (int) $base['membresia_suscripcion_id'] : null;
-        $s = $conn->prepare('INSERT IGNORE INTO comisiones (promotor_id,nivel,origen_promotor_id,comprador_id,pago_id,membresia_suscripcion_id,tipo,item_id,monto_base,porcentaje,monto_comision,estado,disponible_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
-        $s->bind_param('iiiiiisidddss', $promotor['id'], $nivel, $base['promotor_id'], $base['comprador_id'], $pagoId, $susId, $base['tipo'], $base['item_id'], $base['monto_base'], $pct, $monto, $estado, $base['disponible_at']);
+        $ventaRef = $ventaId ?: null;
+        $s = $conn->prepare('INSERT IGNORE INTO comisiones (promotor_id,nivel,origen_promotor_id,comprador_id,pago_id,membresia_suscripcion_id,cobro_ref,tipo,item_id,monto_base,porcentaje,monto_comision,estado,disponible_at,venta_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+        $s->bind_param('iiiiiissidddssi', $promotor['id'], $nivel, $base['promotor_id'], $base['comprador_id'], $pagoId, $susId, $base['cobro_ref'], $base['tipo'], $base['item_id'], $base['monto_base'], $pct, $monto, $estado, $base['disponible_at'], $ventaRef);
         $s->execute();
         $s->close();
     }
@@ -465,12 +477,8 @@ function red_admin_accion(mysqli $conn, string $accion, array $post, int $adminI
         return $patrocinador ? 'Patrocinador(a) asignado(a): ' . red_nombre_usuario($conn, $patrocinador) . '.' : 'Se quitó el patrocinador(a).';
     }
     if ($accion === 'red_rango_minimo') {
-        $promotorId = (int) ($post['promotor_id'] ?? 0);
-        $rango = (int) ($post['rango_minimo_id'] ?? 0) ?: null;
-        $s = $conn->prepare('UPDATE comision_promotores SET rango_minimo_id=? WHERE id=?');
-        $s->bind_param('ii', $rango, $promotorId);
-        $s->execute();
-        $s->close();
+        // Con motivo, vencimiento opcional, quién lo asignó y auditoría (v1.1).
+        red11_rango_minimo($conn, (int) ($post['promotor_id'] ?? 0), ((int) ($post['rango_minimo_id'] ?? 0)) ?: null, (string) ($post['motivo'] ?? ''), ($post['vence'] ?? '') ?: null, $adminId);
         return 'Rango mínimo actualizado.';
     }
     throw new RuntimeException('Acción no válida.');

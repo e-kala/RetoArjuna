@@ -6,6 +6,7 @@
 // que se sienta como una plataforma educativa, no una consola administrativa.
 require_once __DIR__ . '/../backend/auth.php';
 require_once __DIR__ . '/../backend/comisiones.php';
+require_once __DIR__ . '/../backend/roles_arjuna.php';
 require_login('../index.php?action=ingreso');
 
 $usuario = current_user();
@@ -13,11 +14,13 @@ $usuarioPerfilId = (int) $usuario['id'];
 red_asignar_desde_cookie($conn, $usuarioPerfilId); // registro con enlace de invitación → entra a la red (una vez por sesión)
 $notificacionesNoLeidas = notificaciones_no_leidas($usuarioPerfilId);
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', ['guardar_datos_comision','solicitar_retiro_comision','red_sumar_por_correo'], true)) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', array_merge(['guardar_datos_comision','solicitar_retiro_comision','red_sumar_por_correo'], RED11_ACCIONES_USUARIO), true)) {
     requerir_csrf_form();$accionComision=$_POST['accion'];$promotor=comisiones_obtener_o_crear_promotor($conn,$usuarioPerfilId);$mensaje='';$errorComision='';
     try {
-        if ($accionComision === 'red_sumar_por_correo') {
-            $nombreSumado=red_sumar_por_correo($conn,$usuarioPerfilId,(string)($_POST['correo']??''));$mensaje=$nombreSumado.' ya forma parte de tu equipo.';
+        if (in_array($accionComision, RED11_ACCIONES_USUARIO, true)) {
+            $mensaje=red11_accion_usuario($conn,$usuarioPerfilId,$accionComision,$_POST);
+        } elseif ($accionComision === 'red_sumar_por_correo') {
+            $v11Inv=red11_flag($conn,'relaciones_v11');$nombreSumado=red_sumar_por_correo($conn,$usuarioPerfilId,(string)($_POST['correo']??''));$mensaje=$v11Inv?$nombreSumado:$nombreSumado.' ya forma parte de tu equipo.';
         } elseif ($accionComision === 'guardar_datos_comision') {
             $titular=trim((string)($_POST['titular']??''));$banco=trim((string)($_POST['banco']??''));$clabe=preg_replace('/\D+/','',(string)($_POST['clabe']??''));
             if($titular===''||$banco===''||($clabe===''&&empty($promotor['clabe_cifrada']))||($clabe!==''&&strlen($clabe)!==18))throw new RuntimeException('Captura titular, banco y una CLABE de 18 dígitos.');
@@ -32,6 +35,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', ['
     } catch(Throwable $e){$conn->rollback();$errorComision=$e->getMessage();}
     if(es_peticion_ajax()){header('Content-Type: application/json');echo json_encode(['success'=>$errorComision==='','mensaje'=>$errorComision?:$mensaje,'reload'=>true]);exit;}
     $_SESSION['comision_flash']=$errorComision?:$mensaje;$_SESSION['comision_flash_error']=$errorComision!=='';header('Location: dashboard.php?action=comisiones');exit;
+}
+
+// Paneles por rol (backend/roles_arjuna.php): facilitación, mentoría, «Mi acompañamiento», creación de contenidos.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', ROLES_ACCIONES_USUARIO, true)) {
+    requerir_csrf_form();
+    $accionRol = $_POST['accion'];
+    $mensajeRol = ''; $errorRol = '';
+    try { $mensajeRol = roles_accion_usuario($conn, $usuarioPerfilId, $accionRol, $_POST); } catch (Throwable $e) { $errorRol = $e->getMessage(); }
+    $volverRol = ['rol_asistencia' => 'facilitacion', 'rol_nota' => 'mentoria', 'rol_consentimiento' => 'acompanamiento', 'rol_solicitud' => 'acompanamiento', 'rol_origen' => 'acompanamiento', 'rol_propuesta' => 'creador'][$accionRol];
+    $extraRol = $accionRol === 'rol_asistencia' ? '&g=' . urlencode((string) ($_POST['tipo'] ?? '') . ':' . (int) ($_POST['ref_id'] ?? 0)) . '&fecha=' . urlencode((string) ($_POST['fecha'] ?? '')) : '';
+    if (es_peticion_ajax()) { header('Content-Type: application/json'); echo json_encode(['success' => $errorRol === '', 'mensaje' => $errorRol ?: $mensajeRol, 'reload' => true]); exit; }
+    $_SESSION['roles_flash'] = $errorRol ?: $mensajeRol; $_SESSION['roles_flash_error'] = $errorRol !== '';
+    header('Location: dashboard.php?action=' . $volverRol . $extraRol); exit;
 }
 
 // Igual que en panel/index.php: hay que resolver el POST de eliminar compra
@@ -99,6 +115,19 @@ $mapaContenidoPestanas += [
     'reconocimientos' => 'content/reconocimientos.php',
     'mi_membresia' => 'content/mi_membresia.php',
     'comisiones' => 'content/comisiones.php',
+];
+// Roles (Red Arjuna v1.1.1, P2): cada panel aparece solo con el rol activo o, «Mi acompañamiento», si hay algo que mostrar.
+try {
+    if (roles_hay_acompanamiento($conn, $usuarioPerfilId)) $mapaContenidoPestanas['acompanamiento'] = 'content/acompanamiento.php';
+    $rolesUsuario = roles_de($conn, $usuarioPerfilId);
+    if (isset($rolesUsuario['facilitador'])) $mapaContenidoPestanas['facilitacion'] = 'content/facilitacion.php';
+    if (isset($rolesUsuario['mentor'])) $mapaContenidoPestanas['mentoria'] = 'content/mentoria.php';
+    if (isset($rolesUsuario['mentor_promotores'])) $mapaContenidoPestanas['mentoria_comercial'] = 'content/mentoria_comercial.php';
+    if (isset($rolesUsuario['creador'])) $mapaContenidoPestanas['creador'] = 'content/creador.php';
+} catch (Throwable $e) {
+    error_log('roles en dashboard: ' . $e->getMessage());
+}
+$mapaContenidoPestanas += [
     'perfil' => 'content/perfil.php',
     'foro_actividad' => 'content/foro_actividad.php',
     'notificaciones' => 'content/notificaciones.php',
@@ -161,7 +190,7 @@ if (es_peticion_ajax()) {
       ?>
         <li class="nav-item">
           <a class="btn btn-sm pf-tab-link <?= $action === $accionPestana ? 'pf-tab-activa' : 'btn-outline-secondary' ?>" data-accion="<?= $accionPestana ?>" href="?action=<?= $accionPestana ?>">
-            <?= ['inicio' => 'Empieza aquí', 'mis_eventos' => 'Mis eventos', 'mis_cursos' => 'Mis cursos', 'mis_quizzes' => 'Mi proceso', 'mis_compras' => 'Mis compras', 'reconocimientos' => 'Mis reconocimientos', 'mi_membresia' => 'Mi membresía', 'comisiones' => 'Promueve y gana', 'perfil' => 'Mi perfil'][$accionPestana] ?>
+            <?= ['inicio' => 'Empieza aquí', 'mis_eventos' => 'Mis eventos', 'mis_cursos' => 'Mis cursos', 'mis_quizzes' => 'Mi proceso', 'mis_compras' => 'Mis compras', 'reconocimientos' => 'Mis reconocimientos', 'mi_membresia' => 'Mi membresía', 'comisiones' => 'Promueve y gana', 'acompanamiento' => 'Mi acompañamiento', 'facilitacion' => 'Facilitación', 'mentoria' => 'Mentoría', 'mentoria_comercial' => 'Mentoría de promotores', 'creador' => 'Mis contenidos', 'perfil' => 'Mi perfil'][$accionPestana] ?>
           </a>
         </li>
       <?php endforeach; ?>

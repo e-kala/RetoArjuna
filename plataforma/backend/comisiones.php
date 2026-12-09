@@ -67,8 +67,10 @@ function comisiones_obtener_o_crear_promotor(mysqli $conn, int $usuarioId): arra
     comisiones_asegurar_esquema($conn);
     $s=$conn->prepare('SELECT * FROM comision_promotores WHERE usuario_id=?');$s->bind_param('i',$usuarioId);$s->execute();$fila=$s->get_result()->fetch_assoc();$s->close();
     if ($fila) return $fila;
-    $codigo=comisiones_codigo_nuevo($conn,$usuarioId);$s=$conn->prepare('INSERT INTO comision_promotores(usuario_id,codigo) VALUES(?,?)');$s->bind_param('is',$usuarioId,$codigo);$s->execute();$id=$s->insert_id;$s->close();
-    return ['id'=>$id,'usuario_id'=>$usuarioId,'codigo'=>$codigo,'estado'=>'activo','titular'=>null,'banco'=>null,'clabe_cifrada'=>null,'clabe_ultimos4'=>null,'datos_validados_at'=>null];
+    // v1.1 (relaciones_v11): el promotor nuevo empieza «invitado» hasta aceptar los términos; con la bandera apagada entra como siempre (activo, términos «legado»).
+    $v11=red11_flag($conn,'relaciones_v11');$estado=$v11?'invitado':'activo';$terminos=$v11?null:'legado';
+    $codigo=comisiones_codigo_nuevo($conn,$usuarioId);$s=$conn->prepare('INSERT INTO comision_promotores(usuario_id,codigo,estado,terminos_version) VALUES(?,?,?,?)');$s->bind_param('isss',$usuarioId,$codigo,$estado,$terminos);$s->execute();$id=$s->insert_id;$s->close();
+    $s=$conn->prepare('SELECT * FROM comision_promotores WHERE id=?');$s->bind_param('i',$id);$s->execute();$fila=$s->get_result()->fetch_assoc();$s->close();return $fila;
 }
 
 function comisiones_llave(): string
@@ -97,7 +99,10 @@ function comisiones_firma_referencia(string $codigo, int $vence): string
 function comisiones_capturar_referencia(mysqli $conn): void
 {
     $codigo=strtoupper(trim((string)($_GET['ref']??'')));if($codigo==='')return;
-    comisiones_asegurar_esquema($conn);$s=$conn->prepare("SELECT p.usuario_id,c.dias_atribucion FROM comision_promotores p JOIN comision_config c ON c.id=1 WHERE p.codigo=? AND p.estado='activo' AND c.activo=1");$s->bind_param('s',$codigo);$s->execute();$fila=$s->get_result()->fetch_assoc();$s->close();if(!$fila)return;
+    comisiones_asegurar_esquema($conn);
+    // v1.1 (relaciones_v11): también el enlace de un referente voluntario (promotor «invitado») deja origen, sin comisión.
+    $estados=red11_flag($conn,'relaciones_v11')?"'activo','invitado'":"'activo'";
+    $s=$conn->prepare("SELECT p.usuario_id,c.dias_atribucion FROM comision_promotores p JOIN comision_config c ON c.id=1 WHERE p.codigo=? AND p.estado IN ($estados) AND c.activo=1");$s->bind_param('s',$codigo);$s->execute();$fila=$s->get_result()->fetch_assoc();$s->close();if(!$fila)return;
     if(is_logged_in()&&(int)$_SESSION['usuario_perfil_id']===(int)$fila['usuario_id'])return;
     $vence=time()+max(1,(int)$fila['dias_atribucion'])*86400;$valor=$codigo.'|'.$vence.'|'.comisiones_firma_referencia($codigo,$vence);
     setcookie('arjuna_ref',$valor,['expires'=>$vence,'path'=>'/','secure'=>!empty($_SERVER['HTTPS']),'httponly'=>true,'samesite'=>'Lax']);$_COOKIE['arjuna_ref']=$valor;
@@ -272,9 +277,14 @@ function comisiones_regla_guardar_post(mysqli $conn, string $tipo, int $itemId, 
 function comisiones_vincular_pago(mysqli $conn, int $pagoId, ?array $promotorForzado = null): void
 {
     comisiones_asegurar_esquema($conn);
-    $s=$conn->prepare("SELECT usuario_id,monto,modo,CASE WHEN curso_id IS NOT NULL THEN 'curso' WHEN evento_id IS NOT NULL THEN 'evento' ELSE 'producto' END tipo,COALESCE(curso_id,evento_id,producto_id) item_id FROM pagos WHERE id=?");$s->bind_param('i',$pagoId);$s->execute();$pago=$s->get_result()->fetch_assoc();$s->close();
-    if(!$pago||$pago['modo']!=='live'||(float)$pago['monto']<=0)return;$promotor=$promotorForzado??comisiones_promotor_atribuido($conn,(int)$pago['usuario_id']);if(!$promotor)return;
-    if(comisiones_motor_activo($conn)){comisiones_venta_registrar_v11($conn,'pago_id',$pagoId,(int)$pago['usuario_id'],$pago['tipo'],(int)$pago['item_id'],(float)$pago['monto'],$promotor);return;}
+    $s=$conn->prepare("SELECT usuario_id,monto,modo,cupon_id,CASE WHEN curso_id IS NOT NULL THEN 'curso' WHEN evento_id IS NOT NULL THEN 'evento' ELSE 'producto' END tipo,COALESCE(curso_id,evento_id,producto_id) item_id FROM pagos WHERE id=?");$s->bind_param('i',$pagoId);$s->execute();$pago=$s->get_result()->fetch_assoc();$s->close();
+    // Becas (monto 0) y pagos de prueba no generan comisión ni volumen.
+    if(!$pago||$pago['modo']!=='live'||(float)$pago['monto']<=0)return;
+    $cuponId=$pago['cupon_id']!==null?(int)$pago['cupon_id']:null;
+    $at=$promotorForzado?['promotor'=>$promotorForzado,'reparto'=>null,'detalle'=>['escenario'=>'edicion_admin','vendedor_usuario_id'=>(int)$promotorForzado['usuario_id']]]:comisiones_atribucion($conn,(int)$pago['usuario_id'],$pago['tipo'],(int)$pago['item_id'],$cuponId);
+    $promotor=$at['promotor'];if(!$promotor&&!$at['reparto'])return;
+    if(comisiones_motor_activo($conn)){comisiones_venta_registrar_v11($conn,'pago_id',$pagoId,(int)$pago['usuario_id'],$pago['tipo'],(int)$pago['item_id'],(float)$pago['monto'],$promotor,$at,'',$cuponId);return;}
+    if(!$promotor)return;
     $pct=comisiones_porcentaje($conn,$pago['tipo'],(int)$pago['item_id']);if($pct===null||$pct<=0)return;$comision=round((float)$pago['monto']*$pct/100,2);
     $s=$conn->prepare("INSERT IGNORE INTO comisiones(promotor_id,comprador_id,pago_id,tipo,item_id,monto_base,porcentaje,monto_comision) VALUES(?,?,?,?,?,?,?,?)");$s->bind_param('iiisiddd',$promotor['id'],$pago['usuario_id'],$pagoId,$pago['tipo'],$pago['item_id'],$pago['monto'],$pct,$comision);$s->execute();$s->close();
     red_generar_niveles($conn,'pago_id',$pagoId);
@@ -296,8 +306,10 @@ function comisiones_confirmar_transaccion(mysqli $conn, string $transaccionId): 
 
 function comisiones_vincular_membresia(mysqli $conn, int $suscripcionId, float $monto): void
 {
-    if($monto<=0)return;comisiones_asegurar_esquema($conn);$s=$conn->prepare('SELECT usuario_id,membresia_id,modo FROM membresia_suscripciones WHERE id=?');$s->bind_param('i',$suscripcionId);$s->execute();$sus=$s->get_result()->fetch_assoc();$s->close();if(!$sus||$sus['modo']!=='live')return;$promotor=comisiones_promotor_atribuido($conn,(int)$sus['usuario_id']);if(!$promotor)return;
-    if(comisiones_motor_activo($conn)){comisiones_venta_registrar_v11($conn,'membresia_suscripcion_id',$suscripcionId,(int)$sus['usuario_id'],'membresia',(int)$sus['membresia_id'],$monto,$promotor);return;}
+    if($monto<=0)return;comisiones_asegurar_esquema($conn);$s=$conn->prepare('SELECT usuario_id,membresia_id,modo,cupon_id FROM membresia_suscripciones WHERE id=?');$s->bind_param('i',$suscripcionId);$s->execute();$sus=$s->get_result()->fetch_assoc();$s->close();if(!$sus||$sus['modo']!=='live')return;
+    $cuponId=$sus['cupon_id']!==null?(int)$sus['cupon_id']:null;$at=comisiones_atribucion($conn,(int)$sus['usuario_id'],'membresia',(int)$sus['membresia_id'],$cuponId);$promotor=$at['promotor'];if(!$promotor&&!$at['reparto'])return;
+    if(comisiones_motor_activo($conn)){comisiones_venta_registrar_v11($conn,'membresia_suscripcion_id',$suscripcionId,(int)$sus['usuario_id'],'membresia',(int)$sus['membresia_id'],$monto,$promotor,$at,'',$cuponId);return;}
+    if(!$promotor)return;
     $pct=comisiones_porcentaje($conn,'membresia',(int)$sus['membresia_id']);if($pct===null||$pct<=0)return;$comision=round($monto*$pct/100,2);$tipo='membresia';$s=$conn->prepare("INSERT IGNORE INTO comisiones(promotor_id,comprador_id,membresia_suscripcion_id,tipo,item_id,monto_base,porcentaje,monto_comision) VALUES(?,?,?,?,?,?,?,?)");$s->bind_param('iiisiddd',$promotor['id'],$sus['usuario_id'],$suscripcionId,$tipo,$sus['membresia_id'],$monto,$pct,$comision);$s->execute();$s->close();
     red_generar_niveles($conn,'membresia_suscripcion_id',$suscripcionId);
     comisiones_venta_registrar_legado($conn,'membresia_suscripcion_id',$suscripcionId);

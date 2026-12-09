@@ -2986,3 +2986,235 @@ CREATE TABLE IF NOT EXISTS `pagos_ediciones` (
   KEY `idx_pagos_ediciones_pago` (`pago_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 ;
+
+-- Red Arjuna v1.1.1, P0 (descuentos/becas) + P1 (relaciones, reparto, invitaciones, recurrencia) + P2 (roles) — backend/red_relaciones.php y backend/roles_arjuna.php, 2026-12-08. Todo apagado por defecto.
+ALTER TABLE `comision_config` ADD COLUMN IF NOT EXISTS `relaciones_v11` tinyint(1) NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `reparto_compartido` tinyint(1) NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `reparto_origen_pct` decimal(5,2) NOT NULL DEFAULT 70.00, ADD COLUMN IF NOT EXISTS `descuentos_promotor` tinyint(1) NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `descuento_promotor_max_pct` decimal(5,2) NOT NULL DEFAULT 0.00, ADD COLUMN IF NOT EXISTS `descuento_promotor_usos_max` smallint(5) unsigned NOT NULL DEFAULT 20, ADD COLUMN IF NOT EXISTS `descuento_promotor_dias_max` smallint(5) unsigned NOT NULL DEFAULT 30, ADD COLUMN IF NOT EXISTS `recurrencia_activa` tinyint(1) NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS `invitacion_dias` smallint(5) unsigned NOT NULL DEFAULT 30, ADD COLUMN IF NOT EXISTS `terminos_version` varchar(20) NOT NULL DEFAULT '2026-12', ADD COLUMN IF NOT EXISTS `terminos_texto` text DEFAULT NULL;
+ALTER TABLE `comision_planes` ADD COLUMN IF NOT EXISTS `descuento_max_pct` decimal(5,2) DEFAULT NULL;
+ALTER TABLE `comision_promotores` ADD COLUMN IF NOT EXISTS `terminos_version` varchar(20) DEFAULT NULL, ADD COLUMN IF NOT EXISTS `terminos_aceptados_at` datetime DEFAULT NULL, ADD COLUMN IF NOT EXISTS `estado_motivo` varchar(255) DEFAULT NULL, ADD COLUMN IF NOT EXISTS `estado_cambiado_por` int(10) unsigned DEFAULT NULL, ADD COLUMN IF NOT EXISTS `estado_cambiado_at` datetime DEFAULT NULL, ADD COLUMN IF NOT EXISTS `rango_minimo_motivo` varchar(255) DEFAULT NULL, ADD COLUMN IF NOT EXISTS `rango_minimo_vence` datetime DEFAULT NULL, ADD COLUMN IF NOT EXISTS `rango_minimo_por` int(10) unsigned DEFAULT NULL, ADD COLUMN IF NOT EXISTS `rango_minimo_at` datetime DEFAULT NULL;
+ALTER TABLE `comision_rangos` ADD COLUMN IF NOT EXISTS `clave` varchar(30) DEFAULT NULL, ADD COLUMN IF NOT EXISTS `logo` varchar(255) DEFAULT NULL;
+ALTER TABLE `comision_ventas` ADD COLUMN IF NOT EXISTS `cobro_ref` varchar(100) NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS `escenario` varchar(40) DEFAULT NULL, ADD COLUMN IF NOT EXISTS `origen_usuario_id` int(10) unsigned DEFAULT NULL, ADD COLUMN IF NOT EXISTS `vendedor_usuario_id` int(10) unsigned DEFAULT NULL, ADD COLUMN IF NOT EXISTS `eleccion_comprador` varchar(10) DEFAULT NULL, ADD COLUMN IF NOT EXISTS `cupon_id` int(10) unsigned DEFAULT NULL;
+ALTER TABLE `comisiones` ADD COLUMN IF NOT EXISTS `reparto_rol` enum('unico','origen','vendedor') NOT NULL DEFAULT 'unico', ADD COLUMN IF NOT EXISTS `cobro_ref` varchar(100) NOT NULL DEFAULT '';
+ALTER TABLE `cupones` ADD COLUMN IF NOT EXISTS `promotor_id` int(10) unsigned DEFAULT NULL, ADD COLUMN IF NOT EXISTS `emitido_por` int(10) unsigned DEFAULT NULL, ADD COLUMN IF NOT EXISTS `motivo` varchar(255) DEFAULT NULL;
+ALTER TABLE `comision_promotores` MODIFY `estado` enum('activo','bloqueado','invitado','suspendido','retirado') NOT NULL DEFAULT 'activo', ADD KEY IF NOT EXISTS `idx_comision_promotor_estado` (`estado`);
+ALTER TABLE `cupones` MODIFY `origen` enum('admin','incentivo_cuenta_nueva','promotor','beca') NOT NULL DEFAULT 'admin', ADD KEY IF NOT EXISTS `idx_cupones_promotor` (`promotor_id`);
+ALTER TABLE `comisiones` ADD UNIQUE KEY IF NOT EXISTS `uq_com_pago_v11` (`pago_id`,`nivel`,`reparto_rol`), ADD UNIQUE KEY IF NOT EXISTS `uq_com_memb_v11` (`membresia_suscripcion_id`,`cobro_ref`,`nivel`,`reparto_rol`);
+ALTER TABLE `comisiones` DROP INDEX IF EXISTS `uq_comisiones_pago_nivel`, DROP INDEX IF EXISTS `uq_comisiones_membresia_nivel`;
+ALTER TABLE `comision_ventas` ADD UNIQUE KEY IF NOT EXISTS `uq_ventas_memb_cobro` (`membresia_suscripcion_id`,`cobro_ref`);
+ALTER TABLE `comision_ventas` DROP INDEX IF EXISTS `uq_ventas_membresia`;
+CREATE TABLE IF NOT EXISTS `comision_origenes` (
+  `usuario_id` int(10) unsigned NOT NULL,
+  `referente_id` int(10) unsigned NOT NULL,
+  `modalidad` enum('voluntaria','remunerada') NOT NULL DEFAULT 'voluntaria',
+  `fuente` enum('enlace','compra','correo','admin','migracion') NOT NULL DEFAULT 'enlace',
+  `consentimiento` enum('implicito','confirmado','rechazado') NOT NULL DEFAULT 'implicito',
+  `consentimiento_at` datetime DEFAULT NULL,
+  `estado` enum('vigente','revision') NOT NULL DEFAULT 'vigente',
+  `evidencia` varchar(255) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`usuario_id`),
+  KEY `idx_origen_referente` (`referente_id`),
+  KEY `idx_origen_estado` (`estado`),
+  CONSTRAINT `fk_origen_referente` FOREIGN KEY (`referente_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_origen_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+CREATE TABLE IF NOT EXISTS `comision_origenes_historial` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `usuario_id` int(10) unsigned NOT NULL,
+  `anterior_id` int(10) unsigned DEFAULT NULL,
+  `nuevo_id` int(10) unsigned DEFAULT NULL,
+  `cambio` varchar(40) NOT NULL,
+  `detalle` varchar(255) DEFAULT NULL,
+  `motivo` text DEFAULT NULL,
+  `actor_id` int(10) unsigned DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_oh_usuario` (`usuario_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+CREATE TABLE IF NOT EXISTS `red_invitaciones` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `tipo` enum('correo','enlace') NOT NULL DEFAULT 'correo',
+  `token_hash` char(64) DEFAULT NULL,
+  `padre_id` bigint(20) unsigned DEFAULT NULL,
+  `patrocinador_id` int(10) unsigned NOT NULL,
+  `invitado_id` int(10) unsigned DEFAULT NULL,
+  `estado` enum('pendiente','aceptada','rechazada','expirada','cancelada') NOT NULL DEFAULT 'pendiente',
+  `expira_at` datetime NOT NULL,
+  `respondida_at` datetime DEFAULT NULL,
+  `motivo` varchar(255) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_inv_token` (`token_hash`),
+  KEY `idx_inv_patro` (`patrocinador_id`,`created_at`),
+  KEY `idx_inv_invitado` (`invitado_id`,`estado`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+CREATE TABLE IF NOT EXISTS `comision_becas_cupo` (
+  `promotor_id` int(10) unsigned NOT NULL,
+  `cupo` smallint(5) unsigned NOT NULL DEFAULT 0,
+  `vigencia_hasta` datetime DEFAULT NULL,
+  `motivo` varchar(255) DEFAULT NULL,
+  `autorizado_por` int(10) unsigned DEFAULT NULL,
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`promotor_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+CREATE TABLE IF NOT EXISTS `usuario_roles` (
+  `usuario_id` int(10) unsigned NOT NULL,
+  `rol` enum('facilitador','mentor','mentor_promotores','creador') NOT NULL,
+  `estado` enum('invitado','activo','suspendido','retirado') NOT NULL DEFAULT 'activo',
+  `motivo` varchar(255) DEFAULT NULL,
+  `asignado_por` int(10) unsigned DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`usuario_id`,`rol`),
+  KEY `idx_roles_rol` (`rol`,`estado`),
+  CONSTRAINT `fk_roles_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+CREATE TABLE IF NOT EXISTS `rol_facilitacion` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `facilitador_id` int(10) unsigned NOT NULL,
+  `tipo` enum('curso','evento','grupo') NOT NULL,
+  `ref_id` int(10) unsigned NOT NULL,
+  `alcance` varchar(160) DEFAULT NULL,
+  `desde` date DEFAULT NULL,
+  `hasta` date DEFAULT NULL,
+  `estado` enum('vigente','finalizada') NOT NULL DEFAULT 'vigente',
+  `motivo` varchar(255) DEFAULT NULL,
+  `asignado_por` int(10) unsigned DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_fac_ref` (`tipo`,`ref_id`),
+  KEY `idx_fac_persona` (`facilitador_id`,`estado`),
+  CONSTRAINT `fk_fac_usuario` FOREIGN KEY (`facilitador_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+CREATE TABLE IF NOT EXISTS `rol_mentoria` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `mentor_id` int(10) unsigned NOT NULL,
+  `suplente_id` int(10) unsigned DEFAULT NULL,
+  `participante_id` int(10) unsigned NOT NULL,
+  `programa_tipo` enum('curso','evento','grupo','ruta') NOT NULL,
+  `programa_id` int(10) unsigned NOT NULL,
+  `desde` date DEFAULT NULL,
+  `hasta` date DEFAULT NULL,
+  `consentimiento` enum('pendiente','aceptado','rechazado') NOT NULL DEFAULT 'pendiente',
+  `consentimiento_at` datetime DEFAULT NULL,
+  `estado` enum('vigente','finalizada') NOT NULL DEFAULT 'vigente',
+  `motivo` varchar(255) DEFAULT NULL,
+  `asignado_por` int(10) unsigned DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_men_part` (`participante_id`,`programa_tipo`,`programa_id`,`estado`),
+  KEY `idx_men_mentor` (`mentor_id`,`estado`),
+  CONSTRAINT `fk_men_mentor` FOREIGN KEY (`mentor_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_men_part` FOREIGN KEY (`participante_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+CREATE TABLE IF NOT EXISTS `rol_mentoria_comercial` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `mentor_id` int(10) unsigned NOT NULL,
+  `promotor_usuario_id` int(10) unsigned NOT NULL,
+  `desde` date DEFAULT NULL,
+  `hasta` date DEFAULT NULL,
+  `estado` enum('vigente','finalizada') NOT NULL DEFAULT 'vigente',
+  `excepcion_pionera` tinyint(1) NOT NULL DEFAULT 0,
+  `motivo` varchar(255) DEFAULT NULL,
+  `asignado_por` int(10) unsigned DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_mc_prom` (`promotor_usuario_id`,`estado`),
+  KEY `idx_mc_mentor` (`mentor_id`,`estado`),
+  CONSTRAINT `fk_mc_mentor` FOREIGN KEY (`mentor_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_mc_prom` FOREIGN KEY (`promotor_usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+CREATE TABLE IF NOT EXISTS `rol_mentoria_notas` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `asignacion_id` int(10) unsigned NOT NULL,
+  `autor_id` int(10) unsigned NOT NULL,
+  `nota` text NOT NULL,
+  `proximo_contacto` date DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_notas_asig` (`asignacion_id`),
+  CONSTRAINT `fk_notas_asig` FOREIGN KEY (`asignacion_id`) REFERENCES `rol_mentoria` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+CREATE TABLE IF NOT EXISTS `rol_asistencia` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `tipo` enum('curso','evento','grupo') NOT NULL,
+  `ref_id` int(10) unsigned NOT NULL,
+  `usuario_id` int(10) unsigned NOT NULL,
+  `fecha` date NOT NULL,
+  `presente` tinyint(1) NOT NULL DEFAULT 1,
+  `marcado_por` int(10) unsigned DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_asistencia` (`tipo`,`ref_id`,`usuario_id`,`fecha`),
+  KEY `fk_asis_usuario` (`usuario_id`),
+  CONSTRAINT `fk_asis_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+CREATE TABLE IF NOT EXISTS `rol_solicitudes` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `usuario_id` int(10) unsigned NOT NULL,
+  `tipo` enum('mentor','facilitador','origen','mentor_comercial','otro') NOT NULL,
+  `referencia` varchar(190) DEFAULT NULL,
+  `mensaje` text NOT NULL,
+  `estado` enum('abierta','atendida','rechazada') NOT NULL DEFAULT 'abierta',
+  `respuesta` text DEFAULT NULL,
+  `atendida_por` int(10) unsigned DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_sol_estado` (`estado`),
+  KEY `fk_sol_usuario` (`usuario_id`),
+  CONSTRAINT `fk_sol_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+CREATE TABLE IF NOT EXISTS `contenido_permisos` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `usuario_id` int(10) unsigned NOT NULL,
+  `tipo` enum('curso','evento') NOT NULL,
+  `contenido_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `activo` tinyint(1) NOT NULL DEFAULT 1,
+  `motivo` varchar(255) DEFAULT NULL,
+  `otorgado_por` int(10) unsigned DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_permiso` (`usuario_id`,`tipo`,`contenido_id`),
+  CONSTRAINT `fk_perm_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+CREATE TABLE IF NOT EXISTS `contenido_propuestas` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `usuario_id` int(10) unsigned NOT NULL,
+  `tipo` enum('curso','evento') NOT NULL,
+  `contenido_id` int(10) unsigned DEFAULT NULL,
+  `titulo` varchar(150) NOT NULL,
+  `descripcion` mediumtext DEFAULT NULL,
+  `contenido` mediumtext DEFAULT NULL,
+  `estado` enum('borrador','revision','aprobado','publicado','rechazado') NOT NULL DEFAULT 'borrador',
+  `notas_revision` text DEFAULT NULL,
+  `enviado_at` datetime DEFAULT NULL,
+  `revisado_por` int(10) unsigned DEFAULT NULL,
+  `revisado_at` datetime DEFAULT NULL,
+  `publicado_por` int(10) unsigned DEFAULT NULL,
+  `publicado_at` datetime DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_prop_estado` (`estado`),
+  KEY `idx_prop_usuario` (`usuario_id`),
+  CONSTRAINT `fk_prop_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;

@@ -3,6 +3,7 @@ require_once __DIR__ . '/backend/auth.php';
 require_once __DIR__ . '/backend/matomo.php';
 require_once __DIR__ . '/backend/comisiones.php';
 comisiones_capturar_referencia($conn);
+red11_capturar_invitacion(); // ?inv=… enlace de invitación al equipo (v1.1): se muestra para aceptar/rechazar en Promueve y gana
 if (is_logged_in()) red_asignar_desde_cookie($conn, (int) $_SESSION['usuario_perfil_id']); // registro con enlace de invitación → entra a la red
 // Buffer de salida para todo el router: navbar.php ya imprime HTML antes de
 // llegar al content/*.php de turno, y algunos de esos (curso_detalle.php,

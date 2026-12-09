@@ -459,6 +459,26 @@ if ($mostrarCombo) {
           <div class="pf-checkout-desc pf-contenido-html"><?= (string) $item['descripcion'] ?></div>
         <?php endif; ?>
 
+        <?php
+        // Red Arjuna v1.1 (reparto_compartido): elección NEUTRAL del comprador cuando
+        // quien le presentó Arjuna (origen) y quien compartió este enlace son distintos.
+        $repartoEleccion = ($item['tipo'] !== 'membresia' && function_exists('red11_eleccion_checkout')) ? red11_eleccion_checkout($conn, $usuarioPerfilId, (string) $item['tipo'], (int) $item['id']) : null;
+        if ($repartoEleccion): ?>
+          <div class="border rounded-3 p-3 mb-3 small" id="repartoEleccion" data-tipo="<?= htmlspecialchars((string) $item['tipo']) ?>" data-item="<?= (int) $item['id'] ?>">
+            <div class="fw-semibold mb-1">¿Quién te acompañó en esta compra?</div>
+            <div class="text-muted mb-2">Dos personas de la comunidad Arjuna te recomendaron este contenido. Elige a quién reconocer más; el precio no cambia.</div>
+            <div class="form-check"><input class="form-check-input" type="radio" name="reparto_eleccion" id="repartoOrigen" value="origen" <?= $repartoEleccion['eleccion'] !== 'vendedor' ? 'checked' : '' ?>><label class="form-check-label" for="repartoOrigen"><?= htmlspecialchars($repartoEleccion['origen']) ?>, quien te presentó Arjuna</label></div>
+            <div class="form-check"><input class="form-check-input" type="radio" name="reparto_eleccion" id="repartoVendedor" value="vendedor" <?= $repartoEleccion['eleccion'] === 'vendedor' ? 'checked' : '' ?>><label class="form-check-label" for="repartoVendedor"><?= htmlspecialchars($repartoEleccion['vendedor']) ?>, quien te compartió este enlace</label></div>
+            <div class="text-danger d-none mt-1" id="repartoError"></div>
+          </div>
+          <script>
+          (function(){const box=document.getElementById('repartoEleccion');if(!box)return;
+            box.querySelectorAll('input[name="reparto_eleccion"]').forEach(r=>r.addEventListener('change',()=>{const err=document.getElementById('repartoError');err.classList.add('d-none');
+              fetch('<?= BASE_URL ?>/backend/pagos/reparto_eleccion.php',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrf_token:<?= json_encode(csrf_token()) ?>,tipo:box.dataset.tipo,item_id:box.dataset.item,eleccion:r.value})})
+                .then(x=>x.json()).then(d=>{if(!d.success){err.textContent=d.message||'No se pudo guardar tu elección.';err.classList.remove('d-none');}})
+                .catch(()=>{err.textContent='Error de conexión. Intenta de nuevo.';err.classList.remove('d-none');});}));})();
+          </script>
+        <?php endif; ?>
         <div class="pf-checkout-precio-box">
           <div>
             <span id="precioTachado" class="pf-checkout-precio-tachado<?= $item['estado'] === 'oferta' ? '' : ' d-none' ?>"><?= $item['estado'] === 'oferta' ? '$' . number_format($item['precio_regular'], 2) : '' ?></span>

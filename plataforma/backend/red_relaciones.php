@@ -377,10 +377,68 @@ function red11_invitar_por_correo(mysqli $conn, int $patrocinadorId, string $cor
     $s->bind_param('iis', $patrocinadorId, $invitado, $vence);
     $s->execute();
     $s->close();
-    if (function_exists('notificacion_crear')) {
-        notificacion_crear($invitado, 'aviso_admin', 'Te invitaron a un equipo', red_nombre_usuario($conn, $patrocinadorId) . ' te invitó a su equipo de promotores en Arjuna. Tú decides si aceptas.', BASE_URL . '/panel/dashboard.php?action=comisiones#redInvitaciones');
-    }
+    red11_inv_avisar($conn, $invitado, $patrocinadorId, $vence);
     return $generica;
+}
+
+/** Correo de una cuenta (email_cache). */
+function red11_correo_de(mysqli $conn, int $usuarioId): string
+{
+    $s = $conn->prepare('SELECT email_cache FROM usuarios_perfil WHERE id=?');
+    $s->bind_param('i', $usuarioId);
+    $s->execute();
+    $c = (string) ($s->get_result()->fetch_row()[0] ?? '');
+    $s->close();
+    return $c;
+}
+
+/**
+ * Invitación por correo creada → la persona invitada recibe notificación en la
+ * plataforma y un correo para confirmarla (aceptar o rechazar en su panel).
+ * Un fallo de correo nunca rompe la invitación (queda en notificaciones_log).
+ */
+function red11_inv_avisar(mysqli $conn, int $invitadoId, int $patrocinadorId, string $vence): void
+{
+    $nombre = red_nombre_usuario($conn, $patrocinadorId);
+    $url = BASE_URL . '/panel/dashboard.php?action=comisiones#redInvitaciones';
+    if (function_exists('notificacion_crear')) {
+        notificacion_crear($invitadoId, 'aviso_admin', 'Te invitaron a un equipo', $nombre . ' te invitó a su equipo de promotores en Arjuna. Confirma si aceptas.', $url);
+    }
+    try {
+        require_once __DIR__ . '/mailer.php';
+        $correo = red11_correo_de($conn, $invitadoId);
+        if ($correo === '' || !function_exists('enviar_email')) return;
+        $html = plantilla_email(
+            'Te invitaron a un equipo en Arjuna',
+            '<p><strong>' . htmlspecialchars($nombre, ENT_QUOTES) . '</strong> te invitó a formar parte de su equipo de promotores en Arjuna.</p>'
+            . '<p>Tú decides: entra a tu panel para <strong>aceptar o rechazar</strong> la invitación. Vence el ' . date('d/m/Y', strtotime($vence)) . '.</p>'
+            . '<p style="color:#666;font-size:13px;">Si no conoces a esta persona, ignora este correo: no se hará ningún cambio en tu cuenta.</p>',
+            'Ver invitación',
+            $url
+        );
+        enviar_email($invitadoId, $correo, $nombre . ' te invitó a su equipo en Arjuna', $html, 'red_invitacion');
+    } catch (Throwable $e) {
+        error_log('red11_inv_avisar: ' . $e->getMessage());
+    }
+}
+
+/** Invitación aceptada → aviso (plataforma + correo) a quien invitó. */
+function red11_inv_avisar_aceptada(mysqli $conn, int $patrocinadorId, int $invitadoId): void
+{
+    $nombre = red_nombre_usuario($conn, $invitadoId);
+    $url = BASE_URL . '/panel/dashboard.php?action=comisiones#comisionesRed';
+    if (function_exists('notificacion_crear')) {
+        notificacion_crear($patrocinadorId, 'aviso_admin', 'Aceptaron tu invitación', $nombre . ' aceptó unirse a tu equipo.', $url);
+    }
+    try {
+        require_once __DIR__ . '/mailer.php';
+        $correo = red11_correo_de($conn, $patrocinadorId);
+        if ($correo === '' || !function_exists('enviar_email')) return;
+        $html = plantilla_email('Aceptaron tu invitación', '<p><strong>' . htmlspecialchars($nombre, ENT_QUOTES) . '</strong> aceptó unirse a tu equipo en Arjuna.</p>', 'Ver mi equipo', $url);
+        enviar_email($patrocinadorId, $correo, $nombre . ' se unió a tu equipo en Arjuna', $html, 'red_invitacion_aceptada');
+    } catch (Throwable $e) {
+        error_log('red11_inv_avisar_aceptada: ' . $e->getMessage());
+    }
 }
 
 /** Enlace de invitación comercial (distinto del de referencia): uno vigente por patrocinador. */
@@ -496,9 +554,7 @@ function red11_inv_responder(mysqli $conn, int $usuarioId, int $invId, bool $ace
     $s->bind_param('i', $usuarioId);
     $s->execute();
     $s->close();
-    if (function_exists('notificacion_crear')) {
-        notificacion_crear($patro, 'aviso_admin', 'Aceptaron tu invitación', red_nombre_usuario($conn, $usuarioId) . ' aceptó unirse a tu equipo.', BASE_URL . '/panel/dashboard.php?action=comisiones#comisionesRed');
-    }
+    red11_inv_avisar_aceptada($conn, $patro, $usuarioId);
     return 'Ya formas parte del equipo de ' . $nombre . '.';
 }
 

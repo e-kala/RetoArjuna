@@ -21,6 +21,9 @@
       <div class="col-7"><label class="form-label small fw-semibold" for="peMonto">Monto pagado</label><div class="input-group"><span class="input-group-text">$</span><input type="number" step=".01" min="0" class="form-control" id="peMonto" name="monto" required></div><div class="form-text">Lo que de verdad pagó (no cambia el cobro).</div><div class="small mt-1" data-pe="prueba"></div></div>
       <div class="col-5" data-pe="cantidad-box"><label class="form-label small fw-semibold" for="peCantidad">Cantidad</label><input type="number" min="1" class="form-control" id="peCantidad" name="cantidad" value="1"></div>
     </div>
+    <label class="form-label small fw-semibold" for="peMetodo">Cómo pagó</label>
+    <select class="form-select mb-1" id="peMetodo" name="metodo"><option value="stripe">Tarjeta (Stripe)</option><option value="transferencia">Transferencia</option></select>
+    <div class="form-text mt-0 mb-3" data-pe="metodo-ayuda"></div>
     <label class="form-label small fw-semibold" for="peMotivo">Motivo</label>
     <input class="form-control mb-3" id="peMotivo" name="motivo" maxlength="500" required placeholder="Ej.: pagó $250 del Reto, se registró como el kit de $900">
     <div class="form-check mb-2" data-pe="avisar-box"><input class="form-check-input" type="checkbox" id="peAvisar" name="avisar" value="1" checked><label class="form-check-label small" for="peAvisar">Avisar al usuario (campanita) que ya tiene acceso a lo correcto</label></div>
@@ -47,10 +50,15 @@
         }).join('') + '</ul>' : '<div class="mt-1">Sin ofertas vigentes para este artículo.</div>') : '';
     var cambia = actual && sel.value !== actual.tipo + ':' + actual.item_id;
     $('avisar-box').hidden = !(actual && actual.estado === 'confirmado' && cambia);
+    var met = document.getElementById('peMetodo').value;
+    $('metodo-ayuda').textContent = !actual || met === actual.metodo ? '' : (met === 'transferencia'
+      ? 'Antes de guardar se revisa en Stripe: si la tarjeta sí se cobró, no se permite el cambio.'
+      : 'Quedará como pago con tarjeta, pero sin enlace a Stripe (no hay operación de Stripe ligada).');
     $('efecto').textContent = !actual ? '' : actual.estado === 'confirmado'
       ? (cambia ? 'El pago está confirmado: pierde el acceso a «' + actual.articulo + '» (si no lo tiene por otra vía) y obtiene el de lo que elijas. Las comisiones se recalculan con el mismo promotor.' : 'Solo cambia el monto; las comisiones se recalculan.')
       : 'El pago aún no está confirmado: al confirmarlo dará acceso a lo que elijas.';
   }
+  document.getElementById('peMetodo').addEventListener('change', pintar);
   function cerrarResultados() { $('resultados').innerHTML = ''; }
   function consultar(qs, alLlegar) {
     var n = ++pedido;
@@ -101,6 +109,7 @@
     $('prueba').innerHTML = enlaces.length ? enlaces.join('<br>') : '<span class="text-muted">Sin enlace de Stripe ni comprobante para verificarlo.</span>';
     document.getElementById('peMonto').value = actual.monto;
     document.getElementById('peCantidad').value = actual.cantidad || 1;
+    document.getElementById('peMetodo').value = actual.metodo || 'stripe';
     $('resumen').textContent = 'Pago #' + actual.id + ' de ' + actual.usuario + ': «' + actual.articulo + '», ' + dinero(actual.monto) + ' (' + actual.estado + ').';
     pintar();
     bootstrap.Modal.getOrCreateInstance(modal).show();

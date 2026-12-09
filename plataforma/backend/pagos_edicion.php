@@ -151,6 +151,10 @@ function pago_editar(mysqli $conn, int $pagoId, array $nuevo, int $adminId): arr
     $monto = round((float) ($nuevo['monto'] ?? -1), 2);
     $cantidad = max(1, (int) ($nuevo['cantidad'] ?? 1));
     $motivo = trim((string) ($nuevo['motivo'] ?? ''));
+    $metodoAntes = (string) $p['metodo_pago'];
+    $metodo = (string) ($nuevo['metodo'] ?? '') ?: $metodoAntes;
+    if (!in_array($metodo, ['stripe', 'transferencia'], true)) throw new RuntimeException('Elige si se pagó con tarjeta (Stripe) o por transferencia.');
+    $cambiaMetodo = $metodo !== $metodoAntes;
     if (!in_array($tipo, ['curso', 'evento', 'producto'], true) || $itemId <= 0) throw new RuntimeException('Elige el curso, evento o producto que corresponde.');
     $articulos = pagos_edicion_articulos($conn);
     if (!isset($articulos[$tipo][$itemId])) throw new RuntimeException('Ese artículo ya no existe.');
@@ -161,7 +165,8 @@ function pago_editar(mysqli $conn, int $pagoId, array $nuevo, int $adminId): arr
     $cambiaArticulo = $tipoAntes !== $tipo || $itemAntes !== $itemId;
     $cambiaMonto = abs((float) $p['monto'] - $monto) >= 0.005;
     $cantidadFinal = $tipo === 'producto' ? $cantidad : ($p['cantidad'] !== null ? (int) $p['cantidad'] : null);
-    if (!$cambiaArticulo && !$cambiaMonto && $cantidadFinal === ($p['cantidad'] !== null ? (int) $p['cantidad'] : null)) throw new RuntimeException('No hay cambios que guardar.');
+    if ($cambiaMetodo && $metodo === 'transferencia') pago_edicion_validar_no_cobrado($p);
+    if (!$cambiaArticulo && !$cambiaMonto && !$cambiaMetodo && $cantidadFinal === ($p['cantidad'] !== null ? (int) $p['cantidad'] : null)) throw new RuntimeException('No hay cambios que guardar.');
 
     $curso = $tipo === 'curso' ? $itemId : null;
     $evento = $tipo === 'evento' ? $itemId : null;
@@ -169,8 +174,8 @@ function pago_editar(mysqli $conn, int $pagoId, array $nuevo, int $adminId): arr
     $usuarioId = (int) $p['usuario_id'];
     $conn->begin_transaction();
     try {
-        $s = $conn->prepare('UPDATE pagos SET curso_id=?, evento_id=?, producto_id=?, monto=?, cantidad=? WHERE id=?');
-        $s->bind_param('iiidii', $curso, $evento, $producto, $monto, $cantidadFinal, $pagoId);
+        $s = $conn->prepare('UPDATE pagos SET curso_id=?, evento_id=?, producto_id=?, monto=?, cantidad=?, metodo_pago=? WHERE id=?');
+        $s->bind_param('iiidisi', $curso, $evento, $producto, $monto, $cantidadFinal, $metodo, $pagoId);
         $s->execute();
         $s->close();
         if ($p['estado'] === 'confirmado' && $cambiaArticulo) {
@@ -195,8 +200,8 @@ function pago_editar(mysqli $conn, int $pagoId, array $nuevo, int $adminId): arr
                 $s->close();
             }
         }
-        $antes = ['tipo' => $tipoAntes, 'item_id' => $itemAntes, 'articulo' => $articulos[$tipoAntes][$itemAntes]['nombre'] ?? null, 'monto' => (float) $p['monto'], 'cantidad' => $p['cantidad'] !== null ? (int) $p['cantidad'] : null];
-        $despues = ['tipo' => $tipo, 'item_id' => $itemId, 'articulo' => $articulos[$tipo][$itemId]['nombre'], 'monto' => $monto, 'cantidad' => $cantidadFinal];
+        $antes = ['tipo' => $tipoAntes, 'item_id' => $itemAntes, 'articulo' => $articulos[$tipoAntes][$itemAntes]['nombre'] ?? null, 'monto' => (float) $p['monto'], 'cantidad' => $p['cantidad'] !== null ? (int) $p['cantidad'] : null, 'metodo' => $metodoAntes, 'transaccion_id' => $p['transaccion_id']];
+        $despues = ['tipo' => $tipo, 'item_id' => $itemId, 'articulo' => $articulos[$tipo][$itemId]['nombre'], 'monto' => $monto, 'cantidad' => $cantidadFinal, 'metodo' => $metodo];
         $conn->commit();
     } catch (Throwable $e) {
         $conn->rollback();
@@ -225,8 +230,36 @@ function pago_editar(mysqli $conn, int $pagoId, array $nuevo, int $adminId): arr
         $s->close();
         notificacion_crear($usuarioId, 'pago_confirmado', 'Corregimos tu compra', 'Tu pago quedó registrado como «' . $despues['articulo'] . '» y ya tienes acceso.', BASE_URL . '/index.php?action=' . $tipo . '&slug=' . urlencode($slug));
     }
-    $mensaje = 'Compra corregida: ' . ($cambiaArticulo ? '«' . ($antes['articulo'] ?? '—') . '» → «' . $despues['articulo'] . '»' : '«' . $despues['articulo'] . '»') . ($cambiaMonto ? ', $' . number_format($antes['monto'], 2) . ' → $' . number_format($monto, 2) : '') . '.';
+    $mensaje = 'Compra corregida: ' . ($cambiaArticulo ? '«' . ($antes['articulo'] ?? '—') . '» → «' . $despues['articulo'] . '»' : '«' . $despues['articulo'] . '»') . ($cambiaMonto ? ', $' . number_format($antes['monto'], 2) . ' → $' . number_format($monto, 2) : '') . ($cambiaMetodo ? ', pagado con ' . pago_edicion_metodo_texto($metodoAntes) . ' → ' . pago_edicion_metodo_texto($metodo) : '') . '.';
     return ['mensaje' => $mensaje, 'aviso' => $aviso];
+}
+
+function pago_edicion_metodo_texto(string $m): string
+{
+    return $m === 'stripe' ? 'tarjeta (Stripe)' : 'transferencia';
+}
+
+/**
+ * Antes de marcar como transferencia un pago registrado con tarjeta: si Stripe
+ * sí cobró ese intento, no se permite (sería ocultar un cobro real; si además
+ * pagó por transferencia hay doble pago y toca reembolsar uno).
+ */
+function pago_edicion_validar_no_cobrado(array $p): void
+{
+    $id = trim((string) $p['transaccion_id']);
+    if (!str_starts_with($id, 'pi_')) return;
+    require_once __DIR__ . '/pagos/stripe_helper.php';
+    $llave = (($p['modo'] ?? 'live') === 'prueba' && defined('STRIPE_SECRET_KEY_PRUEBA') && config_esta_lista(STRIPE_SECRET_KEY_PRUEBA)) ? STRIPE_SECRET_KEY_PRUEBA : STRIPE_SECRET_KEY;
+    try {
+        $r = stripe_api('GET', 'payment_intents/' . rawurlencode($id) . '?expand[]=latest_charge', [], $llave);
+    } catch (Throwable $e) {
+        throw new RuntimeException('No se pudo comprobar en Stripe si este pago se cobró con tarjeta. Intenta de nuevo en un momento.');
+    }
+    if (!$r['ok'] || ($r['data']['status'] ?? '') !== 'succeeded') return;
+    $c = is_array($r['data']['latest_charge'] ?? null) ? $r['data']['latest_charge'] : [];
+    if ((int) ($c['amount_refunded'] ?? 0) >= (int) ($c['amount'] ?? 1)) return; // ya reembolsado completo
+    $tarjeta = trim(ucfirst((string) ($c['payment_method_details']['card']['brand'] ?? '')) . (isset($c['payment_method_details']['card']['last4']) ? ' •••• ' . $c['payment_method_details']['card']['last4'] : ''));
+    throw new RuntimeException('Stripe SÍ cobró este pago: $' . number_format(((int) $r['data']['amount']) / 100, 2) . ' con tarjeta' . ($tarjeta !== '' ? ' ' . $tarjeta : '') . ' el ' . date('d/m/Y H:i', (int) $r['data']['created']) . '. No se puede marcar como transferencia. Si además pagó por transferencia, hay doble pago: reembolsa uno desde Stripe.');
 }
 
 /** Últimas ediciones de un pago (para mostrar en la fila). */

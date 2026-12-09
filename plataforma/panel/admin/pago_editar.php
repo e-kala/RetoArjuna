@@ -10,7 +10,7 @@ requerir_csrf_form();
 try {
     $r = pago_editar($conn, (int) ($_POST['pago_id'] ?? 0), [
         'tipo' => $_POST['tipo'] ?? '', 'item_id' => $_POST['item_id'] ?? 0, 'monto' => $_POST['monto'] ?? -1,
-        'cantidad' => $_POST['cantidad'] ?? 1, 'motivo' => $_POST['motivo'] ?? '', 'avisar' => !empty($_POST['avisar']),
+        'cantidad' => $_POST['cantidad'] ?? 1, 'metodo' => $_POST['metodo'] ?? '', 'motivo' => $_POST['motivo'] ?? '', 'avisar' => !empty($_POST['avisar']),
     ], (int) $_SESSION['usuario_perfil_id']);
     echo json_encode(['success' => true, 'mensaje' => $r['mensaje'], 'aviso' => $r['aviso']]);
 } catch (RuntimeException $e) {

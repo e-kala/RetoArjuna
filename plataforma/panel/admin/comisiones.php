@@ -1,7 +1,9 @@
 <?php
 require_once __DIR__.'/../../backend/auth.php';require_once __DIR__.'/../../backend/comisiones.php';require_once __DIR__.'/../../backend/mailer.php';require_role('admin');requerir_csrf_form();comisiones_asegurar_esquema($conn);comisiones_liberar_vencidas($conn);$mensaje='';$error='';
 if($_SERVER['REQUEST_METHOD']==='POST')try{$accion=$_POST['accion']??'';
- if(str_starts_with($accion,'red11_')){$mensaje=red11_admin_accion($conn,$accion,$_POST,(int)$_SESSION['usuario_perfil_id']);}
+ if(in_array($accion,['pagar_retiro','rechazar_retiro'],true)&&red3_on($conn)){$s=$conn->prepare('SELECT p.usuario_id FROM comision_retiros r JOIN comision_promotores p ON p.id=r.promotor_id WHERE r.id=?');$rid=(int)($_POST['retiro_id']??0);$s->bind_param('i',$rid);$s->execute();$ru=(int)($s->get_result()->fetch_row()[0]??0);$s->close();red3_no_propio((int)$_SESSION['usuario_perfil_id'],$ru,'tu propio retiro');}
+ if(str_starts_with($accion,'red3_')){$mensaje=red3_admin_accion($conn,$accion,$_POST,(int)$_SESSION['usuario_perfil_id']);}
+ elseif(str_starts_with($accion,'red11_')){$mensaje=red11_admin_accion($conn,$accion,$_POST,(int)$_SESSION['usuario_perfil_id']);}
  elseif(str_starts_with($accion,'red_')){$mensaje=red_admin_accion($conn,$accion,$_POST,(int)$_SESSION['usuario_perfil_id']);}
  elseif(str_starts_with($accion,'plan_')||str_starts_with($accion,'v11_')){$mensaje=planes_admin_accion($conn,$accion,$_POST,(int)$_SESSION['usuario_perfil_id']);}
  elseif($accion==='venta_reembolso'){$mensaje=planes_admin_reembolso($conn,$_POST,(int)$_SESSION['usuario_perfil_id']);}
@@ -32,7 +34,7 @@ $rangosLista=red_rangos($conn);$pageTitle='Comisiones';include __DIR__.'/_header
 <div class="col-6 col-lg-3"><label class="form-label small fw-semibold" for="cRet">Retención</label><div class="input-group"><input type="number" min="0" name="dias_retencion" id="cRet" class="form-control" value="<?=$cfg['dias_retencion']?>"><span class="input-group-text">días</span></div><div class="form-text">Días que cada comisión espera, desde que se confirma el pago, antes de poder cobrarse. Colchón por reembolsos o contracargos.</div></div>
 <div class="col-6 col-lg-3"><label class="form-label small fw-semibold" for="cMin">Retiro mínimo</label><div class="input-group"><span class="input-group-text">$</span><input type="number" step=".01" min="0" name="minimo" id="cMin" class="form-control" value="<?=$cfg['minimo_retiro']?>"></div></div>
 <div class="col-12"><button class="btn btn-primary">Guardar</button></div></form></div></div></div>
-<?php if(is_file(__DIR__.'/_kit_promotor_elegibles.php'))include __DIR__.'/_kit_promotor_elegibles.php';?><?php include __DIR__.'/_comisiones_reglas_seccion.php';?><?php include __DIR__.'/_comisiones_red_seccion.php';?><?php include __DIR__.'/_comisiones_planes_seccion.php';?><?php include __DIR__.'/_comisiones_relaciones_seccion.php';?>
+<?php if(is_file(__DIR__.'/_kit_promotor_elegibles.php'))include __DIR__.'/_kit_promotor_elegibles.php';?><?php include __DIR__.'/_comisiones_reglas_seccion.php';?><?php include __DIR__.'/_comisiones_red_seccion.php';?><?php include __DIR__.'/_comisiones_planes_seccion.php';?><?php include __DIR__.'/_comisiones_relaciones_seccion.php';?><?php include __DIR__.'/_comisiones_v3_seccion.php';?>
 <?php $retPend=count(array_filter($retiros,fn($r)=>$r['estado']==='solicitado'));$retTotPend=array_sum(array_map(fn($r)=>$r['estado']==='solicitado'?(float)$r['monto']:0,$retiros));$abrirRet=in_array($_POST['accion']??'',['pagar_retiro','rechazar_retiro'],true);?>
 <div class="accordion-item"><h2 class="accordion-header"><button class="accordion-button <?=$abrirRet?'':'collapsed'?>" data-bs-toggle="collapse" data-bs-target="#ret">Retiros<?php if($retPend):?> <span class="badge bg-warning text-dark ms-2"><?=$retPend?> por pagar · $<?=number_format($retTotPend,2)?></span><?php endif;?></button></h2><div id="ret" class="accordion-collapse collapse <?=$abrirRet?'show':''?>"><div class="accordion-body">
 <div class="alert alert-light border small"><strong>Cómo funciona:</strong> la persona pide todo su saldo <em>disponible</em> (ya pasó la retención de <?=(int)$cfg['dias_retencion']?> días desde que se confirmó cada compra) cuando llega al mínimo de $<?=number_format((float)$cfg['minimo_retiro'],2)?>. Haz la transferencia SPEI y márcala como pagada con la referencia: le llega aviso y correo. Si la rechazas, el dinero vuelve a su saldo y se le avisa el motivo. En el primer retiro valida que la cuenta esté a su nombre.</div>
@@ -81,7 +83,8 @@ $rangosLista=red_rangos($conn);$pageTitle='Comisiones';include __DIR__.'/_header
     ret: ['bi-bank', 'Solicitudes de pago por SPEI'],
     pro: ['bi-person-badge', 'Rango, red y ventas de cada promotor'],
     planes: ['bi-layers', 'Arquitectura v1.1: planes por producto, tope, base sin IVA, reembolsos'],
-    relaciones: ['bi-diagram-3', 'v1.1: origen comercial, invitaciones, reparto 70/30, descuentos y becas, rangos']
+    relaciones: ['bi-diagram-3', 'v1.1: origen comercial, invitaciones, reparto 70/30, descuentos y becas, rangos'],
+    rolesv3: ['bi-shield-check', 'v3: migración de automáticos, reserva por suspensión, fondo y controversias']
   };
   var alias = { reglas: 'reg', elegibles: 'ele' };
   var rejilla = document.createElement('div');

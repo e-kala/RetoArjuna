@@ -46,6 +46,14 @@ function roles_asegurar_esquema(mysqli $conn): void
         "CREATE TABLE IF NOT EXISTS contenido_propuestas (id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, usuario_id INT UNSIGNED NOT NULL, tipo ENUM('curso','evento') NOT NULL, contenido_id INT UNSIGNED NULL, titulo VARCHAR(150) NOT NULL, descripcion MEDIUMTEXT NULL, contenido MEDIUMTEXT NULL, estado ENUM('borrador','revision','aprobado','publicado','rechazado') NOT NULL DEFAULT 'borrador', notas_revision TEXT NULL, enviado_at DATETIME NULL, revisado_por INT UNSIGNED NULL, revisado_at DATETIME NULL, publicado_por INT UNSIGNED NULL, publicado_at DATETIME NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, KEY idx_prop_estado (estado), KEY idx_prop_usuario (usuario_id), CONSTRAINT fk_prop_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios_perfil(id) ON DELETE CASCADE) $t",
     ];
     foreach ($sql as $q) if (!$conn->query($q)) throw new RuntimeException('No se pudieron preparar los roles: ' . $conn->error);
+    // v3 (DO06): acreditación verificada por función especializada.
+    $conn->query("ALTER TABLE usuario_roles ADD COLUMN IF NOT EXISTS acreditado TINYINT(1) NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS acreditacion_nota VARCHAR(255) NULL");
+}
+
+/** Con el modelo v3 encendido, un rol solo cuenta si además está acreditado (DO06). */
+function roles_v3(mysqli $conn): bool
+{
+    return function_exists('red3_on') && red3_on($conn);
 }
 
 function roles_auditar(mysqli $conn, ?int $actor, string $accion, string $entidad, ?int $id, ?string $motivo = null, $detalle = null): void
@@ -60,7 +68,7 @@ function roles_de(mysqli $conn, int $usuarioId, bool $refrescar = false): array
     if ($refrescar) unset($cache[$usuarioId]);
     if (isset($cache[$usuarioId])) return $cache[$usuarioId];
     roles_asegurar_esquema($conn);
-    $s = $conn->prepare("SELECT rol FROM usuario_roles WHERE usuario_id=? AND estado='activo'");
+    $s = $conn->prepare("SELECT rol FROM usuario_roles WHERE usuario_id=? AND estado='activo'" . (roles_v3($conn) ? ' AND acreditado=1' : ''));
     $s->bind_param('i', $usuarioId);
     $s->execute();
     $r = [];
@@ -134,16 +142,29 @@ function roles_participantes(mysqli $conn, string $tipo, int $id): array
 
 /* ───────────── Roles ───────────── */
 
-function roles_asignar(mysqli $conn, int $usuarioId, string $rol, string $estado, string $motivo, int $adminId): void
+function roles_asignar(mysqli $conn, int $usuarioId, string $rol, string $estado, string $motivo, int $adminId, ?bool $acreditado = null): void
 {
     roles_asegurar_esquema($conn);
     if (!isset(ROLES_ARJUNA[$rol])) throw new RuntimeException('Rol no válido.');
     if (!isset(ROLES_ESTADOS[$estado])) throw new RuntimeException('Estado no válido.');
     $motivo = trim($motivo);
     if ($motivo === '') throw new RuntimeException('Escribe el motivo (nombramiento, acreditación o cambio).');
+    if (roles_v3($conn)) {
+        // DO06: activar una función especializada exige acreditación verificada; DO03: nadie se nombra a sí mismo.
+        if ($estado === 'activo' && $usuarioId === $adminId) throw new RuntimeException('Otro responsable debe autorizar tu propio nombramiento.');
+        if ($estado === 'activo' && !$acreditado) {
+            $s = $conn->prepare('SELECT acreditado FROM usuario_roles WHERE usuario_id=? AND rol=?');
+            $s->bind_param('is', $usuarioId, $rol);
+            $s->execute();
+            $ya = (int) ($s->get_result()->fetch_row()[0] ?? 0);
+            $s->close();
+            if (!$ya) throw new RuntimeException('Para activar una función especializada marca que la formación y acreditación están verificadas.');
+        }
+    }
     $m = mb_substr($motivo, 0, 255);
-    $s = $conn->prepare('INSERT INTO usuario_roles (usuario_id,rol,estado,motivo,asignado_por) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE estado=VALUES(estado), motivo=VALUES(motivo), asignado_por=VALUES(asignado_por)');
-    $s->bind_param('isssi', $usuarioId, $rol, $estado, $m, $adminId);
+    $acr = $acreditado ? 1 : 0;
+    $s = $conn->prepare('INSERT INTO usuario_roles (usuario_id,rol,estado,motivo,asignado_por,acreditado,acreditacion_nota) VALUES (?,?,?,?,?,?,IF(?=1,?,NULL)) ON DUPLICATE KEY UPDATE estado=VALUES(estado), motivo=VALUES(motivo), asignado_por=VALUES(asignado_por), acreditado=GREATEST(acreditado,VALUES(acreditado)), acreditacion_nota=COALESCE(VALUES(acreditacion_nota),acreditacion_nota)');
+    $s->bind_param('isssiiis', $usuarioId, $rol, $estado, $m, $adminId, $acr, $acr, $m);
     $s->execute();
     $s->close();
     roles_de($conn, $usuarioId, true);
@@ -716,7 +737,7 @@ function roles_admin_accion(mysqli $conn, string $accion, array $d, int $adminId
         case 'rol_asignar':
             $u = $persona('usuario');
             if (!$u) throw new RuntimeException('Elige a la persona.');
-            roles_asignar($conn, $u, (string) ($d['rol'] ?? ''), (string) ($d['estado'] ?? 'activo'), (string) ($d['motivo'] ?? ''), $adminId);
+            roles_asignar($conn, $u, (string) ($d['rol'] ?? ''), (string) ($d['estado'] ?? 'activo'), (string) ($d['motivo'] ?? ''), $adminId, !empty($d['acreditado']));
             return 'Rol guardado.';
         case 'rol_facilitacion':
             $d['facilitador_id'] = $persona('facilitador');

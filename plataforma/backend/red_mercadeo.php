@@ -169,7 +169,7 @@ function red_sumar_por_correo(mysqli $conn, int $patrocinadorId, string $correo)
     if (!$u || !(int) $u['activo']) throw new RuntimeException('No hay una cuenta activa con ese correo. Pídele que se registre con tu enlace de invitación.');
     $id = (int) $u['id'];
     if ($id === $patrocinadorId) throw new RuntimeException('Ese es tu propio correo.');
-    if ($u['rol'] === 'admin') throw new RuntimeException('Esa cuenta no puede sumarse a una red.');
+    if ($u['rol'] === 'admin' && !red3_on($conn)) throw new RuntimeException('Esa cuenta no puede sumarse a una red.');
     $actual = red_patrocinador_id($conn, $id, true);
     if ($actual === $patrocinadorId) throw new RuntimeException('Esa persona ya está en tu equipo.');
     if ($actual !== null) throw new RuntimeException('Esa persona ya pertenece a otro equipo. Si crees que es un error, escríbenos y lo revisamos.');
@@ -398,7 +398,8 @@ function red_generar_niveles(mysqli $conn, string $campo, int $refId, ?array $pc
         $pct = $pcts[$nivel] ?? 0.0;
         if ($pct <= 0 || $patrocinador === (int) $base['comprador_id']) continue;
         $promotor = comisiones_obtener_o_crear_promotor($conn, $patrocinador);
-        if (($promotor['estado'] ?? '') !== 'activo') continue;
+        // v3 (DO04): el suspendido conserva su lugar; su participación queda en reserva condicional.
+        if (($promotor['estado'] ?? '') !== 'activo' && !(($promotor['estado'] ?? '') === 'suspendido' && red3_on($conn))) continue;
         if ((int) red_rango($conn, $patrocinador)['rango']['niveles'] < $nivel) continue;
         $monto = round((float) $base['monto_base'] * $pct / 100, 2);
         if ($monto <= 0) continue;

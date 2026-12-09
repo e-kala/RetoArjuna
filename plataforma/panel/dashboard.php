@@ -14,11 +14,13 @@ $usuarioPerfilId = (int) $usuario['id'];
 red_asignar_desde_cookie($conn, $usuarioPerfilId); // registro con enlace de invitación → entra a la red (una vez por sesión)
 $notificacionesNoLeidas = notificaciones_no_leidas($usuarioPerfilId);
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', array_merge(['guardar_datos_comision','solicitar_retiro_comision','red_sumar_por_correo'], RED11_ACCIONES_USUARIO), true)) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', array_merge(['guardar_datos_comision','solicitar_retiro_comision','red_sumar_por_correo'], RED11_ACCIONES_USUARIO, RED3_ACCIONES_USUARIO), true)) {
     requerir_csrf_form();$accionComision=$_POST['accion'];$promotor=comisiones_obtener_o_crear_promotor($conn,$usuarioPerfilId);$mensaje='';$errorComision='';
     try {
         if (in_array($accionComision, RED11_ACCIONES_USUARIO, true)) {
             $mensaje=red11_accion_usuario($conn,$usuarioPerfilId,$accionComision,$_POST);
+        } elseif (in_array($accionComision, RED3_ACCIONES_USUARIO, true)) {
+            $mensaje=red3_accion_usuario($conn,$usuarioPerfilId,$accionComision,$_POST);
         } elseif ($accionComision === 'red_sumar_por_correo') {
             $v11Inv=red11_flag($conn,'relaciones_v11');$nombreSumado=red_sumar_por_correo($conn,$usuarioPerfilId,(string)($_POST['correo']??''));$mensaje=$v11Inv?$nombreSumado:$nombreSumado.' ya forma parte de tu equipo.';
         } elseif ($accionComision === 'guardar_datos_comision') {

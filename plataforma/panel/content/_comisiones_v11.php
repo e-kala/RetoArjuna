@@ -46,7 +46,7 @@ $v11Recibidas = ($v11Rel && (int) ($cfg['red_activa'] ?? 0)) ? red11_inv_recibid
   </div>
   <?php if ($v11Cartera): ?>
   <div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Persona</th><th>Desde</th><th>Cómo</th><th>Modalidad</th></tr></thead><tbody>
-    <?php $v11Fuente = ['enlace' => 'Se registró con tu enlace', 'compra' => 'Compró con tu enlace o código', 'correo' => 'Invitación', 'admin' => 'Asignado por Arjuna', 'migracion' => 'Historial de tu red'];
+    <?php $v11Fuente = ['enlace' => 'Se registró con tu enlace', 'compra' => 'Compró con tu enlace o código', 'correo' => 'Invitación', 'admin' => 'Asignado por Arjuna', 'migracion' => 'Historial de tu red', 'regalo' => 'Recibió un regalo tuyo'];
     foreach ($v11Cartera as $c): $correo = (string) $c['email_cache']; $at = strpos($correo, '@'); $mask = $at > 1 ? mb_substr($correo, 0, 2) . '•••' . mb_substr($correo, $at) : ''; ?>
       <tr><td><?= $v11H($c['username_cache']) ?><div class="small text-muted"><?= $v11H($mask) ?></div></td><td class="small"><?= $v11H(date('d/m/Y', strtotime((string) $c['created_at']))) ?></td><td class="small"><?= $v11H($v11Fuente[$c['fuente']] ?? $c['fuente']) ?><?= $c['estado'] === 'revision' ? ' <span class="badge bg-warning text-dark">en revisión</span>' : '' ?></td><td class="small"><?= $c['modalidad'] === 'remunerada' ? 'Remunerada' : 'Voluntaria' ?></td></tr>
     <?php endforeach; ?>

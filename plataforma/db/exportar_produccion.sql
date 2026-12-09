@@ -3218,3 +3218,17 @@ CREATE TABLE IF NOT EXISTS `contenido_propuestas` (
   CONSTRAINT `fk_prop_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 ;
+
+-- Roles Arjuna v3.0.1 (wireframe 2026-12-09) — backend/red_v3.php y backend/roles_arjuna.php. Interruptor comision_config.red_v3 apagado por defecto.
+ALTER TABLE comision_config ADD COLUMN IF NOT EXISTS red_v3 TINYINT(1) NOT NULL DEFAULT 0;
+ALTER TABLE comisiones MODIFY estado ENUM('esperando_pago','pendiente','disponible','solicitada','pagada','cancelada','reserva','fondo','controversia') NOT NULL DEFAULT 'esperando_pago';
+ALTER TABLE comisiones ADD COLUMN IF NOT EXISTS controversia_motivo VARCHAR(255) NULL, ADD COLUMN IF NOT EXISTS dividida_de_id BIGINT UNSIGNED NULL;
+ALTER TABLE comision_origenes MODIFY fuente ENUM('enlace','compra','correo','admin','migracion','regalo') NOT NULL DEFAULT 'enlace';
+ALTER TABLE red_invitaciones MODIFY tipo ENUM('correo','enlace','vinculo') NOT NULL DEFAULT 'correo';
+ALTER TABLE red_patrocinios MODIFY origen ENUM('enlace','correo','admin','vinculo') NOT NULL DEFAULT 'enlace';
+ALTER TABLE red_patrocinios_historial MODIFY origen ENUM('enlace','correo','admin','vinculo') NOT NULL;
+ALTER TABLE comision_promotores ADD COLUMN IF NOT EXISTS migracion VARCHAR(30) NULL;
+CREATE TABLE IF NOT EXISTS promotor_orientacion (promotor_id INT UNSIGNED NOT NULL, tema TINYINT UNSIGNED NOT NULL, completado_at DATETIME NOT NULL, PRIMARY KEY (promotor_id,tema), CONSTRAINT fk_orient_promotor FOREIGN KEY (promotor_id) REFERENCES comision_promotores(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS promotor_mentores_seguidos (usuario_id INT UNSIGNED NOT NULL, mentor_id INT UNSIGNED NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (usuario_id,mentor_id), KEY idx_seguidos_mentor (mentor_id), CONSTRAINT fk_seguidos_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios_perfil(id) ON DELETE CASCADE, CONSTRAINT fk_seguidos_mentor FOREIGN KEY (mentor_id) REFERENCES usuarios_perfil(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS comision_fondo (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, comision_id BIGINT UNSIGNED NOT NULL, promotor_id INT UNSIGNED NOT NULL, monto DECIMAL(10,2) NOT NULL, motivo VARCHAR(255) NOT NULL, admin_id INT UNSIGNED NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY uq_fondo_comision (comision_id), KEY idx_fondo_promotor (promotor_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+ALTER TABLE usuario_roles ADD COLUMN IF NOT EXISTS acreditado TINYINT(1) NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS acreditacion_nota VARCHAR(255) NULL;

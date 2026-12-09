@@ -186,7 +186,7 @@ $miCalificacion = $usuario ? obtener_calificacion_usuario($usuario['id'], $curso
 // cada tipo de descuento activo, más "acceso" si aplica, para que el
 // estudiante elija cuál usar al generar su enlace. El estado de cada opción
 // siempre se lee fresco de `regalos`, nunca se recalcula aparte.
-$regaloConfig = $tieneAcceso ? regalo_configuracion_publica($cursoId, null) : null;
+$regaloConfig = regalo_puede_regalar($usuario ? (int) $usuario['id'] : null, $cursoId, null, (bool) $tieneAcceso) ? regalo_configuracion_publica($cursoId, null) : null;
 $regaloOpciones = $regaloConfig && $usuario ? regalo_opciones_usuario($regaloConfig, $usuario['id']) : [];
 $regaloMisEnlaces = $regaloConfig && $usuario ? regalos_generados_por($usuario['id'], $regaloConfig['id']) : [];
 

@@ -202,7 +202,7 @@ $puedeCalificar = $usuario && usuario_puede_calificar_evento($usuario['id'], $ev
 $miCalificacion = $usuario ? obtener_calificacion_usuario($usuario['id'], null, $eventoId) : null;
 
 // Prestaciones y regalos — ver curso_detalle.php para el criterio completo.
-$regaloConfig = $inscrito ? regalo_configuracion_publica(null, $eventoId) : null;
+$regaloConfig = regalo_puede_regalar($usuario ? (int) $usuario['id'] : null, null, $eventoId, (bool) $inscrito) ? regalo_configuracion_publica(null, $eventoId) : null;
 $regaloOpciones = $regaloConfig && $usuario ? regalo_opciones_usuario($regaloConfig, $usuario['id']) : [];
 $regaloMisEnlaces = $regaloConfig && $usuario ? regalos_generados_por($usuario['id'], $regaloConfig['id']) : [];
 

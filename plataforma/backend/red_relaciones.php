@@ -109,6 +109,7 @@ function red11_asegurar_esquema(mysqli $conn): void
         $conn->query("UPDATE comision_promotores SET terminos_version='legado' WHERE terminos_version IS NULL");
         $conn->query("UPDATE comision_promotores SET estado='suspendido' WHERE estado='bloqueado'");
     }
+    red3_asegurar_esquema($conn);
 }
 
 function red11_cfg(mysqli $conn): array
@@ -266,12 +267,20 @@ function red11_cambiar_estado_promotor(mysqli $conn, int $promotorId, string $es
     $antes = $s->get_result()->fetch_row()[0] ?? null;
     $s->close();
     if ($antes === null) throw new RuntimeException('No existe ese promotor.');
+    if (red3_on($conn)) {
+        red3_no_propio($adminId, red3_usuario_de_promotor($conn, $promotorId), 'cambios comerciales a tu favor');
+        if ($estado === 'activo' && in_array($antes, ['invitado', 'retirado'], true)) throw new RuntimeException('El alta comercial corresponde a la aceptación voluntaria de la persona, no al administrador.');
+    }
     $m = mb_substr($motivo, 0, 255);
     $s = $conn->prepare('UPDATE comision_promotores SET estado=?, estado_motivo=?, estado_cambiado_por=?, estado_cambiado_at=NOW() WHERE id=?');
     $s->bind_param('ssii', $estado, $m, $adminId, $promotorId);
     $s->execute();
     $s->close();
     comisiones_auditar($conn, $adminId, 'promotor_estado', 'comision_promotores', $promotorId, $motivo, ['antes' => $antes, 'despues' => $estado]);
+    if (red3_on($conn) && in_array($antes, ['suspendido', 'bloqueado'], true) && $estado === 'activo') {
+        $n = red3_reserva_a_retencion($conn, $promotorId);
+        if ($n) comisiones_auditar($conn, $adminId, 'reserva_a_retencion', 'comision_promotores', $promotorId, $motivo, ['movimientos' => $n]);
+    }
 }
 
 /* ───────────── Rango mínimo con motivo y vencimiento ───────────── */
@@ -279,6 +288,7 @@ function red11_cambiar_estado_promotor(mysqli $conn, int $promotorId, string $es
 function red11_rango_minimo(mysqli $conn, int $promotorId, ?int $rangoId, string $motivo, ?string $vence, int $adminId): void
 {
     $motivo = trim($motivo);
+    if (red3_on($conn)) red3_no_propio($adminId, red3_usuario_de_promotor($conn, $promotorId), 'tu propio rango mínimo');
     if ($rangoId && $motivo === '') throw new RuntimeException('Escribe el motivo del rango mínimo.');
     $venceDt = null;
     if ($rangoId && $vence) {
@@ -317,7 +327,7 @@ function red11_inv_impedimento(mysqli $conn, int $patrocinadorId, int $invitadoI
     $u = $s->get_result()->fetch_assoc();
     $s->close();
     if (!$u || !(int) $u['activo']) return 'sin_cuenta';
-    if ($u['rol'] === 'admin') return 'admin';
+    if ($u['rol'] === 'admin' && !red3_on($conn)) return 'admin';
     if (red_patrocinador_id($conn, $invitadoId, true) !== null) return 'ya_tiene_equipo';
     if (red_es_ancestro($conn, $invitadoId, $patrocinadorId)) return 'ciclo';
     return '';
@@ -641,6 +651,11 @@ function comisiones_atribucion(mysqli $conn, int $compradorId, string $tipo, int
         $origenElegible = $origen['modalidad'] === 'remunerada' && red11_promotor_elegible($origenProm);
         $origenSuspendido = $origen['modalidad'] === 'remunerada' && $origenProm && in_array($origenProm['estado'], ['suspendido', 'bloqueado'], true);
     }
+    // v3 (DO04): el origen suspendido sigue participando; lo que genere queda en reserva condicional.
+    if ($origenSuspendido && red3_on($conn)) {
+        $origenElegible = true;
+        $origenSuspendido = false;
+    }
     $vendedorElegible = red11_promotor_elegible($vendedor);
     $det = ['via' => $via, 'origen_usuario_id' => $origen ? (int) $origen['referente_id'] : null, 'origen_modalidad' => $origen['modalidad'] ?? null, 'origen_estado' => $origenProm['estado'] ?? null, 'vendedor_usuario_id' => $vendedor ? (int) $vendedor['usuario_id'] : null];
     $mismo = $vendedor && $origenProm && (int) $vendedor['id'] === (int) $origenProm['id'];
@@ -956,6 +971,7 @@ function red11_admin_accion(mysqli $conn, string $accion, array $post, int $admi
             $ref = red_resolver_usuario($conn, $texto);
             if (!$ref) throw new RuntimeException('No encontramos a «' . $texto . '».');
             if ($ref === $usuarioId) throw new RuntimeException('Nadie puede ser su propio origen.');
+            if (red3_on($conn) && $ref === $adminId && (!$actual || (int) $actual['referente_id'] !== $ref)) throw new RuntimeException('Conflicto de interés: otro administrador debe aprobar una atribución a tu favor.');
             $modalidad = ($post['modalidad'] ?? '') === 'remunerada' ? 'remunerada' : 'voluntaria';
             $estado = ($post['estado'] ?? '') === 'revision' ? 'revision' : 'vigente';
             $ev = mb_substr($motivo, 0, 255);
@@ -1052,3 +1068,5 @@ function red11_reparto_reaplicar(mysqli $conn, int $pagoId, string $eleccion): v
     $s->execute();
     $s->close();
 }
+
+require_once __DIR__ . '/red_v3.php';

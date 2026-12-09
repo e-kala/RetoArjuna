@@ -338,5 +338,5 @@ function comisiones_cancelar_transaccion(mysqli $conn, string $transaccionId): v
 
 function comisiones_liberar_vencidas(mysqli $conn, ?int $promotorId=null): void
 {
-    comisiones_asegurar_esquema($conn);if($promotorId){$s=$conn->prepare("UPDATE comisiones SET estado='disponible' WHERE promotor_id=? AND estado='pendiente' AND disponible_at<=NOW()");$s->bind_param('i',$promotorId);$s->execute();$s->close();}else{$conn->query("UPDATE comisiones SET estado='disponible' WHERE estado='pendiente' AND disponible_at<=NOW()");}
+    comisiones_asegurar_esquema($conn);if(function_exists('red3_aplicar_reserva'))red3_aplicar_reserva($conn,$promotorId);if($promotorId){$s=$conn->prepare("UPDATE comisiones SET estado='disponible' WHERE promotor_id=? AND estado='pendiente' AND disponible_at<=NOW()");$s->bind_param('i',$promotorId);$s->execute();$s->close();}else{$conn->query("UPDATE comisiones SET estado='disponible' WHERE estado='pendiente' AND disponible_at<=NOW()");}
 }

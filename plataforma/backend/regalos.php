@@ -297,6 +297,7 @@ function regalo_aceptar_gratis(array $regalo, int $usuarioId): array
     $stmt->bind_param('i', $regalo['id']);
     $stmt->execute();
     $stmt->close();
+    regalo_registrar_origen($regalo, $usuarioId);
 
     return ['success' => true];
 }
@@ -321,6 +322,7 @@ function regalo_aceptar_descuento(array $regalo, int $usuarioId): array
     $stmt->bind_param('i', $regalo['id']);
     $stmt->execute();
     $stmt->close();
+    regalo_registrar_origen($regalo, $usuarioId);
 
     return ['success' => true];
 }
@@ -376,4 +378,33 @@ function regalo_avisar_elegibles(array $config, bool $enviar = false): array
         }
     }
     return ['elegibles' => count($elegibles), 'ya_avisados' => count($elegibles) - count($pendientes), 'enviados' => $enviados, 'enlace' => $enlace, 'titulo' => (string) $item['titulo']];
+}
+
+/** v3 (DO02): aceptar un regalo registra quién te presentó Arjuna (voluntario o remunerado), sin comisión ni alta comercial. */
+function regalo_registrar_origen(array $regalo, int $usuarioId): void
+{
+    global $conn;
+    try {
+        if (!function_exists('red3_regalo_origen')) require_once __DIR__ . '/comisiones.php';
+        red3_regalo_origen($conn, $regalo, $usuarioId);
+    } catch (Throwable $e) {
+        error_log('regalo_registrar_origen: ' . $e->getMessage());
+    }
+}
+
+/**
+ * ¿Puede este usuario regalar el curso/evento? Sin el modelo v3: quien tiene acceso.
+ * Con v3 (DO02): promotor(a) activo(a) aunque no lo haya adquirido, o quien lo adquirió.
+ */
+function regalo_puede_regalar(?int $usuarioId, ?int $cursoId, ?int $eventoId, bool $tieneAcceso): bool
+{
+    global $conn;
+    if (!$usuarioId) return false;
+    try {
+        if (!function_exists('red3_puede_regalar')) require_once __DIR__ . '/comisiones.php';
+        return red3_puede_regalar($conn, $usuarioId, $cursoId, $eventoId, $tieneAcceso);
+    } catch (Throwable $e) {
+        error_log('regalo_puede_regalar: ' . $e->getMessage());
+        return $tieneAcceso;
+    }
 }

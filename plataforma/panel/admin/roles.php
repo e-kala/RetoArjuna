@@ -62,13 +62,14 @@ include __DIR__ . '/_header.php';
 
 <div class="tab-pane fade <?= $tab === 'roles' ? 'show active' : '' ?>" id="t-roles" role="tabpanel">
   <button type="button" class="btn btn-sm btn-dark mb-2" data-rol-modal="rolModal" data-valores="<?= $h(json_encode(['estado' => 'activo'])) ?>"><i class="bi bi-plus-lg"></i> Asignar rol</button>
-  <div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Persona</th><th>Rol</th><th>Estado</th><th>Motivo</th><th>Asignó</th><th></th></tr></thead><tbody>
-  <?php if (!$roles): ?><tr><td colspan="6" class="text-muted small">Nadie tiene roles todavía.</td></tr><?php endif; ?>
+  <div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Persona</th><th>Rol</th><th>Estado</th><th>Acreditación</th><th>Motivo</th><th>Asignó</th><th></th></tr></thead><tbody>
+  <?php if (!$roles): ?><tr><td colspan="7" class="text-muted small">Nadie tiene roles todavía.</td></tr><?php endif; ?>
   <?php foreach ($roles as $r): ?>
     <tr><td><?= $h($r['username_cache']) ?><br><small class="text-muted"><?= $h($r['email_cache']) ?></small></td><td><?= $h(ROLES_ARJUNA[$r['rol']]) ?></td>
       <td><span class="badge <?= ['activo' => 'bg-success', 'invitado' => 'bg-warning text-dark', 'suspendido' => 'bg-danger', 'retirado' => 'bg-secondary'][$r['estado']] ?>"><?= ROLES_ESTADOS[$r['estado']] ?></span></td>
+      <td><?= (int) ($r['acreditado'] ?? 0) ? '<span class="badge bg-success">Verificada</span>' : '<span class="badge bg-light text-dark border">Pendiente</span>' ?></td>
       <td class="small"><?= $h($r['motivo']) ?></td><td class="small"><?= $h($r['asignador']) ?> · <?= $f($r['updated_at']) ?></td>
-      <td class="text-end"><button type="button" class="btn btn-sm btn-outline-secondary" data-rol-modal="rolModal" data-valores="<?= $h(json_encode(['usuario' => $r['email_cache'] ?: $r['username_cache'], 'rol' => $r['rol'], 'estado' => $r['estado']], JSON_UNESCAPED_UNICODE)) ?>">Cambiar</button></td></tr>
+      <td class="text-end"><button type="button" class="btn btn-sm btn-outline-secondary" data-rol-modal="rolModal" data-valores="<?= $h(json_encode(['usuario' => $r['email_cache'] ?: $r['username_cache'], 'rol' => $r['rol'], 'estado' => $r['estado'], 'acreditado' => (int) ($r['acreditado'] ?? 0)], JSON_UNESCAPED_UNICODE)) ?>">Cambiar</button></td></tr>
   <?php endforeach; ?>
   </tbody></table></div>
 </div>
@@ -91,6 +92,14 @@ include __DIR__ . '/_header.php';
 </div>
 
 <div class="tab-pane fade <?= $tab === 'comercial' ? 'show active' : '' ?>" id="t-comercial" role="tabpanel">
+<?php if (function_exists('red3_on') && red3_on($conn)): $seg = $conn->query('SELECT u.username_cache promotor, GROUP_CONCAT(m.username_cache ORDER BY m.username_cache SEPARATOR ", ") mentores, pu.username_cache patrocinador FROM promotor_mentores_seguidos f JOIN usuarios_perfil u ON u.id=f.usuario_id JOIN usuarios_perfil m ON m.id=f.mentor_id LEFT JOIN red_patrocinios rp ON rp.usuario_id=u.id LEFT JOIN usuarios_perfil pu ON pu.id=rp.patrocinador_id GROUP BY f.usuario_id ORDER BY u.username_cache')->fetch_all(MYSQLI_ASSOC); ?>
+  <div class="alert alert-light border small"><strong>Modelo v3:</strong> el seguimiento a mentores de promotores es opcional y no exclusivo; cada promotor(a) lo gestiona desde «Promueve y gana». No se exige mentor principal y seguir a alguien no crea patrocinio.</div>
+  <div class="table-responsive mb-4"><table class="table table-sm align-middle"><thead><tr><th>Promotor(a)</th><th>Mentores que sigue</th><th>Patrocinador comercial</th></tr></thead><tbody>
+  <?php if (!$seg): ?><tr><td colspan="3" class="text-muted small">Nadie sigue todavía a un(a) mentor(a) de promotores.</td></tr><?php endif; ?>
+  <?php foreach ($seg as $x): ?><tr><td><?= $h($x['promotor']) ?></td><td><?= $h($x['mentores']) ?></td><td><?= $h($x['patrocinador'] ?: 'Raíz independiente') ?></td></tr><?php endforeach; ?>
+  </tbody></table></div>
+  <h3 class="h6">Asignaciones anteriores (v1.1)</h3>
+<?php endif; ?>
   <p class="small text-muted">Un(a) responsable vigente por promotor(a); puede coincidir con su patrocinador(a). Cambiarlo no altera la red ni las comisiones. Líderes pioneros sin asignación: regístralos como excepción documentada. <?= $sinMentorCom ? '<strong>' . $sinMentorCom . ' promotor(es) activo(s) sin responsable.</strong>' : '' ?></p>
   <button type="button" class="btn btn-sm btn-dark mb-2" data-rol-modal="mcModal"><i class="bi bi-plus-lg"></i> Asignar mentoría comercial</button>
   <div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Promotor(a)</th><th>Mentor(a) de promotores</th><th>Desde</th><th>Motivo</th><th>Estado</th><th></th></tr></thead><tbody>
@@ -143,7 +152,9 @@ include __DIR__ . '/_header.php';
   <div class="modal-body"><?= $campoPersona('usuario', 'Persona') ?>
     <div class="row g-2 mb-2"><div class="col-7"><label class="form-label small fw-semibold w-100">Rol<select class="form-select" name="rol"><?php foreach (ROLES_ARJUNA as $k => $t): ?><option value="<?= $k ?>"><?= $t ?></option><?php endforeach; ?></select></label></div>
       <div class="col-5"><label class="form-label small fw-semibold w-100">Estado<select class="form-select" name="estado"><?php foreach (ROLES_ESTADOS as $k => $t): ?><option value="<?= $k ?>"><?= $t ?></option><?php endforeach; ?></select></label></div></div>
+    <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="acreditado" value="1" id="rolAcreditado"><label class="form-check-label small" for="rolAcreditado">Formación y acreditación verificadas por Academia Arjuna</label></div>
     <label class="form-label small fw-semibold w-100">Motivo (nombramiento, acreditación, cambio)<input class="form-control" name="motivo" required maxlength="255"></label>
+    <?php if (function_exists('red3_on') && red3_on($conn)): ?><p class="small text-muted mb-0">Para activar una función especializada se requiere acreditación verificada. Nadie puede nombrarse a sí mismo(a).</p><?php endif; ?>
   </div>
   <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-dark">Guardar</button></div>
 </form></div></div>
@@ -195,7 +206,7 @@ include __DIR__ . '/_header.php';
     var m = document.getElementById(b.getAttribute('data-rol-modal')), f = m.querySelector('form');
     f.reset(); if (pc && f.contains(pc)) pc.dispatchEvent(new Event('change'));
     var v = b.getAttribute('data-valores') ? JSON.parse(b.getAttribute('data-valores')) : {};
-    Object.keys(v).forEach(function (k) { if (f.elements[k]) f.elements[k].value = v[k]; });
+    Object.keys(v).forEach(function (k) { var el = f.elements[k]; if (!el) return; if (el.type === 'checkbox') el.checked = !!Number(v[k]); else el.value = v[k]; });
     bootstrap.Modal.getOrCreateInstance(m).show();
   });
 })();

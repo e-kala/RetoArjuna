@@ -1,0 +1,566 @@
+<?php
+/**
+ * Red Arjuna · Wireframe de roles v3.0.1 (decisiones DO01–DO06).
+ *
+ * Todo vive detrás de comision_config.red_v3 (apagado por defecto). Con el
+ * interruptor apagado nada de este archivo cambia el comportamiento previo.
+ *
+ *  DO01  Alta voluntaria al aceptar términos (ya existía en v1.1) + orientación
+ *        básica obligatoria posterior (4 temas) y formación continua voluntaria.
+ *  DO02  Regala ≠ Promueve y gana: regular regala lo que adquirió (sin comisión);
+ *        promotor activo regala lo habilitado sin haberlo comprado. Aceptar un
+ *        regalo registra el origen (voluntario/remunerado) sin sobrescribir.
+ *        Migración: retira la condición comercial de perfiles automáticos sin red
+ *        y conserva saldos, compras e historial.
+ *  DO03  Un administrador también puede ser promotor; nunca resuelve beneficios
+ *        propios (retiros, estado, origen, rango mínimo, rol, reserva, controversia).
+ *  DO04  Suspensión: lo anterior se conserva; las participaciones elegibles
+ *        generadas durante la suspensión van a «reserva condicional». Reincorporar
+ *        → retención ordinaria; plazo vencido → Fondo de Incentivos y Desarrollo.
+ *        Controversias: se retiene solo el importe identificado.
+ *  DO05  Raíces libres; se pueden seguir varios mentores de promotores sin
+ *        patrocinio. Vinculación de raíz con consentimiento mutuo y anticiclos.
+ *  DO06  Roles especializados con acreditación verificada; nadie se nombra a sí mismo.
+ */
+
+const RED3_ORIENTACION = [
+    ['Conoce Academia Arjuna y sus productos', 'Identifica los cursos, eventos y membresías elegibles. Ofrece información exacta de contenidos, precios y condiciones. No prometas resultados personales ni económicos.'],
+    ['Condiciones, comisiones y responsabilidades', 'Las comisiones proceden de cobros reales, conforme al plan y la atribución. No hay pago por reclutar ni por compras propias. La membresía no es requisito.'],
+    ['Cómo regalar y compartir con respeto', 'Regala solo contenidos habilitados y dentro de los cupos. Como promotor(a) activo(a) no necesitas haberlos adquirido. No prometas comisión por un regalo: las compras futuras elegibles siguen el origen.'],
+    ['Cartera, equipo y buenas prácticas comerciales', 'Cartera y patrocinio son relaciones diferentes. Puedes aprender con varios mentores, participar de forma independiente y vincularte por consentimiento. Respeta la privacidad y la elección del cliente.'],
+];
+
+const RED3_REGALO_TUTORIAL = [
+    ['Elige qué regalar', 'Puedes regalar acceso completo o un descuento, según lo que esté habilitado y los cupos disponibles.'],
+    ['Genera tu enlace', 'Cada enlace tiene sus condiciones y vigencia. Generar el enlace no genera comisión.'],
+    ['Comparte con alguien', 'La persona decide si acepta; puede iniciar sesión o crear su cuenta Arjuna. Si ya alguien le presentó Arjuna, eso no cambia.'],
+    ['Consulta el estado', 'Como usuario(a) regular tu recomendación es voluntaria y no genera comisiones. Como promotor(a) activo(a), las compras futuras elegibles de esa persona pueden beneficiarte según el origen y el plan.'],
+];
+
+function red3_asegurar_esquema(mysqli $conn): void
+{
+    static $listo = false;
+    if ($listo) return;
+    $listo = true;
+    $t = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+    $sql = [
+        "ALTER TABLE comision_config ADD COLUMN IF NOT EXISTS red_v3 TINYINT(1) NOT NULL DEFAULT 0",
+        "ALTER TABLE comisiones MODIFY estado ENUM('esperando_pago','pendiente','disponible','solicitada','pagada','cancelada','reserva','fondo','controversia') NOT NULL DEFAULT 'esperando_pago'",
+        "ALTER TABLE comisiones ADD COLUMN IF NOT EXISTS controversia_motivo VARCHAR(255) NULL, ADD COLUMN IF NOT EXISTS dividida_de_id BIGINT UNSIGNED NULL",
+        "ALTER TABLE comision_origenes MODIFY fuente ENUM('enlace','compra','correo','admin','migracion','regalo') NOT NULL DEFAULT 'enlace'",
+        "ALTER TABLE red_invitaciones MODIFY tipo ENUM('correo','enlace','vinculo') NOT NULL DEFAULT 'correo'",
+        "ALTER TABLE red_patrocinios MODIFY origen ENUM('enlace','correo','admin','vinculo') NOT NULL DEFAULT 'enlace'",
+        "ALTER TABLE red_patrocinios_historial MODIFY origen ENUM('enlace','correo','admin','vinculo') NOT NULL",
+        "ALTER TABLE comision_promotores ADD COLUMN IF NOT EXISTS migracion VARCHAR(30) NULL",
+        "CREATE TABLE IF NOT EXISTS promotor_orientacion (promotor_id INT UNSIGNED NOT NULL, tema TINYINT UNSIGNED NOT NULL, completado_at DATETIME NOT NULL, PRIMARY KEY (promotor_id,tema), CONSTRAINT fk_orient_promotor FOREIGN KEY (promotor_id) REFERENCES comision_promotores(id) ON DELETE CASCADE) $t",
+        "CREATE TABLE IF NOT EXISTS promotor_mentores_seguidos (usuario_id INT UNSIGNED NOT NULL, mentor_id INT UNSIGNED NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (usuario_id,mentor_id), KEY idx_seguidos_mentor (mentor_id), CONSTRAINT fk_seguidos_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios_perfil(id) ON DELETE CASCADE, CONSTRAINT fk_seguidos_mentor FOREIGN KEY (mentor_id) REFERENCES usuarios_perfil(id) ON DELETE CASCADE) $t",
+        "CREATE TABLE IF NOT EXISTS comision_fondo (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, comision_id BIGINT UNSIGNED NOT NULL, promotor_id INT UNSIGNED NOT NULL, monto DECIMAL(10,2) NOT NULL, motivo VARCHAR(255) NOT NULL, admin_id INT UNSIGNED NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY uq_fondo_comision (comision_id), KEY idx_fondo_promotor (promotor_id)) $t",
+    ];
+    foreach ($sql as $q) $conn->query($q);
+}
+
+function red3_on(mysqli $conn): bool
+{
+    return red11_flag($conn, 'red_v3');
+}
+
+function red3_es_admin(mysqli $conn, int $usuarioId): bool
+{
+    $s = $conn->prepare('SELECT rol FROM usuarios_perfil WHERE id=?');
+    $s->bind_param('i', $usuarioId);
+    $s->execute();
+    $r = (string) ($s->get_result()->fetch_row()[0] ?? '');
+    $s->close();
+    return $r === 'admin';
+}
+
+/** DO03: nadie resuelve beneficios propios. */
+function red3_no_propio(int $adminId, int $beneficiarioUsuarioId, string $que): void
+{
+    if ($adminId > 0 && $adminId === $beneficiarioUsuarioId) {
+        throw new RuntimeException('Conflicto de interés: otro administrador debe resolver ' . $que . '.');
+    }
+}
+
+function red3_usuario_de_promotor(mysqli $conn, int $promotorId): int
+{
+    $s = $conn->prepare('SELECT usuario_id FROM comision_promotores WHERE id=?');
+    $s->bind_param('i', $promotorId);
+    $s->execute();
+    $u = (int) ($s->get_result()->fetch_row()[0] ?? 0);
+    $s->close();
+    return $u;
+}
+
+function red3_promotor_activo(?array $p): bool
+{
+    return $p && ($p['estado'] ?? '') === 'activo' && $p['terminos_version'] !== null;
+}
+
+function red3_avisar(int $usuarioId, string $titulo, string $mensaje, string $url, string $tipoCorreo = ''): void
+{
+    global $conn;
+    if (function_exists('notificacion_crear')) notificacion_crear($usuarioId, 'aviso_admin', $titulo, $mensaje, $url);
+    if ($tipoCorreo === '') return;
+    try {
+        require_once __DIR__ . '/mailer.php';
+        $correo = red11_correo_de($conn, $usuarioId);
+        if ($correo !== '' && function_exists('enviar_email')) {
+            enviar_email($usuarioId, $correo, $titulo, plantilla_email($titulo, '<p>' . htmlspecialchars($mensaje, ENT_QUOTES) . '</p>', 'Abrir Arjuna', $url), $tipoCorreo);
+        }
+    } catch (Throwable $e) {
+        error_log('red3_avisar: ' . $e->getMessage());
+    }
+}
+
+/* ───────────── DO01 · Orientación y formación continua ───────────── */
+
+function red3_orientacion(mysqli $conn, int $promotorId): array
+{
+    $s = $conn->prepare('SELECT tema, completado_at FROM promotor_orientacion WHERE promotor_id=?');
+    $s->bind_param('i', $promotorId);
+    $s->execute();
+    $out = [];
+    foreach ($s->get_result() as $r) $out[(int) $r['tema']] = $r['completado_at'];
+    $s->close();
+    return $out;
+}
+
+function red3_orientacion_completar(mysqli $conn, int $usuarioId, int $tema, bool $confirmo): void
+{
+    $p = red11_promotor_por_usuario($conn, $usuarioId);
+    if (!red3_promotor_activo($p)) throw new RuntimeException('La orientación es para promotores activos.');
+    if (!isset(RED3_ORIENTACION[$tema])) throw new RuntimeException('Tema no válido.');
+    if (!$confirmo) throw new RuntimeException('Confirma que revisaste la orientación.');
+    $s = $conn->prepare('INSERT IGNORE INTO promotor_orientacion (promotor_id,tema,completado_at) VALUES (?,?,NOW())');
+    $s->bind_param('ii', $p['id'], $tema);
+    $s->execute();
+    $nuevo = $s->affected_rows > 0;
+    $s->close();
+    if ($nuevo) comisiones_auditar($conn, $usuarioId, 'orientacion_completada', 'comision_promotores', (int) $p['id'], null, ['tema' => RED3_ORIENTACION[$tema][0]]);
+}
+
+/** Mentores de promotores acreditados y activos (DO05/DO06). */
+function red3_mentores_promotores(mysqli $conn, int $excluir = 0): array
+{
+    $r = $conn->query("SHOW TABLES LIKE 'usuario_roles'")->fetch_row();
+    if (!$r) return [];
+    $s = $conn->prepare("SELECT u.id, u.username_cache nombre FROM usuario_roles r JOIN usuarios_perfil u ON u.id=r.usuario_id WHERE r.rol='mentor_promotores' AND r.estado='activo' AND r.acreditado=1 AND u.id<>? ORDER BY u.username_cache");
+    $s->bind_param('i', $excluir);
+    $s->execute();
+    $f = $s->get_result()->fetch_all(MYSQLI_ASSOC);
+    $s->close();
+    return $f;
+}
+
+function red3_seguidos(mysqli $conn, int $usuarioId): array
+{
+    $s = $conn->prepare('SELECT mentor_id FROM promotor_mentores_seguidos WHERE usuario_id=?');
+    $s->bind_param('i', $usuarioId);
+    $s->execute();
+    $ids = array_map('intval', array_column($s->get_result()->fetch_all(MYSQLI_ASSOC), 'mentor_id'));
+    $s->close();
+    return $ids;
+}
+
+function red3_seguidores(mysqli $conn, int $mentorId): array
+{
+    $s = $conn->prepare('SELECT u.id, u.username_cache nombre, p.id promotor_id, rp.patrocinador_id FROM promotor_mentores_seguidos f JOIN usuarios_perfil u ON u.id=f.usuario_id LEFT JOIN comision_promotores p ON p.usuario_id=u.id LEFT JOIN red_patrocinios rp ON rp.usuario_id=u.id WHERE f.mentor_id=? ORDER BY u.username_cache');
+    $s->bind_param('i', $mentorId);
+    $s->execute();
+    $f = $s->get_result()->fetch_all(MYSQLI_ASSOC);
+    $s->close();
+    foreach ($f as &$x) $x['orientacion'] = $x['promotor_id'] ? count(red3_orientacion($conn, (int) $x['promotor_id'])) : 0;
+    return $f;
+}
+
+function red3_seguir_mentor(mysqli $conn, int $usuarioId, int $mentorId): string
+{
+    if (!red3_promotor_activo(red11_promotor_por_usuario($conn, $usuarioId))) throw new RuntimeException('Necesitas ser promotor(a) activo(a).');
+    if (in_array($mentorId, red3_seguidos($conn, $usuarioId), true)) {
+        $s = $conn->prepare('DELETE FROM promotor_mentores_seguidos WHERE usuario_id=? AND mentor_id=?');
+        $s->bind_param('ii', $usuarioId, $mentorId);
+        $s->execute();
+        $s->close();
+        comisiones_auditar($conn, $usuarioId, 'mentor_dejar', 'usuarios_perfil', $mentorId, null, null);
+        return 'Dejaste de seguir a ' . red_nombre_usuario($conn, $mentorId) . '.';
+    }
+    if (!in_array($mentorId, array_map('intval', array_column(red3_mentores_promotores($conn, $usuarioId), 'id')), true)) throw new RuntimeException('Esa persona no es mentor(a) de promotores acreditado(a).');
+    $s = $conn->prepare('INSERT IGNORE INTO promotor_mentores_seguidos (usuario_id,mentor_id) VALUES (?,?)');
+    $s->bind_param('ii', $usuarioId, $mentorId);
+    $s->execute();
+    $s->close();
+    comisiones_auditar($conn, $usuarioId, 'mentor_seguir', 'usuarios_perfil', $mentorId, 'Sin patrocinio ni derechos económicos', null);
+    return 'Ahora sigues a ' . red_nombre_usuario($conn, $mentorId) . '. Esto no crea patrocinio.';
+}
+
+/* ───────────── DO05 · Vinculación de raíz con consentimiento mutuo ───────────── */
+
+/** Correo, usuario o código de promotor → usuario promotor activo. */
+function red3_buscar_promotor(mysqli $conn, string $q): ?array
+{
+    $q = trim($q);
+    if ($q === '') return null;
+    $s = $conn->prepare('SELECT p.* FROM comision_promotores p JOIN usuarios_perfil u ON u.id=p.usuario_id WHERE LOWER(u.email_cache)=LOWER(?) OR LOWER(u.username_cache)=LOWER(?) OR p.codigo=? LIMIT 1');
+    $s->bind_param('sss', $q, $q, $q);
+    $s->execute();
+    $p = $s->get_result()->fetch_assoc();
+    $s->close();
+    return $p ?: null;
+}
+
+function red3_vinculo_solicitar(mysqli $conn, int $usuarioId, string $destino, bool $consiente): string
+{
+    red11_inv_expirar($conn);
+    if (!$consiente) throw new RuntimeException('Confirma que entiendes los efectos y solicitas la vinculación.');
+    if (!red3_promotor_activo(red11_promotor_por_usuario($conn, $usuarioId))) throw new RuntimeException('Necesitas ser promotor(a) activo(a).');
+    if (red_patrocinador_id($conn, $usuarioId, true) !== null) throw new RuntimeException('La vinculación se solicita desde una raíz independiente (sin patrocinador).');
+    $p = red3_buscar_promotor($conn, $destino);
+    $generica = 'No es posible enviar esa solicitud. Verifica el correo o código de la persona.';
+    if (!$p || !red3_promotor_activo($p)) throw new RuntimeException($generica);
+    $padre = (int) $p['usuario_id'];
+    if ($padre === $usuarioId || red_es_ancestro($conn, $usuarioId, $padre)) throw new RuntimeException('Esa vinculación crearía un ciclo en la red.');
+    $s = $conn->prepare("SELECT 1 FROM red_invitaciones WHERE tipo='vinculo' AND invitado_id=? AND estado='pendiente' LIMIT 1");
+    $s->bind_param('i', $usuarioId);
+    $s->execute();
+    $ya = $s->get_result()->fetch_row();
+    $s->close();
+    if ($ya) throw new RuntimeException('Ya tienes una solicitud de vinculación pendiente.');
+    $vence = date('Y-m-d H:i:s', time() + max(1, (int) red11_cfg($conn)['invitacion_dias']) * 86400);
+    // patrocinador_id = quien quedaría arriba (y debe aceptar); invitado_id = la raíz que solicita.
+    $s = $conn->prepare("INSERT INTO red_invitaciones (tipo,patrocinador_id,invitado_id,estado,expira_at) VALUES ('vinculo',?,?,'pendiente',?)");
+    $s->bind_param('iis', $padre, $usuarioId, $vence);
+    $s->execute();
+    $s->close();
+    comisiones_auditar($conn, $usuarioId, 'vinculo_solicitud', 'usuarios_perfil', $padre, 'Consentimiento de la raíz', null);
+    red3_avisar($padre, 'Solicitud de vinculación de red', red_nombre_usuario($conn, $usuarioId) . ' solicita integrar su red a la tuya. Aceptar conserva su árbol interno y solo afecta ventas futuras.', BASE_URL . '/panel/dashboard.php?action=comisiones#redVinculos', 'red_vinculo');
+    return 'Solicitud enviada. Falta que ' . red_nombre_usuario($conn, $padre) . ' la acepte.';
+}
+
+function red3_vinculos_recibidos(mysqli $conn, int $usuarioId): array
+{
+    red11_inv_expirar($conn);
+    $s = $conn->prepare("SELECT i.*, u.username_cache solicitante FROM red_invitaciones i JOIN usuarios_perfil u ON u.id=i.invitado_id WHERE i.tipo='vinculo' AND i.patrocinador_id=? AND i.estado='pendiente' ORDER BY i.created_at");
+    $s->bind_param('i', $usuarioId);
+    $s->execute();
+    $f = $s->get_result()->fetch_all(MYSQLI_ASSOC);
+    $s->close();
+    return $f;
+}
+
+function red3_vinculos_enviados(mysqli $conn, int $usuarioId): array
+{
+    $s = $conn->prepare("SELECT i.*, u.username_cache destino FROM red_invitaciones i JOIN usuarios_perfil u ON u.id=i.patrocinador_id WHERE i.tipo='vinculo' AND i.invitado_id=? ORDER BY i.created_at DESC LIMIT 10");
+    $s->bind_param('i', $usuarioId);
+    $s->execute();
+    $f = $s->get_result()->fetch_all(MYSQLI_ASSOC);
+    $s->close();
+    return $f;
+}
+
+function red3_vinculo_responder(mysqli $conn, int $usuarioId, int $invId, bool $acepta): string
+{
+    red11_inv_expirar($conn);
+    $s = $conn->prepare("SELECT * FROM red_invitaciones WHERE id=? AND tipo='vinculo' AND estado='pendiente' AND patrocinador_id=?");
+    $s->bind_param('ii', $invId, $usuarioId);
+    $s->execute();
+    $inv = $s->get_result()->fetch_assoc();
+    $s->close();
+    if (!$inv) throw new RuntimeException('Esa solicitud ya no está vigente.');
+    $raiz = (int) $inv['invitado_id'];
+    if (!$acepta) {
+        $conn->query("UPDATE red_invitaciones SET estado='rechazada', respondida_at=NOW() WHERE id=" . (int) $invId);
+        red3_avisar($raiz, 'Solicitud de vinculación no aceptada', red_nombre_usuario($conn, $usuarioId) . ' no aceptó la vinculación. Tu red sigue independiente.', BASE_URL . '/panel/dashboard.php?action=comisiones#comisionesRed');
+        return 'Solicitud rechazada.';
+    }
+    if (!red3_promotor_activo(red11_promotor_por_usuario($conn, $usuarioId))) throw new RuntimeException('Necesitas ser promotor(a) activo(a) para aceptar.');
+    if (red_patrocinador_id($conn, $raiz, true) !== null || red_es_ancestro($conn, $raiz, $usuarioId)) {
+        $conn->query("UPDATE red_invitaciones SET estado='cancelada', respondida_at=NOW(), motivo='ya no es raíz o crearía ciclo' WHERE id=" . (int) $invId);
+        throw new RuntimeException('Vinculación no válida: esa red ya tiene patrocinio o se crearía un ciclo.');
+    }
+    red_asignar($conn, $raiz, $usuarioId, 'vinculo', $usuarioId);
+    $conn->query("UPDATE red_invitaciones SET estado='aceptada', respondida_at=NOW() WHERE id=" . (int) $invId);
+    $s = $conn->prepare("UPDATE red_invitaciones SET estado='cancelada', respondida_at=NOW(), motivo='aceptó otra' WHERE invitado_id=? AND estado='pendiente'");
+    $s->bind_param('i', $raiz);
+    $s->execute();
+    $s->close();
+    comisiones_auditar($conn, $usuarioId, 'vinculo_aceptado', 'usuarios_perfil', $raiz, 'Consentimiento mutuo; solo ventas futuras', null);
+    red3_avisar($raiz, 'Vinculación aceptada', red_nombre_usuario($conn, $usuarioId) . ' aceptó integrar tu red. Tu árbol interno se conserva y las ventas anteriores no cambian.', BASE_URL . '/panel/dashboard.php?action=comisiones#comisionesRed', 'red_vinculo_aceptado');
+    return 'Integraste la red de ' . red_nombre_usuario($conn, $raiz) . ' a tu equipo. Sus ventas anteriores no cambian.';
+}
+
+/* ───────────── DO02 · Regalos ───────────── */
+
+/** ¿Adquirió el contenido (pago confirmado o inscripción que no vino de un regalo)? */
+function red3_adquirio(mysqli $conn, int $usuarioId, ?int $cursoId, ?int $eventoId): bool
+{
+    $col = $cursoId ? 'curso_id' : 'evento_id';
+    $id = (int) ($cursoId ?: $eventoId);
+    $s = $conn->prepare("SELECT 1 FROM pagos WHERE usuario_id=? AND $col=? AND estado='confirmado' LIMIT 1");
+    $s->bind_param('ii', $usuarioId, $id);
+    $s->execute();
+    $ok = (bool) $s->get_result()->fetch_row();
+    $s->close();
+    if ($ok) return true;
+    $tabla = $cursoId ? 'curso_inscripciones' : 'evento_inscripciones';
+    $s = $conn->prepare("SELECT 1 FROM $tabla WHERE usuario_id=? AND $col=? AND regalo_id IS NULL LIMIT 1");
+    $s->bind_param('ii', $usuarioId, $id);
+    $s->execute();
+    $ok = (bool) $s->get_result()->fetch_row();
+    $s->close();
+    return $ok;
+}
+
+/**
+ * Quién puede regalar un curso/evento. Sin v3: quien tiene acceso (como siempre).
+ * Con v3: promotor activo (aunque no lo haya adquirido) o quien lo adquirió.
+ */
+function red3_puede_regalar(mysqli $conn, int $usuarioId, ?int $cursoId, ?int $eventoId, bool $tieneAcceso): bool
+{
+    if (!$usuarioId) return false;
+    if (!red3_on($conn)) return $tieneAcceso;
+    if (red3_promotor_activo(red11_promotor_por_usuario($conn, $usuarioId))) return true;
+    return $tieneAcceso && red3_adquirio($conn, $usuarioId, $cursoId, $eventoId);
+}
+
+/** Aceptar un regalo registra el origen (nunca sobrescribe). Sin comisión ni alta comercial. */
+function red3_regalo_origen(mysqli $conn, array $regalo, int $receptorId): void
+{
+    if (!red3_on($conn)) return;
+    $dador = (int) ($regalo['usuario_da_id'] ?? 0);
+    if ($dador && $dador !== $receptorId) red11_origen_registrar($conn, $receptorId, $dador, 'regalo', 'Regalo ' . ($regalo['codigo'] ?? ''), 'vigente', $receptorId);
+}
+
+/** Cursos y eventos con regalo habilitado, con los cupos que le quedan al usuario. */
+function red3_regalos_habilitados(mysqli $conn, int $usuarioId): array
+{
+    require_once __DIR__ . '/regalos.php';
+    $out = [];
+    $filas = $conn->query("SELECT rc.curso_id, rc.evento_id, COALESCE(c.titulo,e.titulo) titulo, COALESCE(c.slug,e.slug) slug FROM regalo_configuracion rc LEFT JOIN cursos c ON c.id=rc.curso_id LEFT JOIN eventos e ON e.id=rc.evento_id WHERE rc.activo=1 AND (rc.activo_acceso=1 OR rc.activo_descuento=1) AND (c.activo=1 OR e.activo=1) ORDER BY titulo")->fetch_all(MYSQLI_ASSOC);
+    foreach ($filas as $f) {
+        $cid = $f['curso_id'] !== null ? (int) $f['curso_id'] : null;
+        $eid = $f['evento_id'] !== null ? (int) $f['evento_id'] : null;
+        $cfg = regalo_configuracion_publica($cid, $eid);
+        if (!$cfg) continue;
+        $acceso = 0;
+        $descuento = 0;
+        foreach (regalo_opciones_usuario($cfg, $usuarioId) as $o) {
+            if ($o['tipo'] === 'acceso') $acceso += (int) $o['estado']['disponibles'];
+            else $descuento += (int) $o['estado']['disponibles'];
+        }
+        $out[] = $f + ['acceso' => $acceso, 'descuento' => $descuento, 'url' => rtrim(SITE_URL, '/') . '/index.php?action=' . ($cid ? 'curso' : 'evento') . '&slug=' . urlencode((string) $f['slug']) . ''];
+    }
+    return $out;
+}
+
+/* ───────────── DO02 · Migración de promotores existentes ───────────── */
+
+/** Clasifica: red (tiene patrocinador), raíz (sin patrocinador con equipo o con términos nuevos), automático (resto). */
+function red3_migracion_clasificar(mysqli $conn): array
+{
+    $sql = "SELECT p.id, p.usuario_id, p.estado, p.terminos_version, p.migracion, u.username_cache nombre, u.email_cache correo,
+              rp.patrocinador_id, (SELECT COUNT(*) FROM red_patrocinios h WHERE h.patrocinador_id=p.usuario_id) hijos,
+              (SELECT COALESCE(SUM(monto_comision),0) FROM comisiones c WHERE c.promotor_id=p.id AND c.estado='disponible') disponible,
+              (SELECT COALESCE(SUM(monto_comision),0) FROM comisiones c WHERE c.promotor_id=p.id AND c.estado IN ('pendiente','esperando_pago','reserva')) por_liberar
+            FROM comision_promotores p JOIN usuarios_perfil u ON u.id=p.usuario_id LEFT JOIN red_patrocinios rp ON rp.usuario_id=p.usuario_id
+            WHERE p.migracion IS NULL OR p.migracion<>'retirado_automatico' ORDER BY u.username_cache";
+    $out = [];
+    foreach ($conn->query($sql) as $r) {
+        if ($r['patrocinador_id'] !== null) $r['clase'] = 'red';
+        elseif ((int) $r['hijos'] > 0 || ($r['terminos_version'] !== null && $r['terminos_version'] !== 'legado')) $r['clase'] = 'raiz';
+        elseif ($r['estado'] === 'activo') $r['clase'] = 'automatico';
+        else $r['clase'] = 'sin_condicion';
+        $out[] = $r;
+    }
+    return $out;
+}
+
+/** Retira la condición comercial de los automáticos elegidos; conserva saldos, compras, orígenes e historial. */
+function red3_migracion_aplicar(mysqli $conn, array $promotorIds, string $motivo, int $adminId): int
+{
+    if (trim($motivo) === '') throw new RuntimeException('Escribe el motivo de la migración.');
+    $porId = [];
+    foreach (red3_migracion_clasificar($conn) as $r) $porId[(int) $r['id']] = $r;
+    $n = 0;
+    foreach ($porId as $id => $r) {
+        if ($r['clase'] === 'red' || $r['clase'] === 'raiz') {
+            $s = $conn->prepare('UPDATE comision_promotores SET migracion=? WHERE id=? AND migracion IS NULL');
+            $s->bind_param('si', $r['clase'], $id);
+            $s->execute();
+            $s->close();
+        }
+    }
+    foreach (array_unique(array_map('intval', $promotorIds)) as $id) {
+        $r = $porId[$id] ?? null;
+        if (!$r || $r['clase'] !== 'automatico') continue;
+        if ((int) $r['usuario_id'] === $adminId) continue; // DO03: no sobre sí mismo
+        $m = mb_substr('Migración v3: automático sin red · ' . trim($motivo), 0, 255);
+        $s = $conn->prepare("UPDATE comision_promotores SET estado='invitado', terminos_version=NULL, terminos_aceptados_at=NULL, migracion='retirado_automatico', estado_motivo=?, estado_cambiado_por=?, estado_cambiado_at=NOW() WHERE id=? AND estado='activo'");
+        $s->bind_param('sii', $m, $adminId, $id);
+        $s->execute();
+        if ($s->affected_rows) {
+            $n++;
+            comisiones_auditar($conn, $adminId, 'migracion_v3', 'comision_promotores', $id, $motivo, ['antes' => 'activo', 'despues' => 'sin rol comercial', 'saldo_disponible' => $r['disponible']]);
+        }
+        $s->close();
+    }
+    return $n;
+}
+
+/* ───────────── DO04 · Reserva, fondo y controversias ───────────── */
+
+/**
+ * Participaciones generadas DURANTE la suspensión → reserva condicional.
+ * Lo anterior a la suspensión sigue su curso normal (se conserva).
+ */
+function red3_aplicar_reserva(mysqli $conn, ?int $promotorId = null): void
+{
+    if (!red3_on($conn)) return;
+    $filtro = $promotorId ? ' AND c.promotor_id=' . (int) $promotorId : '';
+    $conn->query("UPDATE comisiones c JOIN comision_promotores p ON p.id=c.promotor_id SET c.estado='reserva' WHERE p.estado='suspendido' AND c.estado='pendiente' AND c.movimiento='comision' AND p.estado_cambiado_at IS NOT NULL AND c.created_at>=p.estado_cambiado_at$filtro");
+}
+
+/** Reincorporación: la reserva pasa a retención ordinaria (no se paga sola). */
+function red3_reserva_a_retencion(mysqli $conn, int $promotorId): int
+{
+    $dias = max(0, (int) comisiones_config($conn)['dias_retencion']);
+    $s = $conn->prepare("UPDATE comisiones SET estado='pendiente', disponible_at=DATE_ADD(NOW(), INTERVAL ? DAY) WHERE promotor_id=? AND estado='reserva'");
+    $s->bind_param('ii', $dias, $promotorId);
+    $s->execute();
+    $n = $s->affected_rows;
+    $s->close();
+    return $n;
+}
+
+function red3_reserva_fondo(mysqli $conn, int $promotorId, string $motivo, bool $confirmo, int $adminId): float
+{
+    $motivo = trim($motivo);
+    if ($motivo === '' || !$confirmo) throw new RuntimeException('Se requiere resolución documentada y confirmar que el plazo venció sin regularización.');
+    $s = $conn->prepare('SELECT usuario_id, estado FROM comision_promotores WHERE id=?');
+    $s->bind_param('i', $promotorId);
+    $s->execute();
+    $p = $s->get_result()->fetch_assoc();
+    $s->close();
+    if (!$p || $p['estado'] !== 'suspendido') throw new RuntimeException('Solo aplica a promotores suspendidos.');
+    red3_no_propio($adminId, (int) $p['usuario_id'], 'una reserva a tu nombre');
+    $total = 0.0;
+    $conn->begin_transaction();
+    try {
+        $filas = $conn->query("SELECT id, monto_comision FROM comisiones WHERE promotor_id=" . (int) $promotorId . " AND estado='reserva' FOR UPDATE")->fetch_all(MYSQLI_ASSOC);
+        $m = mb_substr($motivo, 0, 255);
+        foreach ($filas as $c) {
+            $conn->query("UPDATE comisiones SET estado='fondo' WHERE id=" . (int) $c['id']);
+            $s = $conn->prepare('INSERT IGNORE INTO comision_fondo (comision_id,promotor_id,monto,motivo,admin_id) VALUES (?,?,?,?,?)');
+            $s->bind_param('iidsi', $c['id'], $promotorId, $c['monto_comision'], $m, $adminId);
+            $s->execute();
+            $s->close();
+            $total += (float) $c['monto_comision'];
+        }
+        $conn->commit();
+    } catch (Throwable $e) {
+        $conn->rollback();
+        throw $e;
+    }
+    comisiones_auditar($conn, $adminId, 'reserva_fondo', 'comision_promotores', $promotorId, $motivo, ['monto' => round($total, 2)]);
+    return round($total, 2);
+}
+
+/** Retiene SOLO el importe identificado de una comisión disponible/en retención. */
+function red3_controversia_abrir(mysqli $conn, int $comisionId, float $monto, string $motivo, int $adminId): void
+{
+    $motivo = trim($motivo);
+    $monto = round($monto, 2);
+    if ($motivo === '' || $monto <= 0) throw new RuntimeException('Indica el importe y la causa documentada.');
+    $c = $conn->query("SELECT c.*, p.usuario_id promotor_usuario FROM comisiones c JOIN comision_promotores p ON p.id=c.promotor_id WHERE c.id=" . (int) $comisionId)->fetch_assoc();
+    if (!$c || !in_array($c['estado'], ['disponible', 'pendiente'], true) || (float) $c['monto_comision'] <= 0) throw new RuntimeException('Esa comisión no está disponible ni en retención.');
+    red3_no_propio($adminId, (int) $c['promotor_usuario'], 'una controversia sobre tus comisiones');
+    $orig = (float) $c['monto_comision'];
+    if ($monto > $orig + 0.001) throw new RuntimeException('El importe supera la comisión ($' . number_format($orig, 2) . ').');
+    $m = mb_substr($motivo, 0, 255);
+    if (abs($monto - $orig) < 0.005) {
+        $s = $conn->prepare("UPDATE comisiones SET estado='controversia', controversia_motivo=? WHERE id=?");
+        $s->bind_param('si', $m, $comisionId);
+        $s->execute();
+        $s->close();
+    } else {
+        // Se divide: la fila original conserva el resto; la nueva (sin pago_id para no chocar con la llave única) lleva el importe retenido.
+        $baseParte = $orig != 0.0 ? round((float) $c['monto_base'] * $monto / $orig, 2) : 0.0;
+        $conn->begin_transaction();
+        $s = $conn->prepare('UPDATE comisiones SET monto_comision=monto_comision-?, monto_base=monto_base-? WHERE id=?');
+        $s->bind_param('ddi', $monto, $baseParte, $comisionId);
+        $s->execute();
+        $s->close();
+        $s = $conn->prepare("INSERT INTO comisiones (promotor_id,nivel,origen_promotor_id,comprador_id,tipo,item_id,monto_base,porcentaje,monto_comision,estado,disponible_at,venta_id,movimiento,reparto_rol,cobro_ref,controversia_motivo,dividida_de_id) VALUES (?,?,?,?,?,?,?,?,?,'controversia',?,?,'comision',?,?,?,?)");
+        $s->bind_param('iiiisidddsisssi', $c['promotor_id'], $c['nivel'], $c['origen_promotor_id'], $c['comprador_id'], $c['tipo'], $c['item_id'], $baseParte, $c['porcentaje'], $monto, $c['disponible_at'], $c['venta_id'], $c['reparto_rol'], $c['cobro_ref'], $m, $comisionId);
+        $s->execute();
+        $s->close();
+        $conn->commit();
+    }
+    comisiones_auditar($conn, $adminId, 'controversia_abrir', 'comisiones', $comisionId, $motivo, ['monto' => $monto]);
+}
+
+function red3_controversia_resolver(mysqli $conn, int $comisionId, string $resultado, string $motivo, int $adminId): void
+{
+    $motivo = trim($motivo);
+    if ($motivo === '') throw new RuntimeException('Escribe la resolución documentada.');
+    $c = $conn->query("SELECT c.id, c.estado, p.usuario_id promotor_usuario FROM comisiones c JOIN comision_promotores p ON p.id=c.promotor_id WHERE c.id=" . (int) $comisionId)->fetch_assoc();
+    if (!$c || $c['estado'] !== 'controversia') throw new RuntimeException('Esa controversia ya fue resuelta.');
+    red3_no_propio($adminId, (int) $c['promotor_usuario'], 'una controversia sobre tus comisiones');
+    $estado = $resultado === 'anular' ? 'cancelada' : 'disponible';
+    $ref = $estado === 'cancelada' ? 'controversia' : null;
+    $s = $conn->prepare('UPDATE comisiones SET estado=?, cancelada_ref=? WHERE id=?');
+    $s->bind_param('ssi', $estado, $ref, $comisionId);
+    $s->execute();
+    $s->close();
+    comisiones_auditar($conn, $adminId, 'controversia_' . ($estado === 'cancelada' ? 'anulada' : 'liberada'), 'comisiones', $comisionId, $motivo, null);
+}
+
+/* ───────────── Acciones ───────────── */
+
+const RED3_ACCIONES_USUARIO = ['red3_orientacion', 'red3_seguir_mentor', 'red3_vinculo_solicitar', 'red3_vinculo_responder'];
+
+function red3_accion_usuario(mysqli $conn, int $usuarioId, string $accion, array $post): string
+{
+    if (!red3_on($conn)) throw new RuntimeException('Esta función no está disponible por ahora.');
+    switch ($accion) {
+        case 'red3_orientacion':
+            red3_orientacion_completar($conn, $usuarioId, (int) ($post['tema'] ?? -1), !empty($post['confirmo']));
+            return 'Orientación registrada.';
+        case 'red3_seguir_mentor':
+            return red3_seguir_mentor($conn, $usuarioId, (int) ($post['mentor_id'] ?? 0));
+        case 'red3_vinculo_solicitar':
+            return red3_vinculo_solicitar($conn, $usuarioId, (string) ($post['destino'] ?? ''), !empty($post['consiento']));
+        case 'red3_vinculo_responder':
+            return red3_vinculo_responder($conn, $usuarioId, (int) ($post['invitacion_id'] ?? 0), ($post['respuesta'] ?? '') === 'aceptar');
+    }
+    throw new RuntimeException('Acción no válida.');
+}
+
+function red3_admin_accion(mysqli $conn, string $accion, array $post, int $adminId): string
+{
+    red3_asegurar_esquema($conn);
+    switch ($accion) {
+        case 'red3_config':
+            $nuevo = isset($post['red_v3']) ? 1 : 0;
+            $antes = (int) (comisiones_config($conn)['red_v3'] ?? 0);
+            $motivo = trim((string) ($post['motivo'] ?? ''));
+            if ($nuevo !== $antes && $motivo === '') throw new RuntimeException('Escribe el motivo / la aprobación para cambiar el interruptor v3.');
+            $conn->query('UPDATE comision_config SET red_v3=' . $nuevo . ' WHERE id=1');
+            comisiones_auditar($conn, $adminId, 'red_v3', 'comision_config', 1, $motivo ?: null, ['antes' => $antes, 'despues' => $nuevo]);
+            return $nuevo ? 'Modelo de roles v3 encendido.' : 'Modelo de roles v3 apagado.';
+        case 'red3_migracion':
+            if (empty($post['revisado'])) throw new RuntimeException('Confirma que revisaste la clasificación.');
+            $n = red3_migracion_aplicar($conn, (array) ($post['retirar'] ?? []), (string) ($post['motivo'] ?? ''), $adminId);
+            return $n . ' condición(es) comercial(es) automática(s) retirada(s). Saldos, compras e historial se conservan.';
+        case 'red3_fondo':
+            $t = red3_reserva_fondo($conn, (int) ($post['promotor_id'] ?? 0), (string) ($post['motivo'] ?? ''), !empty($post['confirmo']), $adminId);
+            return '$' . number_format($t, 2) . ' transferidos de la reserva al Fondo de Incentivos y Desarrollo.';
+        case 'red3_controversia':
+            red3_controversia_abrir($conn, (int) ($post['comision_id'] ?? 0), (float) ($post['monto'] ?? 0), (string) ($post['motivo'] ?? ''), $adminId);
+            return 'Se retuvo exclusivamente el importe identificado.';
+        case 'red3_controversia_resolver':
+            red3_controversia_resolver($conn, (int) ($post['comision_id'] ?? 0), (string) ($post['resultado'] ?? 'liberar'), (string) ($post['motivo'] ?? ''), $adminId);
+            return ($post['resultado'] ?? '') === 'anular' ? 'Importe anulado.' : 'Importe liberado: vuelve a estar disponible.';
+    }
+    throw new RuntimeException('Acción no válida.');
+}

@@ -2851,3 +2851,19 @@ CREATE TABLE IF NOT EXISTS `admin_ver_como_log` (
   KEY `idx_ver_como_usuario` (`usuario_id`,`inicio`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 ;
+
+-- Fusión de cuentas duplicadas: bitácora (backend/usuarios_fusion.php, 2026-12-08)
+CREATE TABLE IF NOT EXISTS `usuarios_fusiones` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `origen_id` int(10) unsigned NOT NULL,
+  `origen_usuario` varchar(255) NOT NULL,
+  `origen_correo` varchar(255) NOT NULL,
+  `destino_id` int(10) unsigned NOT NULL,
+  `admin_id` int(10) unsigned NOT NULL,
+  `resumen` longtext DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_fusion_destino` (`destino_id`),
+  KEY `idx_fusion_origen_correo` (`origen_correo`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;

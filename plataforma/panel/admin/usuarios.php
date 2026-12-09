@@ -100,30 +100,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         }
         if ($mensajeAjax !== null && $id > 0) {
-            $stmt = $conn->prepare(
-                "SELECT u.*,
-                   ms.id AS membresia_suscripcion_id, ms.membresia_id AS membresia_activa_id,
-                   ms.metodo AS membresia_metodo, ms.fecha_inicio AS membresia_fecha_inicio,
-                   ms.periodo_actual_fin AS membresia_periodo_actual_fin,
-                   ms.renovacion_automatica AS membresia_renovacion_automatica,
-                   ms.stripe_customer_id AS membresia_stripe_customer_id,
-                   ms.stripe_subscription_id AS membresia_stripe_subscription_id,
-                   mb.nombre AS membresia_nombre
-                 FROM usuarios_perfil u
-                 LEFT JOIN (
-                   SELECT s1.* FROM membresia_suscripciones s1
-                   INNER JOIN (SELECT usuario_id, MAX(id) AS max_id FROM membresia_suscripciones WHERE estado = 'activa' GROUP BY usuario_id) s2
-                     ON s2.max_id = s1.id
-                 ) ms ON ms.usuario_id = u.id
-                 LEFT JOIN membresias mb ON mb.id = ms.membresia_id
-                 WHERE u.id = ?"
-            );
-            $stmt->bind_param('i', $id);
-            $stmt->execute();
-            $filaUsuario = $stmt->get_result()->fetch_assoc();
-            $stmt->close();
+            require_once __DIR__ . '/_usuarios_fila_render.php';
+            $filaUsuario = pf_usuario_fila_datos($conn, $id);
             if ($filaUsuario) {
-                require_once __DIR__ . '/_usuarios_fila_render.php';
                 $membresiasDisponiblesAjax = $conn->query('SELECT id, nombre FROM membresias WHERE activo = 1 ORDER BY orden ASC')->fetch_all(MYSQLI_ASSOC);
                 $busquedaAjax = trim($_POST['q'] ?? '');
                 $tipoAjax = $_POST['tipo'] ?? 'todos';
@@ -198,7 +177,7 @@ include __DIR__ . '/_header.php';
   <a href="?tipo=prueba<?= $busqueda !== '' ? '&q=' . urlencode($busqueda) : '' ?>" class="btn btn-sm <?= $tipo === 'prueba' ? 'btn-dark' : 'btn-outline-dark' ?>">Prueba</a>
 </div>
 </div>
-<p class="text-muted small">Pulsa <b>Opciones</b> en una persona para cambiar su rol, tipo de cuenta, membresía, accesos o contraseña, o <b>Ver perfil</b> para ver todo de ella (grupos, cursos, pagos).</p>
+<p class="text-muted small">Pulsa <b>Opciones</b> en una persona para cambiar su rol, tipo de cuenta, membresía, accesos o contraseña, fusionar cuentas duplicadas, o <b>Ver perfil</b> para ver todo de ella (grupos, cursos, pagos).</p>
 
 <?php if ($passwordGenerada && isset($usuariosPorId[$passwordGenerada['id']])): ?>
   <div class="alert alert-warning">
@@ -220,6 +199,7 @@ include __DIR__ . '/_header.php';
 </div>
 <?php include __DIR__ . '/_membresia_modal.php'; ?>
 <?php include __DIR__ . '/_acceso_modal.php'; ?>
+<?php include __DIR__ . '/_fusion_modal.php'; ?>
 <!-- «Opciones» de cada usuario: se llena con el <template> de su fila (ver _usuarios_fila_render.php). -->
 <div class="modal fade" id="usuarioOpcionesModal" tabindex="-1" aria-labelledby="usuarioOpcionesTitulo" aria-hidden="true">
   <div class="modal-dialog modal-lg modal-dialog-scrollable">
@@ -256,7 +236,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (a) {
       var tipo = a.getAttribute('data-abrir-modal'), opts = JSON.parse(a.getAttribute('data-opts') || '{}');
       modalEl.addEventListener('hidden.bs.modal', function () {
-        if (tipo === 'membresia') abrirMembresiaModal(opts); else abrirAccesoModal(opts);
+        if (tipo === 'membresia') abrirMembresiaModal(opts); else if (tipo === 'fusion') abrirFusionModal(opts); else abrirAccesoModal(opts);
       }, { once: true });
       modal().hide();
     }

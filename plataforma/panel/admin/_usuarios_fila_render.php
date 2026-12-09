@@ -12,6 +12,34 @@
 // al re-pintarse la fila el modal se vuelve a llenar con el template nuevo.
 require_once __DIR__ . '/../../backend/avatar.php';
 
+/** Datos de una fila (usuario + su membresía activa más reciente), para re-pintarla por Ajax. */
+function pf_usuario_fila_datos(mysqli $conn, int $id): ?array
+{
+    $stmt = $conn->prepare(
+        "SELECT u.*,
+           ms.id AS membresia_suscripcion_id, ms.membresia_id AS membresia_activa_id,
+           ms.metodo AS membresia_metodo, ms.fecha_inicio AS membresia_fecha_inicio,
+           ms.periodo_actual_fin AS membresia_periodo_actual_fin,
+           ms.renovacion_automatica AS membresia_renovacion_automatica,
+           ms.stripe_customer_id AS membresia_stripe_customer_id,
+           ms.stripe_subscription_id AS membresia_stripe_subscription_id,
+           mb.nombre AS membresia_nombre
+         FROM usuarios_perfil u
+         LEFT JOIN (
+           SELECT s1.* FROM membresia_suscripciones s1
+           INNER JOIN (SELECT usuario_id, MAX(id) AS max_id FROM membresia_suscripciones WHERE estado = 'activa' GROUP BY usuario_id) s2
+             ON s2.max_id = s1.id
+         ) ms ON ms.usuario_id = u.id
+         LEFT JOIN membresias mb ON mb.id = ms.membresia_id
+         WHERE u.id = ?"
+    );
+    $stmt->bind_param('i', $id);
+    $stmt->execute();
+    $fila = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return $fila ?: null;
+}
+
 function pf_render_fila_usuario(array $u, int $miId, string $busqueda, string $tipo, array $membresiasDisponibles): string
 {
     $volverQueryStr = http_build_query(array_filter([
@@ -170,6 +198,16 @@ function pf_render_fila_usuario(array $u, int $miId, string $busqueda, string $t
         </div>
 
         <?php if (!$esYo): ?>
+          <div class="border rounded-3 p-3 mb-3">
+            <div class="small fw-bold text-uppercase text-muted mb-2">Cuentas duplicadas</div>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <button type="button" class="btn btn-sm btn-outline-primary" data-abrir-modal="fusion" data-opts="<?= $j([
+                'usuarioId' => $id, 'usuario' => (string) $u['username_cache'], 'correo' => (string) $u['email_cache'],
+                'registrado' => date('d/m/Y', strtotime($u['created_at'])),
+              ]) ?>"><i class="bi bi-intersect"></i> Fusionar con otra cuenta</button>
+              <span class="small text-muted">Si esta persona tiene otra cuenta, junta todo en una sola.</span>
+            </div>
+          </div>
           <div class="border border-danger-subtle rounded-3 p-3">
             <div class="small fw-bold text-uppercase text-danger mb-2">Zona de peligro</div>
             <form method="post" data-ajax="eliminar" data-confirm="¿Eliminar a <?= htmlspecialchars($u['username_cache'], ENT_QUOTES) ?> permanentemente? Se borrarán también sus pagos, progreso, certificados y publicaciones del foro. Esto no se puede deshacer.">

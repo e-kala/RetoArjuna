@@ -7,15 +7,16 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
-| 11:13 | Promueve y gana: quien se registra sin invitación (independiente) o es líder pionero queda marcado desde su alta y la migración nunca lo retira (ec0fb5d) | ✅ | — |
+| 11:20 | Roles v3 completo subido a producción (20 archivos); interruptor «Modelo de roles v3» sigue apagado allá, nadie ve cambios aún | — | ✅ |
+| 11:13 | Promueve y gana: quien se registra sin invitación (independiente) o es líder pionero queda marcado desde su alta y la migración nunca lo retira (ec0fb5d) | ✅ | ✅ código (interruptor apagado) |
 | 11:06 | Promueve y gana: migración v3 en pruebas, 8 promotores automáticos sin red pasan a «sin activar» (ven Beneficios y «Solicitar unirme»); saldos intactos (datos, no código) | ✅ | — |
 | 11:05 | Foro: un enlace a un tema privado abierto sin sesión pide iniciar sesión y luego regresa a ese tema (92110ae) | ✅ | ✅ |
 | 10:54 | Foro: «Escribir mi respuesta» lleva al editor; iniciar sesión o crear cuenta desde un tema regresa al mismo tema (83fb711) | ✅ | ✅ |
-| 10:36 | Promueve y gana: pantalla de Beneficios y registro «Solicitar unirme» (nombre, WhatsApp, motivo, compromiso, términos) (6478f5f) | ✅ | — |
-| 10:11 | Promueve y gana: recorrido de 5 pasos y pestañas; la orientación la registra un promotor certificado (8b0510a) | ✅ | — |
+| 10:36 | Promueve y gana: pantalla de Beneficios y registro «Solicitar unirme» (nombre, WhatsApp, motivo, compromiso, términos) (6478f5f) | ✅ | ✅ código (interruptor apagado) |
+| 10:11 | Promueve y gana: recorrido de 5 pasos y pestañas; la orientación la registra un promotor certificado (8b0510a) | ✅ | ✅ código (interruptor apagado) |
 | 09:51 | App Android: la sesión queda abierta de forma permanente para que siempre lleguen las notificaciones (9220cff) | ✅ | — |
 | 09:37 | Interruptor «Modelo de roles v3» encendido (configuración, no código) | ✅ | — |
-| 09:35 | Roles Arjuna v3.0.1: orientación, regalos de promotor, reserva/fondo, controversias, vinculación de redes, roles acreditados (187c524) | ✅ | — |
+| 09:35 | Roles Arjuna v3.0.1: orientación, regalos de promotor, reserva/fondo, controversias, vinculación de redes, roles acreditados (187c524) | ✅ | ✅ código (interruptor apagado) |
 | 02:01 | Se revirtió la navegación sin recargar (pf_nav.js) por errores (83b1af3) | ✅ | ✅ |
 
 ## 2026-12-08

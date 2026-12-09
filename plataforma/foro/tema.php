@@ -31,6 +31,12 @@ $stmt->execute();
 $tema = $stmt->get_result()->fetch_assoc();
 $stmt->close();
 
+if ($tema && !$usuarioActual && empty($tema['oculto']) && !foro_tema_es_visible($tema, null)) {
+    // Enlace a un tema no público abierto sin sesión: pedir sesión y volver aquí
+    // (antes mandaba al índice del foro y se perdía el enlace).
+    header('Location: ' . BASE_URL . '/index.php?action=ingreso&volver=' . urlencode((string) ($_SERVER['REQUEST_URI'] ?? '')));
+    exit;
+}
 if (!$tema || !foro_tema_es_visible($tema, $usuarioActual)) {
     header('Location: index.php');
     exit;

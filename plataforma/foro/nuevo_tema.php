@@ -220,7 +220,7 @@ document.getElementById('nuevoTemaForm').addEventListener('submit', function (e)
     .then(data => {
       if (data.success) {
         borradorNuevoTema.limpiar();
-        (window.pfNav ? pfNav.ir(data.redirect) : (location.href = data.redirect));
+        window.location.href = data.redirect;
       } else {
         mostrarError(data.message || 'No se pudo publicar el tema.');
       }

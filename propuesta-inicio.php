@@ -57,7 +57,6 @@ $faq = [
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <script src="<?= htmlspecialchars(BASE_URL) ?>/assets/pf_nav.js?v=1"></script><?php // navegación sin recargar: debe ir antes que cualquier otro script ?>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <?php seo_render_meta([
     'titulo' => $propuestaComoPortada ? 'Academia Arjuna · antes Reto Arjuna | Bhagavad-gita para tu vida diaria' : 'Propuesta de portada — Academia Arjuna',

@@ -29,7 +29,6 @@ ra_admin_herramienta_registrar_visita($conn, (int) $_SESSION['usuario_perfil_id'
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <script src="<?= htmlspecialchars(BASE_URL) ?>/assets/pf_nav.js?v=1"></script><?php // navegación sin recargar: debe ir antes que cualquier otro script ?>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title><?= htmlspecialchars($pageTitle ?? 'Admin') ?> · Reto Arjuna</title>
   <link rel="icon" href="../../digital-creative/img/favicon.ico">

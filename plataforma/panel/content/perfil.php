@@ -86,7 +86,7 @@ $stmt->close();
       datos.append('csrf_token', CSRF);
       return fetch('../backend/perfil_avatar.php', { method: 'POST', body: datos, credentials: 'same-origin' })
         .then(function (r) { return r.json(); })
-        .then(function (d) { if (!d.success) throw new Error(d.message || 'No se pudo guardar la foto.'); (window.pfNav ? pfNav.recargar() : location.reload()); })
+        .then(function (d) { if (!d.success) throw new Error(d.message || 'No se pudo guardar la foto.'); location.reload(); })
         .catch(function (e) { aviso(e.message || 'No se pudo guardar la foto. Revisa tu conexión.', true); entrada.value = ''; });
     }
     // Recorta cuadrada al centro y reduce a 512 px en el navegador (fotos del celular pesan varios MB).

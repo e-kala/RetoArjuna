@@ -148,7 +148,7 @@ if ($sesionIdParam) {
     if (ES_EMBEBIDO) {
       document.dispatchEvent(new CustomEvent('pf:wizard-recargar', { detail: { url } }));
     } else {
-      (window.pfNav ? pfNav.ir(url) : (location.href = url));
+      location.href = url;
     }
   }
 
@@ -164,7 +164,7 @@ if ($sesionIdParam) {
       if (ES_EMBEBIDO) {
         document.dispatchEvent(new CustomEvent('pf:wizard-recargar', { detail: { url: null } }));
       } else {
-        (window.pfNav ? pfNav.recargar() : location.reload());
+        location.reload();
       }
     } catch (e) { alert('Error de red al iniciar el Wizard.'); }
   }
@@ -400,7 +400,7 @@ if ($sesionIdParam) {
     try {
       const res = await fetch('backend/wizard_ia_reintentar.php', {method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({sesion_id:this.dataset.sesionId,csrf_token:CSRF_TOKEN})});
       const datos = await res.json();
-      if (datos.success) (window.pfNav ? pfNav.recargar() : location.reload()); else { alert(datos.message || 'El resumen sigue pendiente.'); this.disabled=false; this.textContent='Generar resumen'; }
+      if (datos.success) location.reload(); else { alert(datos.message || 'El resumen sigue pendiente.'); this.disabled=false; this.textContent='Generar resumen'; }
     } catch(e) { alert('No fue posible conectar con la IA.'); this.disabled=false; this.textContent='Generar resumen'; }
   });
 })();

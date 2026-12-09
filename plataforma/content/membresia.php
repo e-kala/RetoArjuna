@@ -578,7 +578,7 @@ if ($usuario && !$esMiembro && $membresia && !$transferenciaPendiente && !$suscr
       if (data.success && data.activada_de_inmediato) {
         // Cupón/promoción dejó la suscripción en $0 — Stripe ya marcó la
         // factura como pagada sola, no hay Payment Element que montar.
-        (window.pfNav ? pfNav.recargar() : location.reload());
+        window.location.reload();
         return;
       }
       if (data.success) {
@@ -712,7 +712,7 @@ if ($usuario && !$esMiembro && $membresia && !$transferenciaPendiente && !$suscr
       });
       const data = await res.json();
       if (data.success) {
-        if (data.recargar) { (window.pfNav ? pfNav.recargar() : location.reload()); return; }
+        if (data.recargar) { window.location.reload(); return; }
         const formatoMXN = (n) => '$' + n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         document.getElementById('precioTachado').textContent = formatoMXN(data.monto_original);
         document.getElementById('precioTachado').classList.remove('d-none');
@@ -810,7 +810,7 @@ if ($usuario && !$esMiembro && $membresia && !$transferenciaPendiente && !$suscr
         const res = await fetch('backend/pagos/membresia_transferencia.php', { method: 'POST', body: datos });
         const data = await res.json();
         if (data.success) {
-          (window.pfNav ? pfNav.recargar() : location.reload());
+          window.location.reload();
         } else {
           msg.textContent = data.message || 'No se pudo registrar tu pago.';
           msg.className = 'form-text text-danger mt-2';
@@ -865,7 +865,7 @@ if ($usuario && !$esMiembro && $membresia && !$transferenciaPendiente && !$suscr
       if (data.ya_confirmado) {
         // Stripe ya tiene el pago confirmado (ej. otra pestaña lo completó) —
         // solo falta que esta página vuelva a leer numero/url_voucher.
-        (window.pfNav ? pfNav.recargar() : location.reload());
+        window.location.reload();
         return;
       }
       const elements = stripe.elements({ clientSecret: data.client_secret });

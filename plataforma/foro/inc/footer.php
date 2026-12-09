@@ -106,7 +106,7 @@
   })();
   </script>
   <?php if (current_user()): ?>
-  <script src="../content/session_watch.js?v=3" data-check-url="../backend/session_check.php"<?php require_once __DIR__ . '/../../backend/sesion_borradores.php'; echo pf_session_watch_atributos(); ?>></script>
+  <script src="../content/session_watch.js?v=2" data-check-url="../backend/session_check.php"<?php require_once __DIR__ . '/../../backend/sesion_borradores.php'; echo pf_session_watch_atributos(); ?>></script>
   <?php endif; ?>
   <?php require_once __DIR__ . '/../../backend/matomo.php'; matomo_snippet(); ?>
 </body>

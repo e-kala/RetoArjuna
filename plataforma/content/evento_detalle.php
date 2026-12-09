@@ -719,7 +719,7 @@ if (($regaloConfig && $regaloOpciones) || ($usuario && !$inscrito && regalo_conf
         }
         textarea.value = '';
         $.notify('¡Publicado!', { className: 'success', position: 'top right', autoHideDelay: 2500 });
-        (window.pfNav ? pfNav.recargar() : location.reload());
+        window.location.reload();
       } catch (e) {
         msg.textContent = 'Error de conexión. Intenta de nuevo.';
         msg.className = 'form-text text-danger mt-1';

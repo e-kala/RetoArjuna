@@ -342,9 +342,9 @@
         var formularioGuardado = $form.get(0);
         if (formularioGuardado) formularioGuardado.dispatchEvent(new CustomEvent('pf:guardado-manual'));
         if (data.redirect) {
-          (window.pfNav ? pfNav.ir(data.redirect) : (location.href = data.redirect));
+          window.location.href = data.redirect;
         } else {
-          (window.pfNav ? pfNav.recargar() : location.reload());
+          window.location.reload();
         }
         return;
       }
@@ -381,6 +381,6 @@
   </script>
   <?php endif; ?>
   <?php if (is_file(__DIR__ . '/../../content/_tutoriales.php')) include __DIR__ . '/../../content/_tutoriales.php'; // tutoriales guiados también en el admin (audiencia «Solo admins») ?>
-  <script src="../../content/session_watch.js?v=3" data-check-url="../../backend/session_check.php"<?php require_once __DIR__ . '/../../backend/sesion_borradores.php'; echo pf_session_watch_atributos(); ?>></script>
+  <script src="../../content/session_watch.js?v=2" data-check-url="../../backend/session_check.php"<?php require_once __DIR__ . '/../../backend/sesion_borradores.php'; echo pf_session_watch_atributos(); ?>></script>
 </body>
 </html>

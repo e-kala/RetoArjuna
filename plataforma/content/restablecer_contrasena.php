@@ -65,7 +65,7 @@ $token = (string) ($_GET['token'] ?? '');
         success: function (response) {
           if (response.success) {
             $alerta.removeClass('d-none alert-danger').addClass('alert-success').text('Contraseña actualizada. Iniciando sesión…');
-            setTimeout(function () { (window.pfNav ? pfNav.ir(response.redirect || '?action=ingreso') : (location.href = response.redirect || '?action=ingreso')); }, 1200);
+            setTimeout(function () { window.location.href = response.redirect || '?action=ingreso'; }, 1200);
           } else {
             $alerta.removeClass('d-none alert-success').addClass('alert-danger').text(response.message || 'No se pudo actualizar la contraseña.');
             $boton.prop('disabled', false);

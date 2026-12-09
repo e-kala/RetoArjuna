@@ -674,9 +674,9 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
       var datos = new FormData(form);
       datos.set('operacion', form.dataset.operacion);
       enviar(datos).then(function (j) {
-        if (form.hasAttribute('data-mp-ir-cambio') && j.proceso_id) (window.pfNav ? pfNav.ir(base + '&cambio=' + j.proceso_id) : (location.href = base + '&cambio=' + j.proceso_id));
-        else if (form.hasAttribute('data-mp-ir-area') && j.area) (window.pfNav ? pfNav.ir(base + '&area=' + encodeURIComponent(j.area)) : (location.href = base + '&area=' + encodeURIComponent(j.area)));
-        else (window.pfNav ? pfNav.recargar() : location.reload());
+        if (form.hasAttribute('data-mp-ir-cambio') && j.proceso_id) location.href = base + '&cambio=' + j.proceso_id;
+        else if (form.hasAttribute('data-mp-ir-area') && j.area) location.href = base + '&area=' + encodeURIComponent(j.area);
+        else location.reload();
       }).catch(function (err) {
         if (boton) boton.disabled = false;
         avisar(err.message || 'No se pudo guardar.', true);
@@ -990,7 +990,7 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
       datos.set('operacion', 'crear_acciones');
       datos.set('proceso_id', ideas.dataset.procesoId);
       elegidas.forEach(function (c) { datos.append('descripcion[]', c.value); datos.append('tipo[]', c.dataset.tipo); });
-      enviar(datos).then(function () { (window.pfNav ? pfNav.recargar() : location.reload()); }).catch(function (err) { anadir.disabled = false; avisar(err.message || 'No se pudieron añadir.', true); });
+      enviar(datos).then(function () { location.reload(); }).catch(function (err) { anadir.disabled = false; avisar(err.message || 'No se pudieron añadir.', true); });
     });
   }
 

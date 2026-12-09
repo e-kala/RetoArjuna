@@ -98,9 +98,9 @@ $tutJson = static fn($v) => json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCA
   // Destino de un botón: URL (navega) o selector (clic/navega al primer elemento que coincida).
   function irA(destino) {
     if (!destino) return;
-    if (/^(https?:)?\/|\.php|^[a-z0-9_-]+\.php/i.test(destino)) { (window.pfNav ? pfNav.ir(destino) : (location.href = destino)); return; }
+    if (/^(https?:)?\/|\.php|^[a-z0-9_-]+\.php/i.test(destino)) { location.href = destino; return; }
     var el = buscar(destino); if (!el) return;
-    if (el.tagName === 'A' && el.getAttribute('href')) (window.pfNav ? pfNav.ir(el.href) : (location.href = el.href)); else el.click();
+    if (el.tagName === 'A' && el.getAttribute('href')) location.href = el.href; else el.click();
   }
   function avisoDespues(d) {
     if (!d || !d.texto || !d.url) return;
@@ -182,7 +182,7 @@ $tutJson = static fn($v) => json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCA
     if (DE_PAGINA) {
       var b = document.createElement('button'); b.type = 'button'; b.className = 'pf-tutorial-ver'; b.innerHTML = '<i class="bi bi-signpost-2"></i> Ver recorrido';
       b.title = DE_PAGINA.titulo;
-      b.addEventListener('click', function () { var u = new URL(location.href); u.searchParams.set('tour', DE_PAGINA.slug); (window.pfNav ? pfNav.ir(u.toString()) : (location.href = u.toString())); });
+      b.addEventListener('click', function () { var u = new URL(location.href); u.searchParams.set('tour', DE_PAGINA.slug); location.href = u.toString(); });
       document.body.appendChild(b);
     }
   });

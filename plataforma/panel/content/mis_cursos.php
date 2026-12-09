@@ -146,7 +146,7 @@ usort($contenidoExplorable, fn($a, $b) => strtotime($b['fecha']) <=> strtotime($
       document.addEventListener('click', function (event) {
         const tarjeta = event.target.closest('.pf-card-clicable');
         if (!tarjeta || event.target.closest('a, button')) return;
-        (window.pfNav ? pfNav.ir(tarjeta.dataset.href) : (location.href = tarjeta.dataset.href));
+        window.location.href = tarjeta.dataset.href;
       });
     }
   })();

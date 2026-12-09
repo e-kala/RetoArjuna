@@ -259,7 +259,10 @@ if (es_peticion_ajax()) {
       });
 
       window.addEventListener('popstate', function (e) {
-        var accion = (e.state && e.state.accion) || 'inicio';
+        // Sin estado = salto a un ancla (#...) dentro de la misma pestaña: no recargar
+        // (antes mandaba a «Empieza aquí», p. ej. con «¿Qué es la retención?»).
+        if (!e.state) return;
+        var accion = e.state.accion || 'inicio';
         cargarPestana(accion, false);
       });
 

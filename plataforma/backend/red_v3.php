@@ -55,6 +55,8 @@ function red3_asegurar_esquema(mysqli $conn): void
         "CREATE TABLE IF NOT EXISTS promotor_orientacion (promotor_id INT UNSIGNED NOT NULL, tema TINYINT UNSIGNED NOT NULL, completado_at DATETIME NOT NULL, PRIMARY KEY (promotor_id,tema), CONSTRAINT fk_orient_promotor FOREIGN KEY (promotor_id) REFERENCES comision_promotores(id) ON DELETE CASCADE) $t",
         "CREATE TABLE IF NOT EXISTS promotor_mentores_seguidos (usuario_id INT UNSIGNED NOT NULL, mentor_id INT UNSIGNED NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (usuario_id,mentor_id), KEY idx_seguidos_mentor (mentor_id), CONSTRAINT fk_seguidos_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios_perfil(id) ON DELETE CASCADE, CONSTRAINT fk_seguidos_mentor FOREIGN KEY (mentor_id) REFERENCES usuarios_perfil(id) ON DELETE CASCADE) $t",
         "CREATE TABLE IF NOT EXISTS comision_fondo (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, comision_id BIGINT UNSIGNED NOT NULL, promotor_id INT UNSIGNED NOT NULL, monto DECIMAL(10,2) NOT NULL, motivo VARCHAR(255) NOT NULL, admin_id INT UNSIGNED NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY uq_fondo_comision (comision_id), KEY idx_fondo_promotor (promotor_id)) $t",
+        // La orientación la registra un promotor certificado (mentor de promotores acreditado), no el propio promotor.
+        "ALTER TABLE promotor_orientacion ADD COLUMN IF NOT EXISTS registrado_por INT UNSIGNED NULL",
     ];
     foreach ($sql as $q) $conn->query($q);
 }
@@ -126,18 +128,47 @@ function red3_orientacion(mysqli $conn, int $promotorId): array
     return $out;
 }
 
-function red3_orientacion_completar(mysqli $conn, int $usuarioId, int $tema, bool $confirmo): void
+/** tema => ['fecha' => ..., 'por' => nombre de quien la registró o ''] */
+function red3_orientacion_detalle(mysqli $conn, int $promotorId): array
 {
-    $p = red11_promotor_por_usuario($conn, $usuarioId);
-    if (!red3_promotor_activo($p)) throw new RuntimeException('La orientación es para promotores activos.');
-    if (!isset(RED3_ORIENTACION[$tema])) throw new RuntimeException('Tema no válido.');
-    if (!$confirmo) throw new RuntimeException('Confirma que revisaste la orientación.');
-    $s = $conn->prepare('INSERT IGNORE INTO promotor_orientacion (promotor_id,tema,completado_at) VALUES (?,?,NOW())');
-    $s->bind_param('ii', $p['id'], $tema);
+    $s = $conn->prepare('SELECT o.tema, o.completado_at, u.username_cache por FROM promotor_orientacion o LEFT JOIN usuarios_perfil u ON u.id=o.registrado_por WHERE o.promotor_id=?');
+    $s->bind_param('i', $promotorId);
     $s->execute();
-    $nuevo = $s->affected_rows > 0;
+    $out = [];
+    foreach ($s->get_result() as $r) $out[(int) $r['tema']] = ['fecha' => $r['completado_at'], 'por' => (string) ($r['por'] ?? '')];
     $s->close();
-    if ($nuevo) comisiones_auditar($conn, $usuarioId, 'orientacion_completada', 'comision_promotores', (int) $p['id'], null, ['tema' => RED3_ORIENTACION[$tema][0]]);
+    return $out;
+}
+
+/**
+ * Un promotor certificado (rol mentor_promotores; con v3, acreditado) registra
+ * los temas de orientación que impartió a otro promotor activo. Nadie registra
+ * su propia orientación. La orientación no bloquea herramientas (decisión 2026-12-09).
+ */
+function red3_orientacion_registrar(mysqli $conn, int $mentorId, string $destino, array $temas): string
+{
+    if (!function_exists('roles_tiene') || !roles_tiene($conn, $mentorId, 'mentor_promotores')) throw new RuntimeException('Solo un promotor certificado puede registrar orientaciones.');
+    $p = red3_buscar_promotor($conn, $destino);
+    if (!$p) throw new RuntimeException('No encontramos a ese promotor(a). Usa su correo, usuario o código.');
+    if ((int) $p['usuario_id'] === $mentorId) throw new RuntimeException('Tu propia orientación debe registrarla otro promotor certificado.');
+    if (!red3_promotor_activo($p)) throw new RuntimeException('La orientación es para promotores activos.');
+    $temas = array_values(array_unique(array_filter(array_map('intval', $temas), fn($t) => isset(RED3_ORIENTACION[$t]))));
+    if (!$temas) throw new RuntimeException('Marca al menos un tema impartido.');
+    $s = $conn->prepare('INSERT IGNORE INTO promotor_orientacion (promotor_id,tema,completado_at,registrado_por) VALUES (?,?,NOW(),?)');
+    $n = 0;
+    foreach ($temas as $t) {
+        $s->bind_param('iii', $p['id'], $t, $mentorId);
+        $s->execute();
+        $n += max(0, $s->affected_rows);
+    }
+    $s->close();
+    $nombre = red_nombre_usuario($conn, (int) $p['usuario_id']);
+    if ($n === 0) return $nombre . ' ya tenía registrados esos temas.';
+    comisiones_auditar($conn, $mentorId, 'orientacion_registrada', 'comision_promotores', (int) $p['id'], null, ['temas' => $temas]);
+    $hechos = count(red3_orientacion($conn, (int) $p['id']));
+    $total = count(RED3_ORIENTACION);
+    red3_avisar((int) $p['usuario_id'], 'Orientación registrada', red_nombre_usuario($conn, $mentorId) . " registró $n tema(s) de tu orientación básica. Llevas $hechos de $total.", BASE_URL . '/panel/dashboard.php?action=comisiones#pyg-formacion');
+    return "Registraste $n tema(s) a $nombre ($hechos de $total).";
 }
 
 /** Mentores de promotores acreditados y activos (DO05/DO06). */
@@ -185,7 +216,8 @@ function red3_seguir_mentor(mysqli $conn, int $usuarioId, int $mentorId): string
         comisiones_auditar($conn, $usuarioId, 'mentor_dejar', 'usuarios_perfil', $mentorId, null, null);
         return 'Dejaste de seguir a ' . red_nombre_usuario($conn, $mentorId) . '.';
     }
-    if (!in_array($mentorId, array_map('intval', array_column(red3_mentores_promotores($conn, $usuarioId), 'id')), true)) throw new RuntimeException('Esa persona no es mentor(a) de promotores acreditado(a).');
+    if ($mentorId === $usuarioId) throw new RuntimeException('No puedes seguirte a ti mismo(a).');
+    if (!red3_promotor_activo(red11_promotor_por_usuario($conn, $mentorId))) throw new RuntimeException('Solo puedes seguir a promotores activos.');
     $s = $conn->prepare('INSERT IGNORE INTO promotor_mentores_seguidos (usuario_id,mentor_id) VALUES (?,?)');
     $s->bind_param('ii', $usuarioId, $mentorId);
     $s->execute();
@@ -517,17 +549,21 @@ function red3_controversia_resolver(mysqli $conn, int $comisionId, string $resul
 
 /* ───────────── Acciones ───────────── */
 
-const RED3_ACCIONES_USUARIO = ['red3_orientacion', 'red3_seguir_mentor', 'red3_vinculo_solicitar', 'red3_vinculo_responder'];
+const RED3_ACCIONES_USUARIO = ['red3_orientacion_registrar', 'red3_seguir_mentor', 'red3_seguir', 'red3_vinculo_solicitar', 'red3_vinculo_responder'];
 
 function red3_accion_usuario(mysqli $conn, int $usuarioId, string $accion, array $post): string
 {
     if (!red3_on($conn)) throw new RuntimeException('Esta función no está disponible por ahora.');
     switch ($accion) {
-        case 'red3_orientacion':
-            red3_orientacion_completar($conn, $usuarioId, (int) ($post['tema'] ?? -1), !empty($post['confirmo']));
-            return 'Orientación registrada.';
+        case 'red3_orientacion_registrar':
+            return red3_orientacion_registrar($conn, $usuarioId, (string) ($post['destino'] ?? ''), (array) ($post['temas'] ?? []));
         case 'red3_seguir_mentor':
             return red3_seguir_mentor($conn, $usuarioId, (int) ($post['mentor_id'] ?? 0));
+        case 'red3_seguir':
+            $p = red3_buscar_promotor($conn, (string) ($post['destino'] ?? ''));
+            if (!$p) throw new RuntimeException('No encontramos a ese promotor(a). Usa su correo, usuario o código.');
+            if (in_array((int) $p['usuario_id'], red3_seguidos($conn, $usuarioId), true)) return 'Ya sigues a ' . red_nombre_usuario($conn, (int) $p['usuario_id']) . '.';
+            return red3_seguir_mentor($conn, $usuarioId, (int) $p['usuario_id']);
         case 'red3_vinculo_solicitar':
             return red3_vinculo_solicitar($conn, $usuarioId, (string) ($post['destino'] ?? ''), !empty($post['consiento']));
         case 'red3_vinculo_responder':

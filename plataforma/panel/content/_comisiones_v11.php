@@ -8,7 +8,7 @@ $v11Desc = red11_flag($conn, 'descuentos_promotor');
 $v11H = static fn($t) => htmlspecialchars((string) $t, ENT_QUOTES);
 $v11Recibidas = ($v11Rel && (int) ($cfg['red_activa'] ?? 0)) ? red11_inv_recibidas($conn, $usuarioPerfilId) : [];
 ?>
-<?php if ($v11Rel && $promotor['estado'] === 'invitado'): ?>
+<?php pyg_corte('terminos'); if (($v11Rel || red3_on($conn)) && $promotor['estado'] === 'invitado'): ?>
 <div class="card border-0 shadow-sm mb-4 border-start border-4 border-warning" id="comisionesTerminos"><div class="card-body">
   <h3 class="h5 mb-1">Activa tu cuenta de promotor(a)</h3>
   <p class="small text-muted">Puedes recomendar Arjuna con tu enlace como referente voluntario(a). Para recibir comisiones, lee y acepta los términos del programa (versión <?= $v11H($cfg['terminos_version']) ?>).</p>
@@ -22,7 +22,7 @@ $v11Recibidas = ($v11Rel && (int) ($cfg['red_activa'] ?? 0)) ? red11_inv_recibid
 <div class="alert alert-secondary" id="comisionesEstadoCuenta">Tu cuenta de promotor(a) está <strong><?= $promotor['estado'] === 'retirado' ? 'retirada' : 'suspendida' ?></strong>: por ahora no genera comisiones nuevas. Tu historial y lo ya devengado se conservan. Si tienes dudas, escríbenos.</div>
 <?php endif; ?>
 
-<?php if ($v11Recibidas): ?>
+<?php pyg_corte('invitaciones'); if ($v11Recibidas): ?>
 <div class="card border-0 shadow-sm mb-4" id="redInvitaciones"><div class="card-body">
   <h3 class="h5 mb-1">Invitaciones a un equipo</h3>
   <p class="small text-muted">Unirte a un equipo es opcional: no cambia tus compras ni tu acceso. Puedes aceptar una sola.</p>
@@ -38,7 +38,7 @@ $v11Recibidas = ($v11Rel && (int) ($cfg['red_activa'] ?? 0)) ? red11_inv_recibid
 </div></div>
 <?php endif; ?>
 
-<?php if ($v11Rel): $v11Cartera = red11_cartera($conn, $usuarioPerfilId); ?>
+<?php pyg_corte('cartera'); if ($v11Rel): $v11Cartera = red11_cartera($conn, $usuarioPerfilId); ?>
 <div class="card border-0 shadow-sm mb-4" id="comisionesCartera"><div class="card-body">
   <div class="d-flex flex-wrap justify-content-between gap-2 mb-2">
     <div><h3 class="h5 mb-1">Mis clientes</h3><p class="small text-muted mb-0">Personas que conocieron Arjuna por ti (tu cartera). Cuando compran sin enlace, la venta es tuya si tu cuenta está activa. No ves sus datos privados ni su avance.</p></div>
@@ -55,7 +55,7 @@ $v11Recibidas = ($v11Rel && (int) ($cfg['red_activa'] ?? 0)) ? red11_inv_recibid
 </div></div>
 <?php endif; ?>
 
-<?php if ($v11Desc && $promotor['estado'] === 'activo'):
+<?php pyg_corte('descuentos'); if ($v11Desc && $promotor['estado'] === 'activo'):
     $v11Cupo = red11_cupo_becas($conn, (int) $promotor['id']);
     $v11Cupones = red11_cupones_de($conn, (int) $promotor['id']);
     $v11Items = [];

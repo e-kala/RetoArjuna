@@ -68,7 +68,8 @@ function comisiones_obtener_o_crear_promotor(mysqli $conn, int $usuarioId): arra
     $s=$conn->prepare('SELECT * FROM comision_promotores WHERE usuario_id=?');$s->bind_param('i',$usuarioId);$s->execute();$fila=$s->get_result()->fetch_assoc();$s->close();
     if ($fila) return $fila;
     // v1.1 (relaciones_v11): el promotor nuevo empieza «invitado» hasta aceptar los términos; con la bandera apagada entra como siempre (activo, términos «legado»).
-    $v11=red11_flag($conn,'relaciones_v11');$estado=$v11?'invitado':'activo';$terminos=$v11?null:'legado';
+    $v11=red11_flag($conn,'relaciones_v11')||(function_exists('red3_on')&&red3_on($conn));$estado=$v11?'invitado':'activo'; // v3 (DO01): alta siempre voluntaria
+    $terminos=$v11?null:'legado';
     $codigo=comisiones_codigo_nuevo($conn,$usuarioId);$s=$conn->prepare('INSERT INTO comision_promotores(usuario_id,codigo,estado,terminos_version) VALUES(?,?,?,?)');$s->bind_param('isss',$usuarioId,$codigo,$estado,$terminos);$s->execute();$id=$s->insert_id;$s->close();
     $s=$conn->prepare('SELECT * FROM comision_promotores WHERE id=?');$s->bind_param('i',$id);$s->execute();$fila=$s->get_result()->fetch_assoc();$s->close();return $fila;
 }

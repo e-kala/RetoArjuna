@@ -21,6 +21,12 @@ $stmt->execute();
 $usuario = $stmt->get_result()->fetch_assoc();
 $stmt->close();
 
+// Cuenta creada sin contraseña (la registró su promotor(a)): explicar cómo
+// entrar en vez del genérico «incorrectos», que dejaba a la persona atorada.
+if ($usuario && !$usuario['password_hash'] && (int) $usuario['activo'] === 1) {
+    echo json_encode(['success' => false, 'message' => 'Tu cuenta todavía no tiene contraseña. Usa «¿Olvidaste tu contraseña?» con tu correo para crearla, o entra con Google si tu correo es de Gmail.']);
+    exit;
+}
 if (!$usuario || !$usuario['password_hash'] || !password_verify($password, $usuario['password_hash'])) {
     echo json_encode(['success' => false, 'message' => 'Usuario o contraseña incorrectos.']);
     exit;

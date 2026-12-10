@@ -74,7 +74,7 @@ $tutJson = static fn($v) => json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCA
 <script>
 (function () {
   var TUT = <?= $tutJson($tutLanzar ? [
-      'slug' => $tutLanzar['slug'], 'sinPasos' => (string) $tutLanzar['mensaje_sin_pasos'], 'registrar' => !$tutPrevia && $tutUsuario,
+      'slug' => $tutLanzar['slug'], 'auto' => !isset($_GET['tour']), 'sinPasos' => (string) $tutLanzar['mensaje_sin_pasos'], 'registrar' => !$tutPrevia && $tutUsuario,
       // Botón de acción en el último paso y enlace secundario al terminar (fuera de los pasos).
       'cta' => ['texto' => (string) ($tutLanzar['cta_texto'] ?? ''), 'destino' => tutorial_destino_absoluto((string) ($tutLanzar['cta_destino'] ?? ''))],
       'despues' => ['texto' => (string) ($tutLanzar['despues_texto'] ?? ''), 'url' => tutorial_destino_absoluto((string) ($tutLanzar['despues_url'] ?? ''))],
@@ -119,7 +119,8 @@ $tutJson = static fn($v) => json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCA
     // revisa al llegar a cada paso (mostrable()), y los que no se ven se saltan.
     var pasos = datos.pasos.filter(function (p) { return !p.selector || buscar(p.selector) || (p.abrir && buscar(p.abrir)); });
     var conElemento = datos.pasos.some(function (p) { return p.selector; });
-    if (!pasos.length || (conElemento && !pasos.some(function (p) { return p.selector; }))) { avisar(datos.sinPasos || 'Este recorrido no aplica en esta página.'); return; }
+    // Automático sin nada que mostrar (p. ej. aún no es promotor): no avisa; saldrá cuando aplique.
+    if (!pasos.length || (conElemento && !pasos.some(function (p) { return p.selector; }))) { if (datos.auto) return; avisar(datos.sinPasos || 'Este recorrido no aplica en esta página.'); return; }
     function mostrable(p) { return p && (!p.selector || visible(buscar(p.selector)) || (p.abrir && buscar(p.abrir))); }
     function siguiente(i, d) { var j = i + d; while (j >= 0 && j < pasos.length && !mostrable(pasos[j])) j += d; return j; }
 
@@ -164,6 +165,8 @@ $tutJson = static fn($v) => json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCA
       },
       onDestroyed: function () {
         if (terminado) avisoDespues(datos.despues);
+        // Para listas de tutoriales en la página (p. ej. Promueve y gana → Tutoriales): marcan ✓ sin recargar.
+        try { document.dispatchEvent(new CustomEvent('pf:tutorial-fin', { detail: { slug: datos.slug, completado: terminado } })); } catch (e) {}
         if (!datos.registrar) return;
         var fd = new FormData(); fd.append('slug', datos.slug); fd.append('completado', terminado ? '1' : '0'); fd.append('csrf_token', CSRF);
         fetch(URL_VISTO, { method: 'POST', body: fd, credentials: 'same-origin' }).catch(function () {});
@@ -177,7 +180,8 @@ $tutJson = static fn($v) => json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCA
   window.addEventListener('load', function () {
     if (TUT) {
       try { var u = new URL(location.href); ['tour', 'tour_previa'].forEach(function (k) { u.searchParams.delete(k); }); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) {}
-      setTimeout(function () { lanzar(TUT); }, 250);
+      // El automático no tapa la lista de tutoriales (se llega ahí tras registrarse como promotor).
+      if (!(TUT.auto && location.hash === '#pyg-tutoriales')) setTimeout(function () { lanzar(TUT); }, 250);
     }
     if (DE_PAGINA) {
       var b = document.createElement('button'); b.type = 'button'; b.className = 'pf-tutorial-ver'; b.innerHTML = '<i class="bi bi-signpost-2"></i> Ver recorrido';

@@ -18,7 +18,7 @@ $solRegProm = $solReg ? red11_promotor_por_usuario($conn, (int) $solReg['promoto
 $solEnEquipo = red_patrocinador_id($conn, $usuarioPerfilId, true) !== null;
 $solInvitoFijo = ($solReg && !$solEnEquipo && red3_promotor_activo($solRegProm)) ? (string) $solRegProm['codigo'] : '';
 // Ya aceptó una invitación (o lo sumaron a un equipo): no tiene que «solicitar»
-// unirse; el formulario se muestra directo debajo de los beneficios, sin el
+// unirse; el formulario se muestra directo (sin los beneficios), sin el
 // botón «Solicitar unirme al programa» ni «Volver a beneficios» (pedido 2026-12-09).
 $solDirecto = $solEnEquipo;
 ?>
@@ -109,7 +109,7 @@ $solDirecto = $solEnEquipo;
     fetch(form.getAttribute('action') || location.pathname + location.search, { method: 'POST', body: new FormData(form), headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
       .then(function (j) {
-        if (j && j.success) { location.href = location.pathname + location.search.replace(/([?&])action=[^&]*/, '$1action=comisiones') + '#pyg-herramientas'; location.reload(); return; }
+        if (j && j.success) { location.href = location.pathname + location.search.replace(/([?&])action=[^&]*/, '$1action=comisiones') + '#pyg-tutoriales'; location.reload(); return; }
         boton.disabled = false;
         error((j && j.mensaje) || 'No se pudo enviar tu registro. Intenta de nuevo.');
       })

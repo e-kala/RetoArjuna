@@ -17,10 +17,13 @@ $pygTotal = count(RED3_ORIENTACION);
 $pygHistorial = $movimientos || $retiros || $resumen;
 $pygSuspendido = in_array($promotor['estado'], ['suspendido', 'retirado', 'bloqueado'], true);
 $pygPendientesRed = count($v3Recibidos ?? []) + count($v11Recibidas ?? []);
+// Ya está en un equipo (aceptó una invitación) y aún no es activo(a): no necesita
+// ver los beneficios ni «solicitar»; solo el formulario (pedido 2026-12-09).
+$pygEnEquipo = !$v3Activo && red_patrocinador_id($conn, (int) $usuarioPerfilId, true) !== null;
 
 // [número, título, estado (hecho|actual|disponible|pendiente), pestaña destino]
 $pygPasos = [
-    [1, 'Beneficios', $v3Activo ? 'hecho' : 'actual', ''],
+    [1, 'Beneficios', ($v3Activo || $pygEnEquipo) ? 'hecho' : 'actual', ''],
     [2, 'Solicita unirte', $v3Activo ? 'hecho' : ($pygSuspendido ? 'pendiente' : 'actual'), ''],
     [3, 'Orientación básica', !$v3Activo ? 'pendiente' : ($pygHechos >= $pygTotal ? 'hecho' : 'actual'), 'formacion'],
     [4, 'Tus herramientas', $v3Activo ? 'disponible' : 'pendiente', 'herramientas'],
@@ -32,8 +35,12 @@ if ($v3Activo) { ob_start(); include __DIR__ . '/_comisiones_v3_registrar.php'; 
 // «¿Te compraron sin tu enlace?» va al inicio de Ganancias.
 $pygVentaSinEnlace = '';
 if ($v3Activo) { ob_start(); include __DIR__ . '/_comisiones_v3_venta_sin_enlace.php'; $pygVentaSinEnlace = ob_get_clean(); }
+// «Tutoriales»: a donde se llega al completar el registro (pedido 2026-12-09).
+$pygTutoriales = '';
+if ($v3Activo) { ob_start(); include __DIR__ . '/_comisiones_v3_tutoriales.php'; $pygTutoriales = trim(ob_get_clean()); }
 $pygPestanas = [
     'herramientas' => ['Herramientas', $pygJunta(['enlace', 'kit', 'enlaces', 'regalos', 'descuentos', 'cartera'])],
+    'tutoriales' => ['Tutoriales', $pygTutoriales],
     'red' => ['Mi red', trim($pygJunta(['invitaciones']) . $pygRegistrar . $pygJunta(['vinculos', 'red', 'vinculo']))],
     'formacion' => ['Mi formación', $pygJunta(['orientacion', 'formacion'])],
     'ganancias' => ['Ganancias', trim($pygJunta(['reserva', 'saldos']) . $pygVentaSinEnlace . $pygJunta(['pagos', 'movimientos', 'retiros', 'ayuda']))],
@@ -63,7 +70,7 @@ $pygPestanas = array_filter($pygPestanas, fn($p) => $p[1] !== '');
   <?php if ($pygSuspendido): ?>
     <?= $pygJunta(['terminos']) ?>
   <?php else: ?>
-    <?= $pygJunta(['conoce']) ?>
+    <?= $pygEnEquipo ? '' : $pygJunta(['conoce']) ?>
     <?php include __DIR__ . '/_comisiones_v3_solicitud.php'; ?>
   <?php endif; ?>
   <?php if ($pygHistorial): ?>

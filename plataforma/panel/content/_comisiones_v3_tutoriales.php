@@ -41,7 +41,7 @@ foreach (RED3_ORIENTACION as $i => [$titulo, $texto]) {
     $tutFilas[] = ['titulo' => $titulo, 'texto' => $texto, 'tema' => $i, 't' => $tutPagina[$slug] ?? null];
     unset($tutPagina[$slug]);
 }
-$tutExtraOrden = ['kit-promotor' => 1, 'pyg-formacion' => 2];
+$tutExtraOrden = ['pyg-referir' => 1, 'kit-promotor' => 2, 'pyg-formacion' => 3];
 uasort($tutPagina, fn($a, $b) => [($tutExtraOrden[$a['slug']] ?? 9), (int) $a['id']] <=> [($tutExtraOrden[$b['slug']] ?? 9), (int) $b['id']]);
 foreach ($tutPagina as $t) $tutFilas[] = ['titulo' => $t['titulo'], 'texto' => $t['_kit'] ? 'Se abre dentro de un kit: te muestra cada pieza para compartir.' : '', 'tema' => null, 't' => $t];
 

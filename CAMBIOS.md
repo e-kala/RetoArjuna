@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 17:15 | Promueve y gana → Herramientas y Admin → Promueve y gana: «Comprobar un enlace» (de quién es el código, si está activo, a qué página lleva, si deja comisión y el enlace correcto); el enlace personal (?ref= sin página) ya no muestra código de error (884de04) | ✅ | ✅ |
 | 13:28 | Promueve y gana → Mi red: botón «Detalles» en cada persona del equipo (cómo llegó, compras con producto/monto/estado, ventas, lo que te generó, su equipo, WhatsApp si lo autorizó, nota privada) y «Ver árbol ampliado» (resumen, búsqueda, filtros, árbol o tabla, CSV) (5af4b2f) | ✅ | ✅ |
 | 13:17 | Admin → Usuarios → Ver perfil: tarjeta «Promueve y gana» (si es promotor(a), a qué equipo está afiliado(a), de quién es cliente, cómo llegó, quién lo/la registró, tamaño de equipo y cartera) (76864a1) | ✅ | ✅ |
 | 13:08 | Promueve y gana → Herramientas → Mis clientes: columna «Seguimiento» por persona (pagó, empezó a pagar y no terminó, transferencia en revisión, inscrita, membresía) y filtros (e59898f) | ✅ | ✅ |

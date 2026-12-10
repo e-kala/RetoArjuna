@@ -423,3 +423,6 @@ if ($usuarioNav) {
   })();
 </script>
 <?php endif; ?>
+<?php if ($esAppAndroidNav && !app_android_abre_externos()): // app 1.0–1.2: WhatsApp/tel/mailto daban ERR_UNKNOWN_URL_SCHEME ?>
+<script src="<?= htmlspecialchars(BASE_URL) ?>/assets/app_enlaces_externos.js?v=1" defer></script>
+<?php endif; ?>

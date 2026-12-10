@@ -4,7 +4,7 @@ $apkRuta = dirname(__DIR__) . '/downloads/' . $apkNombre;
 $apkDisponible = is_file($apkRuta) && filesize($apkRuta) > 0;
 $apkUrl = BASE_URL . '/downloads/' . $apkNombre;
 $apkTamano = $apkDisponible ? number_format(filesize($apkRuta) / 1048576, 1) . ' MB' : '';
-$apkVersion = '1.2';
+$apkVersion = '1.3';
 ?>
 
 <main class="pf-app-page">

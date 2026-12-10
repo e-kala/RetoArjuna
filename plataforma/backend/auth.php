@@ -47,6 +47,16 @@ function es_app_android(): bool
 }
 
 /**
+ * La app Android abre por sí misma WhatsApp, tel:, mailto: e intent: desde la 1.3
+ * (MainActivity.kt). Las 1.0–1.2 no: ahí se carga assets/app_enlaces_externos.js.
+ */
+function app_android_abre_externos(): bool
+{
+    if (!preg_match('#AcademiaArjunaApp/(\d+)\.(\d+)#', (string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), $m)) return false;
+    return ((int) $m[1] * 1000 + (int) $m[2]) >= 1003;
+}
+
+/**
  * Convierte cualquier formato de URL de YouTube (watch?v=, youtu.be/, shorts/,
  * live/) a su URL de embed (la única que YouTube permite cargar dentro de un
  * <iframe> — cualquier otro formato es rechazado por su X-Frame-Options). Si la

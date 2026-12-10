@@ -3321,3 +3321,13 @@ CREATE TABLE IF NOT EXISTS `promotor_solicitudes` (
   CONSTRAINT `fk_solicitud_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 ;
+
+-- Notas privadas de seguimiento del promotor sobre su red (backend/red_equipo.php, 2026-12-10)
+CREATE TABLE IF NOT EXISTS `red_notas` (
+  `promotor_usuario_id` int(10) unsigned NOT NULL,
+  `usuario_id` int(10) unsigned NOT NULL,
+  `nota` text NOT NULL,
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`promotor_usuario_id`,`usuario_id`),
+  CONSTRAINT `fk_red_notas_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

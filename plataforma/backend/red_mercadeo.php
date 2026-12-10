@@ -338,7 +338,7 @@ function red_arbol(mysqli $conn, int $usuarioId, bool $correoCompleto = false): 
 }
 
 /** HTML del árbol (Bootstrap): <details> anidados, compartido por el promotor y el admin. */
-function red_arbol_html(array $nodos): string
+function red_arbol_html(array $nodos, bool $detalles = false): string
 {
     if (!$nodos) return '';
     $h = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
@@ -349,9 +349,11 @@ function red_arbol_html(array $nodos): string
             . ($n['correo'] !== '' ? ' <span class="text-muted small">' . $h($n['correo']) . '</span>' : '')
             . ($n['prueba'] ? ' <span class="badge bg-secondary">prueba</span>' : '')
             . ' <span class="badge bg-light text-dark border">Nivel ' . (int) $n['nivel'] . '</span>'
-            . ' <span class="small text-muted">· ventas del mes $' . number_format($n['ventas_mes'], 2) . ' · ' . $h($origen[$n['origen']] ?? '') . ' · ' . $h(date('d/m/Y', strtotime((string) $n['alta']))) . '</span>';
+            . ' <span class="small text-muted">· ventas del mes $' . number_format($n['ventas_mes'], 2) . ' · ' . $h($origen[$n['origen']] ?? '') . ' · ' . $h(date('d/m/Y', strtotime((string) $n['alta']))) . '</span>'
+            // Promueve y gana (2026-12-10): botón «Detalles» → modal de backend/red_equipo_api.php.
+            . ($detalles ? ' <button type="button" class="btn btn-sm btn-outline-dark py-0 px-2 ms-1" data-red-detalle="' . (int) $n['id'] . '"><i class="bi bi-person-lines-fill"></i> Detalles</button>' : '');
         if ($n['hijos']) {
-            $html .= '<li class="my-1"><details' . ($n['nivel'] === 1 ? ' open' : '') . '><summary>' . $info . ' <span class="badge bg-warning text-dark">' . count($n['hijos']) . '</span></summary>' . red_arbol_html($n['hijos']) . '</details></li>';
+            $html .= '<li class="my-1"><details' . ($n['nivel'] === 1 ? ' open' : '') . '><summary>' . $info . ' <span class="badge bg-warning text-dark">' . count($n['hijos']) . '</span></summary>' . red_arbol_html($n['hijos'], $detalles) . '</details></li>';
         } else {
             $html .= '<li class="my-1">' . $info . '</li>';
         }

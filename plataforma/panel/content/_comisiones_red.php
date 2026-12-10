@@ -116,9 +116,13 @@ $redBarra = static function (string $etiqueta, float $valor, float $meta, bool $
   </div>
   <?php endif; ?>
   <div id="redEquipo">
-  <h4 class="h6 mt-4 mb-2">Tu equipo <span class="text-muted fw-normal">(<?= (int) $redMes['red_total'] ?> persona<?= (int) $redMes['red_total'] === 1 ? '' : 's' ?> en 3 niveles)</span></h4>
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-4 mb-2">
+    <h4 class="h6 mb-0">Tu equipo <span class="text-muted fw-normal">(<?= (int) $redMes['red_total'] ?> persona<?= (int) $redMes['red_total'] === 1 ? '' : 's' ?> en 3 niveles)</span></h4>
+    <?php if ($redArbol): ?><button type="button" class="btn btn-sm btn-dark" data-red-ampliado><i class="bi bi-arrows-fullscreen"></i> Ver árbol ampliado</button><?php endif; ?>
+  </div>
   <?php if ($redArbol): ?>
-    <div class="small"><?= red_arbol_html($redArbol) ?></div>
+    <div class="small"><?= red_arbol_html($redArbol, true) ?></div>
+    <?php include __DIR__ . '/_comisiones_red_detalle.php'; ?>
   <?php else: ?>
     <p class="text-muted small mb-0">Aún no tienes personas en tu red. Comparte tu enlace de invitación para empezar.</p>
   <?php endif; ?>

@@ -17,7 +17,7 @@ $hayNoLeidas = (bool) array_filter($notificaciones, fn ($n) => (int) $n['leida']
 <div class="list-group shadow-sm" id="listaNotificaciones">
     <?php foreach ($notificaciones as $n): ?>
         <div class="list-group-item d-flex align-items-center gap-2" data-notif-id="<?= (int) $n['id'] ?>" style="<?= (int) $n['leida'] === 0 ? 'border-left:3px solid var(--pf-accent);background:#fffaf2;' : '' ?>">
-            <a class="text-decoration-none flex-grow-1 text-dark" href="<?= htmlspecialchars(BASE_URL . '/' . $n['enlace']) ?>">
+            <a class="text-decoration-none flex-grow-1 text-dark" href="<?= htmlspecialchars(notificacion_href($n['enlace'])) ?>">
                 <i class="bi <?= notificacion_icono($n['tipo']) ?>"></i>
                 <?= htmlspecialchars($n['titulo']) ?>
                 <?php if ($n['mensaje']): ?><span class="text-muted">— <?= htmlspecialchars($n['mensaje']) ?></span><?php endif; ?>

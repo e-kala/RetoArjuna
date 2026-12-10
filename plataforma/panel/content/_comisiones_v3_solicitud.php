@@ -17,15 +17,19 @@ $solRegNombre = $solReg ? red_nombre_usuario($conn, (int) $solReg['promotor_usua
 $solRegProm = $solReg ? red11_promotor_por_usuario($conn, (int) $solReg['promotor_usuario_id']) : null;
 $solEnEquipo = red_patrocinador_id($conn, $usuarioPerfilId, true) !== null;
 $solInvitoFijo = ($solReg && !$solEnEquipo && red3_promotor_activo($solRegProm)) ? (string) $solRegProm['codigo'] : '';
+// Ya aceptó una invitación (o lo sumaron a un equipo): no tiene que «solicitar»
+// unirse; el formulario se muestra directo debajo de los beneficios, sin el
+// botón «Solicitar unirme al programa» ni «Volver a beneficios» (pedido 2026-12-09).
+$solDirecto = $solEnEquipo;
 ?>
-<div class="card border-0 shadow-sm mb-4 d-none" id="comisionesSolicitud"<?= ($solReg && $solReg['tipo'] === 'promotor') ? ' data-auto="1"' : '' ?>><div class="card-body">
+<div class="card border-0 shadow-sm mb-4<?= $solDirecto ? '' : ' d-none' ?>" id="comisionesSolicitud"<?= $solDirecto ? ' data-directo="1"' : (($solReg && $solReg['tipo'] === 'promotor') ? ' data-auto="1"' : '') ?>><div class="card-body">
   <?php if ($solReg): ?><div class="alert alert-info small" id="solRegistradoPor"><?= $solReg['tipo'] === 'promotor'
       ? '<strong>' . $solH($solRegNombre) . '</strong> te sumó a su equipo como promotor(a). Revisa tus datos, acepta el compromiso y los términos, y quedas activo(a).'
       : 'Tu cuenta la creó <strong>' . $solH($solRegNombre) . '</strong>. Ya llenamos los datos que nos diste; al unirte, formarás parte de su equipo.' ?></div><?php endif; ?>
   <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
-    <div><h3 class="h5 mb-1">Solicitar unirme al programa</h3>
-      <p class="small text-muted mb-0">Completa tu registro. Tu cuenta de promotor(a) se activa en cuanto lo envíes. Los campos con * son obligatorios.</p></div>
-    <button type="button" class="btn btn-sm btn-outline-secondary" data-pyg-beneficios>← Volver a beneficios</button>
+    <div><h3 class="h5 mb-1"><?= $solDirecto ? 'Completa tu registro como promotor(a)' : 'Solicitar unirme al programa' ?></h3>
+      <p class="small text-muted mb-0"><?= $solDirecto ? 'Ya formas parte de un equipo, así que no necesitas solicitarlo: llena tus datos y acepta los términos.' : 'Completa tu registro.' ?> Tu cuenta de promotor(a) se activa en cuanto lo envíes. Los campos con * son obligatorios.</p></div>
+    <?php if (!$solDirecto): ?><button type="button" class="btn btn-sm btn-outline-secondary" data-pyg-beneficios>← Volver a beneficios</button><?php endif; ?>
   </div>
   <form method="post" class="row g-3 mt-1" id="solicitudForm" novalidate><?= csrf_field() ?><input type="hidden" name="accion" value="red3_solicitud">
     <h4 class="h6 mb-0 col-12">Tus datos</h4>
@@ -67,8 +71,13 @@ $solInvitoFijo = ($solReg && !$solEnEquipo && red3_promotor_activo($solRegProm))
 })(function () {
   var ben = document.getElementById('comisionesConoce'), sol = document.getElementById('comisionesSolicitud');
   if (!sol) return;
+  var directo = sol.dataset.directo === '1';
+  if (directo) {
+    // Sin botón «Solicitar»: el formulario ya está a la vista bajo los beneficios.
+    document.querySelectorAll('#comisionesConoce [data-pyg-solicitar]').forEach(function (b) { b.remove(); });
+  }
   function verSolicitud(desplazar) {
-    if (ben) ben.classList.add('d-none');
+    if (ben && !directo) ben.classList.add('d-none');
     sol.classList.remove('d-none');
     history.replaceState(history.state, '', '#pyg-solicitud');
     if (desplazar) sol.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -81,7 +90,7 @@ $solInvitoFijo = ($solReg && !$solEnEquipo && red3_promotor_activo($solRegProm))
   }
   document.querySelectorAll('[data-pyg-solicitar]').forEach(function (b) { b.addEventListener('click', function () { verSolicitud(true); }); });
   document.querySelectorAll('[data-pyg-beneficios]').forEach(function (b) { b.addEventListener('click', verBeneficios); });
-  if (location.hash === '#pyg-solicitud' || sol.dataset.auto === '1') verSolicitud(false);
+  if (location.hash === '#pyg-solicitud' || sol.dataset.auto === '1') verSolicitud(directo);
 
   // Envío sin recargar: si falta algo, el mensaje aparece aquí y no se pierde lo escrito.
   var form = document.getElementById('solicitudForm'), caja = document.getElementById('solError'), boton = document.getElementById('solEnviar');

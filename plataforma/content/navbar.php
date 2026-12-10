@@ -120,7 +120,7 @@ if ($usuarioNav) {
             <div class="pf-nav-bell-dropdown-lista" data-pf-bell-lista>
               <?php foreach ($notifsDropdownNav as $n): ?>
                 <div class="pf-nav-bell-item<?= (int) $n['leida'] === 0 ? ' pf-nav-bell-item-no-leida' : '' ?>" data-pf-notif-item="<?= (int) $n['id'] ?>">
-                  <a href="<?= htmlspecialchars(BASE_URL . '/' . $n['enlace']) ?>" class="pf-nav-bell-item-link">
+                  <a href="<?= htmlspecialchars(notificacion_href($n['enlace'])) ?>" class="pf-nav-bell-item-link">
                     <i class="bi <?= notificacion_icono($n['tipo']) ?>"></i>
                     <span>
                       <?= htmlspecialchars($n['titulo']) ?>

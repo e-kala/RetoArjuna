@@ -5,6 +5,22 @@
 require_once __DIR__ . '/push.php';
 
 /**
+ * href de una notificación. `enlace` llega en dos formatos: relativo a la
+ * plataforma ('panel/dashboard.php?…', el original) o ya con ruta completa
+ * (BASE_URL . '/panel/…', como lo guardan red, comisiones, roles y pagos).
+ * Antes siempre se anteponía BASE_URL y el segundo formato quedaba
+ * «/plataforma//plataforma/…» → página 404 (E-261209-AWVG, «Te invitaron a
+ * un equipo»). Mismo criterio que push_url_absoluta().
+ */
+function notificacion_href(?string $enlace): string
+{
+    $enlace = trim((string) $enlace);
+    if ($enlace === '') return BASE_URL . '/panel/dashboard.php?action=notificaciones';
+    if (preg_match('~^https?://~i', $enlace) || str_starts_with($enlace, '/')) return $enlace;
+    return BASE_URL . '/' . $enlace;
+}
+
+/**
  * Crea una notificación individual para un usuario. No hace nada si el
  * destinatario es quien mismo la generó (nadie se notifica a sí mismo —
  * mismo criterio que ya usaba foro_crear_notificacion()).

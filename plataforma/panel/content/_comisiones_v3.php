@@ -46,7 +46,10 @@ $s->close();
     </div></div>
   </div>
   <p class="small text-muted mt-3">¿Solo quieres compartir algo que te gustó? Usa <strong>Regalar</strong> desde el curso o evento que adquiriste: no necesitas incorporarte a este programa y no hay comisiones.</p>
-  <?php if ($promotor['estado'] === 'invitado' && red_patrocinador_id($conn, (int) $usuarioPerfilId) === null): // Si ya está en un equipo (aceptó invitación), el formulario va directo abajo. ?><button type="button" class="btn btn-dark" data-pyg-solicitar>Solicitar unirme al programa</button><?php endif; ?>
+  <?php if ($promotor['estado'] === 'invitado' && red_patrocinador_id($conn, (int) $usuarioPerfilId) === null): // Si ya está en un equipo (aceptó invitación), el formulario va directo abajo.
+    if (!empty($v11Recibidas)): // Tiene una invitación pendiente (arriba): se une aceptándola, no solicitando. ?><p class="small mb-0"><strong>Te invitaron a un equipo.</strong> Acepta la invitación de arriba y aquí mismo aparecerá el formulario para completar tu registro.</p>
+    <?php else: ?><button type="button" class="btn btn-dark" data-pyg-solicitar>Solicitar unirme al programa</button><?php endif; ?>
+  <?php endif; ?>
 </div></div>
 <?php endif; ?>
 

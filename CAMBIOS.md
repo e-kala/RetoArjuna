@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 00:25 | Mi formación: orientación y tutoriales en una sola lista (✓, Repetir, validación por tema); paso 3 y aviso con el mismo avance (b37e878) | ✅ | ✅ |
 | 00:05 | Promueve y gana: «Mi formación» = orientación (temas con «Iniciar tutorial») + tutoriales + formación continua; arranca el primer tutorial pendiente (242b578) | ✅ | ✅ |
 | 23:50 | Promueve y gana: barra de pasos oculta en «Solicita unirte»; botón «Enviar y unirme al equipo de [nombre]» (97b86d0) | ✅ | ✅ |
 | 23:40 | Promueve y gana: invitación pendiente + beneficios en una sola tarjeta, rediseñada; paso 2 «Acepta tu invitación» (75c9c3b) | ✅ | ✅ |

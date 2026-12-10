@@ -81,7 +81,7 @@ include __DIR__ . '/_header.php';
     <div class="col-lg-6">
       <section class="card p-3 h-100">
         <h2 class="h6">Promueve y gana</h2>
-        <?php foreach (['no' => ['No es promotor(a)', 'Como alguien que nunca se unió: ve la invitación y el formulario para unirse.'], 'invitado' => ['Promotor(a) sin aceptar términos', 'Tiene código, pero aún debe aceptar los términos.'], 'activo' => ['Promotor(a) activo(a)', 'Términos aceptados; ve Herramientas, Ganancias, etc.']] as $v => [$t, $d]): ?>
+        <?php foreach (['no' => ['No es promotor(a)', 'Como alguien que nunca se unió: sin equipo ni invitaciones recibidas; se le puede volver a invitar.'], 'invitado' => ['Promotor(a) sin aceptar términos', 'Tiene código, pero aún debe aceptar los términos.'], 'activo' => ['Promotor(a) activo(a)', 'Términos aceptados; ve Herramientas, Ganancias, etc.']] as $v => [$t, $d]): ?>
           <div class="form-check mb-1"><input class="form-check-input" type="radio" name="promotor" value="<?= $v ?>" id="cpProm<?= $v ?>" <?= $est['promotor'] === $v ? 'checked' : '' ?>><label class="form-check-label" for="cpProm<?= $v ?>"><?= $t ?><div class="small text-muted"><?= $d ?></div></label></div>
         <?php endforeach; ?>
         <?php if (!$red3): ?><div class="small text-muted mt-1">Nota: Promueve y gana v3 está apagado en este entorno.</div><?php endif; ?>

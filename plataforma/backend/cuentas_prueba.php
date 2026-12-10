@@ -15,7 +15,7 @@ const CP_REINICIOS = [
     'notificaciones' => ['Notificaciones', 'Las de la campana y las del foro.'],
     'tutoriales' => ['Tutoriales y recorridos', 'Vuelven a aparecer como la primera vez.'],
     'wizard' => ['Asistente de bienvenida', 'Respuestas del asistente de áreas y procesos.'],
-    'red' => ['Red y referidos', 'Quién la invitó (equipo y referente), solicitudes de promotor, registros y mentores seguidos.'],
+    'red' => ['Red y referidos', 'Quién la invitó (equipo y referente), invitaciones recibidas, solicitudes de promotor, registros y mentores seguidos.'],
     'actividad' => ['Me gusta y actividad', 'Me gusta en cursos/eventos y el registro de días activos.'],
 ];
 
@@ -107,7 +107,8 @@ function cp_estado(mysqli $conn, int $uid): array
         'notificaciones' => 'SELECT COUNT(*) FROM notificaciones WHERE usuario_id=?',
         'tutoriales' => cp_tabla_existe($conn, 'tutorial_vistos') ? 'SELECT COUNT(*) FROM tutorial_vistos WHERE usuario_id=?' : null,
         'wizard' => cp_tabla_existe($conn, 'usuario_wizard_areas') ? 'SELECT COUNT(*) FROM usuario_wizard_areas WHERE usuario_id=?' : null,
-        'red' => 'SELECT (SELECT COUNT(*) FROM red_patrocinios WHERE usuario_id=?) + (SELECT COUNT(*) FROM comision_origenes WHERE usuario_id=' . $uid . ')',
+        'red' => 'SELECT (SELECT COUNT(*) FROM red_patrocinios WHERE usuario_id=?) + (SELECT COUNT(*) FROM comision_origenes WHERE usuario_id=' . $uid . ')'
+            . (cp_tabla_existe($conn, 'red_invitaciones') ? ' + (SELECT COUNT(*) FROM red_invitaciones WHERE invitado_id=' . $uid . ')' : ''),
         'actividad' => cp_tabla_existe($conn, 'contenido_likes') ? 'SELECT COUNT(*) FROM contenido_likes WHERE usuario_id=?' : null,
     ];
     foreach ($consultas as $k => $sql) {
@@ -230,6 +231,31 @@ function cp_promotor(mysqli $conn, int $uid, string $quiero): void
     $conn->query("DELETE FROM comision_promotores WHERE id=$pid");
 }
 
+/**
+ * Deja la cuenta como si nunca se hubiera unido a un equipo, para volver a
+ * probar invitaciones (2026-12-09): sin patrocinador ni referente, sin
+ * historial de cambios de equipo y sin invitaciones recibidas; las que ella
+ * envió y siguen pendientes se cancelan. Devuelve cuántos registros tocó.
+ */
+function cp_limpiar_equipo(mysqli $conn, int $uid): int
+{
+    $n = cp_borrar($conn, $uid, ['red_patrocinios', 'red_patrocinios_historial', 'comision_origenes']);
+    if (cp_tabla_existe($conn, 'red_invitaciones')) {
+        $n += cp_borrar($conn, $uid, ['red_invitaciones'], 'invitado_id');
+        $s = $conn->prepare("UPDATE red_invitaciones SET estado='cancelada', respondida_at=NOW(), motivo='cuenta_prueba' WHERE patrocinador_id=? AND tipo='correo' AND estado='pendiente'");
+        $s->bind_param('i', $uid);
+        $s->execute();
+        $n += $s->affected_rows;
+        $s->close();
+    }
+    // Avisos «X te invitó a su equipo» que ya apuntarían a una invitación borrada.
+    $s = $conn->prepare("DELETE FROM notificaciones WHERE usuario_id=? AND titulo LIKE '%te invitó a su equipo%'");
+    $s->bind_param('i', $uid);
+    $s->execute();
+    $s->close();
+    return $n;
+}
+
 function cp_reiniciar(mysqli $conn, int $uid, string $clave): void
 {
     switch ($clave) {
@@ -258,7 +284,8 @@ function cp_reiniciar(mysqli $conn, int $uid, string $clave): void
             cp_borrar($conn, $uid, ['usuario_wizard_acciones_historial', 'usuario_wizard_procesos_historial', 'usuario_wizard_procesos', 'usuario_wizard_areas', 'usuario_wizard_perfil']);
             break;
         case 'red':
-            cp_borrar($conn, $uid, ['red_patrocinios', 'comision_origenes', 'promotor_solicitudes', 'promotor_registros', 'promotor_mentores_seguidos']);
+            cp_limpiar_equipo($conn, $uid);
+            cp_borrar($conn, $uid, ['promotor_solicitudes', 'promotor_registros', 'promotor_mentores_seguidos']);
             break;
         case 'actividad':
             cp_borrar($conn, $uid, ['contenido_likes', 'usuario_actividad_diaria']);
@@ -312,6 +339,12 @@ function cp_aplicar(mysqli $conn, int $uid, int $adminId, array $d): string
         if ($promQuiero !== $antes['promotor']) {
             cp_promotor($conn, $uid, $promQuiero);
             $cambios[] = ['no' => 'no promotor', 'invitado' => 'promotor sin aceptar términos', 'activo' => 'promotor activo'][$promQuiero];
+        }
+        // «No es promotor(a)» = como alguien que nunca se unió: también sin
+        // equipo ni invitaciones, para poder volver a invitarla (aunque ya
+        // estuviera en «no»).
+        if ($promQuiero === 'no' && cp_limpiar_equipo($conn, $uid) > 0) {
+            $cambios[] = 'sin equipo ni invitaciones';
         }
 
         // Interruptores de la cuenta

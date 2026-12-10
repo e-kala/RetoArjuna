@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 20:44 | Cuentas creadas sin contraseña por un promotor: «Crear cuenta» reenvía el enlace para crear la contraseña en vez de «ya está registrado»; login lo explica; mensajes distintos para correo y usuario ocupados (2d53fac) | ✅ | — |
 | 20:25 | Propuesta v8 Foro/Cursos/Eventos: acción única en el foro («Entrar para responder»/«Responder», fija abajo en celular y app), hilos plegables, barra superior deslizable que se oculta al bajar, app Android sin barra inferior, fichas con «Entrar para inscribirme» (ea0a088 + 5f3915b) | ✅ | — |
 | 17:41 | Configurar cuentas de prueba con casillas: membresía, cursos, eventos, promotor, Stripe de prueba, correo verificado y reiniciar datos sueltos (ece3255) | ✅ | — |
 | 17:20 | Página 404 propia con estilos (antes: portada vieja sin CSS) y registro de enlaces rotos (d66bf3a) | ✅ | — |

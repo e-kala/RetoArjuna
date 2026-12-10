@@ -339,6 +339,24 @@ if ($usuarioNav) {
 
 <?php if ($usuarioNav): ?>
 <script>
+  // Campana y menú de usuario (<details>): se cierran al hacer clic o tocar fuera
+  // de la ventanita, o con Esc (pedido 2026-12-09).
+  (function () {
+    function cerrarFuera(e) {
+      document.querySelectorAll('details[name="pf-nav-popover"][open]').forEach(function (d) {
+        if (!d.contains(e.target)) d.removeAttribute('open');
+      });
+    }
+    document.addEventListener('click', cerrarFuera);
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      document.querySelectorAll('details[name="pf-nav-popover"][open]').forEach(function (d) {
+        d.removeAttribute('open'); var s = d.querySelector('summary'); if (s) s.focus();
+      });
+    });
+  })();
+</script>
+<script>
   (function () {
     // Dropdown de notificaciones (campana) — JS puro, sin depender de que
     // jQuery ya haya cargado (el navbar se incluye en TODAS las páginas,

@@ -38,19 +38,60 @@ $v11Recibidas = ($v11Rel && (int) ($cfg['red_activa'] ?? 0)) ? red11_inv_recibid
 </div></div>
 <?php endif; ?>
 
-<?php pyg_corte('cartera'); if ($v11Rel): $v11Cartera = red11_cartera($conn, $usuarioPerfilId); ?>
+<?php pyg_corte('cartera'); if ($v11Rel): $v11Cartera = red11_cartera($conn, $usuarioPerfilId);
+    // Seguimiento (pedido 2026-12-10): quién pagó, quién empezó a pagar y no terminó, quién está inscrito sin pago.
+    $v11Seg = []; try { $v11Seg = red11_cartera_seguimiento($conn, array_column($v11Cartera, 'usuario_id')); } catch (Throwable $e) {}
+    $v11Estado = static function (array $items): string {
+        $tipos = array_column($items, 'tipo');
+        if (array_intersect(['pendiente', 'revision'], $tipos)) return 'pendiente';
+        if (in_array('pagado', $tipos, true)) return 'pagado';
+        if (in_array('inscrito', $tipos, true)) return 'inscrito';
+        return 'sin';
+    };
+    $v11EstTxt = ['pendiente' => ['Pago pendiente', 'bg-warning text-dark'], 'pagado' => ['Pagó', 'bg-success'], 'inscrito' => ['Inscrito(a)', 'bg-info text-dark'], 'sin' => ['Sin compras', 'bg-light text-dark border']];
+    $v11Cuenta = array_fill_keys(array_keys($v11EstTxt), 0);
+    foreach ($v11Cartera as $i => $c) { $v11Cartera[$i]['_est'] = $v11Estado($v11Seg[(int) $c['usuario_id']] ?? []); $v11Cuenta[$v11Cartera[$i]['_est']]++; }
+    $v11ItemCls = ['pagado' => 'text-success', 'pendiente' => 'text-warning-emphasis', 'revision' => 'text-warning-emphasis', 'inscrito' => 'text-info-emphasis', 'vencida' => 'text-muted', 'membresia' => 'text-muted'];
+    $v11ItemIco = ['pagado' => 'bi-check-circle-fill', 'pendiente' => 'bi-hourglass-split', 'revision' => 'bi-hourglass-split', 'inscrito' => 'bi-person-check', 'vencida' => 'bi-x-circle', 'membresia' => 'bi-dot'];
+?>
 <div class="card border-0 shadow-sm mb-4" id="comisionesCartera"><div class="card-body">
   <div class="d-flex flex-wrap justify-content-between gap-2 mb-2">
-    <div><h3 class="h5 mb-1">Mis clientes</h3><p class="small text-muted mb-0">Personas que conocieron Arjuna por ti (tu cartera). Cuando compran sin enlace, la venta es tuya si tu cuenta está activa. No ves sus datos privados ni su avance.</p></div>
+    <div><h3 class="h5 mb-1">Mis clientes</h3><p class="small text-muted mb-0">Personas que se registraron o compraron contigo (tu cartera) y en qué va cada una, para que sepas a quién darle seguimiento. Cuando compran sin enlace, la venta es tuya si tu cuenta está activa.</p></div>
     <span class="badge bg-light text-dark border align-self-start"><?= count($v11Cartera) ?> cliente<?= count($v11Cartera) === 1 ? '' : 's' ?></span>
   </div>
   <?php if ($v11Cartera): ?>
-  <div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Persona</th><th>Desde</th><th>Cómo</th><th>Modalidad</th></tr></thead><tbody>
-    <?php $v11Fuente = ['enlace' => 'Se registró con tu enlace', 'compra' => 'Compró con tu enlace o código', 'correo' => 'Invitación', 'admin' => 'Asignado por Arjuna', 'migracion' => 'Historial de tu red', 'regalo' => 'Recibió un regalo tuyo'];
-    foreach ($v11Cartera as $c): $correo = (string) $c['email_cache']; $at = strpos($correo, '@'); $mask = $at > 1 ? mb_substr($correo, 0, 2) . '•••' . mb_substr($correo, $at) : ''; ?>
-      <tr><td><?= $v11H($c['username_cache']) ?><div class="small text-muted"><?= $v11H($mask) ?></div></td><td class="small"><?= $v11H(date('d/m/Y', strtotime((string) $c['created_at']))) ?></td><td class="small"><?= $v11H($v11Fuente[$c['fuente']] ?? $c['fuente']) ?><?= $c['estado'] === 'revision' ? ' <span class="badge bg-warning text-dark">en revisión</span>' : '' ?></td><td class="small"><?= $c['modalidad'] === 'remunerada' ? 'Remunerada' : 'Voluntaria' ?></td></tr>
+  <div class="d-flex flex-wrap gap-2 my-2" role="group" aria-label="Filtrar clientes" id="carteraFiltros">
+    <button type="button" class="btn btn-sm btn-dark" data-cartera-filtro="">Todos (<?= count($v11Cartera) ?>)</button>
+    <?php foreach ($v11EstTxt as $k => [$txt]): if (!$v11Cuenta[$k]) continue; ?>
+      <button type="button" class="btn btn-sm btn-outline-dark" data-cartera-filtro="<?= $k ?>"><?= $v11H($txt) ?> (<?= $v11Cuenta[$k] ?>)</button>
+    <?php endforeach; ?>
+  </div>
+  <div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Persona</th><th>Seguimiento</th><th>Desde</th><th>Cómo llegó</th></tr></thead><tbody>
+    <?php $v11Fuente = ['enlace' => 'Se registró con tu enlace', 'compra' => 'Compró con tu enlace o código', 'correo' => 'Invitación', 'admin' => 'Asignado por Arjuna', 'migracion' => 'Historial de tu red', 'regalo' => 'Recibió un regalo tuyo', 'registro' => 'Tú la registraste'];
+    foreach ($v11Cartera as $c): $correo = (string) $c['email_cache']; $at = strpos($correo, '@'); $mask = $at > 1 ? mb_substr($correo, 0, 2) . '•••' . mb_substr($correo, $at) : '';
+        [$estTxt, $estCls] = $v11EstTxt[$c['_est']]; ?>
+      <tr data-cartera-estado="<?= $c['_est'] ?>"><td><?= $v11H($c['username_cache']) ?><div class="small text-muted"><?= $v11H($mask) ?></div></td>
+        <td class="small"><span class="badge <?= $estCls ?>"><?= $v11H($estTxt) ?></span>
+          <?php foreach ($v11Seg[(int) $c['usuario_id']] ?? [] as $it): ?>
+            <div class="<?= $v11ItemCls[$it['tipo']] ?? 'text-muted' ?>"><i class="bi <?= $v11ItemIco[$it['tipo']] ?? 'bi-dot' ?>"></i> <?= $v11H($it['texto']) ?> <span class="text-muted">· <?= $v11H(date('d/m/Y', strtotime((string) $it['fecha']))) ?></span></div>
+          <?php endforeach; ?></td>
+        <td class="small"><?= $v11H(date('d/m/Y', strtotime((string) $c['created_at']))) ?></td>
+        <td class="small"><?= $v11H($v11Fuente[$c['fuente']] ?? $c['fuente']) ?><?= $c['estado'] === 'revision' ? ' <span class="badge bg-warning text-dark">en revisión</span>' : '' ?><div class="text-muted"><?= $c['modalidad'] === 'remunerada' ? 'Remunerada' : 'Voluntaria' ?></div></td></tr>
     <?php endforeach; ?>
   </tbody></table></div>
+  <p class="small text-muted mt-2 mb-0"><strong>Pago pendiente</strong>: empezó a pagar con tarjeta y no terminó, o mandó una transferencia que Arjuna aún revisa; son a quienes conviene escribirles. No ves montos ni datos de pago.</p>
+  <script>
+  (function () {
+    var caja = document.getElementById('comisionesCartera');
+    if (!caja || caja.dataset.listo) return; caja.dataset.listo = '1';
+    caja.querySelectorAll('[data-cartera-filtro]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        caja.querySelectorAll('[data-cartera-filtro]').forEach(function (x) { x.classList.toggle('btn-dark', x === b); x.classList.toggle('btn-outline-dark', x !== b); });
+        caja.querySelectorAll('tr[data-cartera-estado]').forEach(function (tr) { tr.hidden = b.dataset.carteraFiltro !== '' && tr.dataset.carteraEstado !== b.dataset.carteraFiltro; });
+      });
+    });
+  })();
+  </script>
   <?php else: ?><p class="small text-muted mb-0">Aún no hay clientes en tu cartera. Comparte tu enlace personal.</p><?php endif; ?>
 </div></div>
 <?php endif; ?>

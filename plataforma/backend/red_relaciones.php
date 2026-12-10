@@ -217,6 +217,61 @@ function red11_cartera(mysqli $conn, int $referenteId): array
 }
 
 /**
+ * Seguimiento de la cartera (pedido de promotores, 2026-12-10: «¿quién pagó y
+ * quién no?»). Por cliente: lo que pagó, lo que empezó a pagar y no terminó,
+ * transferencias en revisión, inscripciones sin pago (regalo, membresía o
+ * hechas por Arjuna) y el estado de su membresía. Solo nombres de contenidos
+ * y fechas, sin montos ni datos de pago.
+ * Devuelve [usuario_id => [['tipo' => pagado|pendiente|revision|inscrito|membresia|vencida, 'texto' => …, 'fecha' => …], …]].
+ */
+function red11_cartera_seguimiento(mysqli $conn, array $usuarioIds): array
+{
+    $ids = array_values(array_unique(array_filter(array_map('intval', $usuarioIds))));
+    if (!$ids) return [];
+    $in = implode(',', $ids);
+    $out = array_fill_keys($ids, []);
+    $nombre = "COALESCE(c.titulo, e.titulo, pr.nombre, 'Compra')";
+    $pagados = []; // usuario => [clave de contenido => true]
+    $filas = $conn->query("SELECT p.usuario_id, p.estado, p.metodo_pago, COALESCE(p.fecha_pago, p.created_at) fecha,
+            CONCAT(IF(p.curso_id IS NOT NULL,'c',IF(p.evento_id IS NOT NULL,'e','p')), COALESCE(p.curso_id,p.evento_id,p.producto_id,0)) clave, $nombre nombre
+        FROM pagos p LEFT JOIN cursos c ON c.id=p.curso_id LEFT JOIN eventos e ON e.id=p.evento_id LEFT JOIN productos pr ON pr.id=p.producto_id
+        WHERE p.usuario_id IN ($in) AND p.estado IN ('confirmado','pendiente') ORDER BY fecha DESC")->fetch_all(MYSQLI_ASSOC);
+    foreach ($filas as $f) if ($f['estado'] === 'confirmado') $pagados[(int) $f['usuario_id']][$f['clave']] = true;
+    $vistos = [];
+    foreach ($filas as $f) {
+        $u = (int) $f['usuario_id'];
+        $k = $u . ':' . $f['clave'];
+        if (isset($vistos[$k])) continue; // la más reciente por contenido
+        $vistos[$k] = true;
+        if ($f['estado'] === 'confirmado') $out[$u][] = ['tipo' => 'pagado', 'texto' => 'Pagó ' . $f['nombre'], 'fecha' => $f['fecha']];
+        elseif (!empty($pagados[$u][$f['clave']])) continue;
+        elseif ($f['metodo_pago'] === 'transferencia') $out[$u][] = ['tipo' => 'revision', 'texto' => 'Transferencia en revisión: ' . $f['nombre'], 'fecha' => $f['fecha']];
+        else $out[$u][] = ['tipo' => 'pendiente', 'texto' => 'Empezó a pagar y no terminó: ' . $f['nombre'], 'fecha' => $f['fecha']];
+    }
+    // Inscripciones sin un pago confirmado del mismo contenido (regalo, membresía o hechas por Arjuna).
+    $insc = $conn->query("SELECT i.usuario_id, CONCAT('e', i.evento_id) clave, e.titulo nombre, i.regalo_id, i.metodo, i.created_at fecha FROM evento_inscripciones i JOIN eventos e ON e.id=i.evento_id WHERE i.usuario_id IN ($in) AND i.estado <> 'cancelado'
+        UNION ALL SELECT i.usuario_id, CONCAT('c', i.curso_id), c.titulo, i.regalo_id, i.metodo, i.created_at FROM curso_inscripciones i JOIN cursos c ON c.id=i.curso_id WHERE i.usuario_id IN ($in)")->fetch_all(MYSQLI_ASSOC);
+    foreach ($insc as $f) {
+        $u = (int) $f['usuario_id'];
+        if (!empty($pagados[$u][$f['clave']])) continue;
+        $como = $f['regalo_id'] ? 'por regalo' : ($f['metodo'] === 'membresia_regular' ? 'con su membresía' : ($f['metodo'] === 'manual' ? 'por Arjuna' : ''));
+        $out[$u][] = ['tipo' => 'inscrito', 'texto' => 'Inscrito(a)' . ($como !== '' ? ' ' . $como : '') . ': ' . $f['nombre'], 'fecha' => $f['fecha']];
+    }
+    // Membresía: solo la suscripción más reciente.
+    $memb = $conn->query("SELECT s.usuario_id, s.estado, m.nombre, s.created_at fecha FROM membresia_suscripciones s JOIN membresias m ON m.id=s.membresia_id
+        WHERE s.usuario_id IN ($in) AND s.id = (SELECT MAX(s2.id) FROM membresia_suscripciones s2 WHERE s2.usuario_id=s.usuario_id)")->fetch_all(MYSQLI_ASSOC);
+    foreach ($memb as $f) {
+        [$tipo, $txt] = match ($f['estado']) {
+            'activa', 'gracia' => ['pagado', 'Membresía activa: '],
+            'pendiente' => ['pendiente', 'Membresía con pago pendiente: '],
+            default => ['vencida', 'Membresía ' . ($f['estado'] === 'cancelada' ? 'cancelada' : 'vencida') . ': '],
+        };
+        $out[(int) $f['usuario_id']][] = ['tipo' => $tipo, 'texto' => $txt . $f['nombre'], 'fecha' => $f['fecha']];
+    }
+    return $out;
+}
+
+/**
  * Migración (botón del admin, idempotente): crea orígenes desde la red
  * histórica solo con evidencia. Patrocinio por enlace → vigente; por admin →
  * vigente (lo decidió administración); por correo → «revision» (ambiguo: la

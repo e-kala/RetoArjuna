@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 13:08 | Promueve y gana → Herramientas → Mis clientes: columna «Seguimiento» por persona (pagó, empezó a pagar y no terminó, transferencia en revisión, inscrita, membresía) y filtros (e59898f) | ✅ | ✅ |
 | 12:58 | Promueve y gana → Mi formación: cada tutorial tiene «Copiar enlace» para mandárselo a quien tenga dudas; al abrirlo inicia sesión y arranca el recorrido (9aabef2) | ✅ | ✅ |
 | 12:44 | App Android: la sesión permanente (9220cff) no estaba activa en producción porque faltaba sesion_app.php; ya subido y probado (entra sin contraseña al reabrir, se revoca al salir). auth.php ya no lleva escrito el correo del super-admin (051d083) | ✅ | ✅ |
 | 01:46 | Promueve y gana: quien solicita unirse sin invitación entra al equipo de Srivas (antes: líder pionero); configurable en Admin → Comisiones → Roles v3 (161f2fb) | ✅ | ✅ |

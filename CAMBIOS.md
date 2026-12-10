@@ -26,16 +26,16 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 | 22:47 | Cuentas de prueba: «No es promotor(a)» y «Red y referidos» la dejan sin equipo ni invitaciones recibidas, para volver a invitarla (37239ac) | ✅ | ✅ |
 | 22:36 | Invitar por correo: resultado claro bajo el campo (enviada, no existe la cuenta, ya tiene equipo…); la notificación dice quién invitó (f9fe500) | ✅ | ✅ |
 | 22:26 | Barra superior: «Mi espacio» ya no sale repetido si el menú del admin ya lo trae (bb4c992) | ✅ | ✅ |
-| 22:17 | Notificaciones con enlace completo (invitación a un equipo, red, comisiones, roles, pagos) llevaban a 404; tras aceptar una invitación, el formulario de promotor aparece directo sin «Solicitar» (b866add) | ✅ | — |
+| 22:17 | Notificaciones con enlace completo (invitación a un equipo, red, comisiones, roles, pagos) llevaban a 404; tras aceptar una invitación, el formulario de promotor aparece directo sin «Solicitar» (b866add) | ✅ | ✅ |
 | 22:00 | Google login: el token se verifica en el servidor con las llaves de Google (tokeninfo solo de respaldo) y los fallos quedan en errores.log (98b1ccf) | — | — |
 | 20:44 | Cuentas creadas sin contraseña por un promotor: «Crear cuenta» reenvía el enlace para crear la contraseña en vez de «ya está registrado»; login lo explica; mensajes distintos para correo y usuario ocupados (2d53fac) | ✅ | ✅ |
-| 20:25 | Propuesta v8 Foro/Cursos/Eventos: acción única en el foro («Entrar para responder»/«Responder», fija abajo en celular y app), hilos plegables, barra superior deslizable que se oculta al bajar, app Android sin barra inferior, fichas con «Entrar para inscribirme» (ea0a088 + 5f3915b) | ✅ | — |
-| 17:41 | Configurar cuentas de prueba con casillas: membresía, cursos, eventos, promotor, Stripe de prueba, correo verificado y reiniciar datos sueltos (ece3255) | ✅ | — |
-| 17:20 | Página 404 propia con estilos (antes: portada vieja sin CSS) y registro de enlaces rotos (d66bf3a) | ✅ | — |
-| 16:56 | Regalos: también los promotores deben tener el curso o estar inscritos al evento para ver «Regalar» (ad62ff1) | ✅ | — |
-| 14:18 | Campana de notificaciones en celular: el panel ya no se sale de la pantalla (efa49f8) | ✅ | — |
-| 14:13 | Promueve y gana: «¿Te compraron sin tu enlace?» — el promotor pide que se le asigne una compra hecha sin su enlace; el admin la revisa en Comisiones → Ventas sin enlace, aprueba (comisión + cliente como referido) o rechaza; bloqueado si la compra ya dio comisión (60c936a) | ✅ | — |
-| 13:37 | Admin → Pagos → «Editar compra»: se puede cambiar cómo se pagó (tarjeta o transferencia); no deja marcar como transferencia un pago que Stripe sí cobró (69aad01) | ✅ | — |
+| 20:25 | Propuesta v8 Foro/Cursos/Eventos: acción única en el foro («Entrar para responder»/«Responder», fija abajo en celular y app), hilos plegables, barra superior deslizable que se oculta al bajar, app Android sin barra inferior, fichas con «Entrar para inscribirme» (ea0a088 + 5f3915b) | ✅ | ✅ |
+| 17:41 | Configurar cuentas de prueba con casillas: membresía, cursos, eventos, promotor, Stripe de prueba, correo verificado y reiniciar datos sueltos (ece3255) | ✅ | ✅ |
+| 17:20 | Página 404 propia con estilos (antes: portada vieja sin CSS) y registro de enlaces rotos (d66bf3a) | ✅ | ✅ |
+| 16:56 | Regalos: también los promotores deben tener el curso o estar inscritos al evento para ver «Regalar» (ad62ff1) | ✅ | ✅ |
+| 14:18 | Campana de notificaciones en celular: el panel ya no se sale de la pantalla (efa49f8) | ✅ | ✅ |
+| 14:13 | Promueve y gana: «¿Te compraron sin tu enlace?» — el promotor pide que se le asigne una compra hecha sin su enlace; el admin la revisa en Comisiones → Ventas sin enlace, aprueba (comisión + cliente como referido) o rechaza; bloqueado si la compra ya dio comisión (60c936a) | ✅ | ✅ |
+| 13:37 | Admin → Pagos → «Editar compra»: se puede cambiar cómo se pagó (tarjeta o transferencia); no deja marcar como transferencia un pago que Stripe sí cobró (69aad01) | ✅ | ✅ |
 | 13:26 | Admin → Pagos: las compras con tarjeta no completadas dicen por qué (según Stripe: abandonó, tarjeta rechazada y motivo, falta 3D Secure, OXXO sin pagar…); «Corresponde a» es un buscador; «Monto pagado» enlaza al cobro en Stripe o al comprobante. Checkout: cada opción explica qué se compra (evento solo o evento + membresía mensual) (3e2339c) | ✅ | ✅ |
 | 13:06 | Admin → Pagos → «Editar compra»: muestra las ofertas vigentes del artículo (preventas, promociones, precio para miembros) con «usar este monto» (dcec331) | ✅ | ✅ |
 | 12:11 | Promueve y gana: el promotor puede registrar a una persona desde «Mi red» como consumidor(a) (su cartera) o promotor(a) (su equipo); le llega un correo para crear su contraseña y su registro sale prellenado (b48e0b0) | ✅ | ✅ |

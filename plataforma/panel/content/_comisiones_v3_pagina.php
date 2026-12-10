@@ -49,7 +49,8 @@ $pygPestanas = [
 ];
 $pygPestanas = array_filter($pygPestanas, fn($p) => $p[1] !== '');
 ?>
-<nav aria-label="Tu recorrido en Promueve y gana" class="mb-4" id="pygPasos">
+<?php // Barra de 5 pasos: oculta mientras aún no es promotor(a) activo(a) (etapa «Solicita unirte»), a pedido del admin (2026-12-09). ?>
+<nav aria-label="Tu recorrido en Promueve y gana" class="mb-4<?= $v3Activo ? '' : ' d-none' ?>" id="pygPasos">
   <ol class="list-unstyled row row-cols-2 row-cols-md-5 g-2 mb-0">
   <?php foreach ($pygPasos as [$n, $titulo, $estado, $destino]):
       $clase = ['hecho' => 'border-success bg-success-subtle', 'actual' => 'border-dark bg-white shadow-sm', 'disponible' => 'border bg-white', 'pendiente' => 'border bg-light text-muted'][$estado];

@@ -21,6 +21,8 @@ $solInvitoFijo = ($solReg && !$solEnEquipo && red3_promotor_activo($solRegProm))
 // unirse; el formulario se muestra directo (sin los beneficios), sin el
 // botón «Solicitar unirme al programa» ni «Volver a beneficios» (pedido 2026-12-09).
 $solDirecto = $solEnEquipo;
+// Botón final: «Enviar y unirme al equipo de [nombre]» si ya sabemos de qué equipo es (pedido 2026-12-09).
+$solEquipoDe = $solEnEquipo ? red_nombre_usuario($conn, (int) red_patrocinador_id($conn, $usuarioPerfilId, true)) : ($solInvitoFijo !== '' ? $solRegNombre : '');
 ?>
 <div class="card border-0 shadow-sm mb-4<?= $solDirecto ? '' : ' d-none' ?>" id="comisionesSolicitud"<?= $solDirecto ? ' data-directo="1"' : (($solReg && $solReg['tipo'] === 'promotor') ? ' data-auto="1"' : '') ?>><div class="card-body">
   <?php if ($solReg): ?><div class="alert alert-info small" id="solRegistradoPor"><?= $solReg['tipo'] === 'promotor'
@@ -62,7 +64,7 @@ $solDirecto = $solEnEquipo;
       <div class="border rounded-3 p-3 small bg-light mb-2" style="white-space:pre-line;max-height:220px;overflow:auto" tabindex="0" aria-label="Términos y condiciones del programa"><?= $solH(red11_terminos_texto($cfg)) ?></div>
       <div class="form-check"><input class="form-check-input" type="checkbox" name="acepto" value="1" id="solAcepto" required><label class="form-check-label small" for="solAcepto">Leí y acepto los términos y condiciones del programa de promotores (versión <?= $solH($cfg['terminos_version'] ?? '') ?>). *</label></div>
     </div>
-    <div class="col-12"><div class="alert alert-danger d-none mb-2" id="solError" role="alert"></div><button class="btn btn-dark" id="solEnviar">Enviar y unirme al programa</button></div>
+    <div class="col-12"><div class="alert alert-danger d-none mb-2" id="solError" role="alert"></div><button class="btn btn-dark" id="solEnviar"><?= $solEquipoDe !== '' ? 'Enviar y unirme al equipo de ' . $solH($solEquipoDe) : 'Enviar y unirme al programa' ?></button></div>
   </form>
 </div></div>
 <script>

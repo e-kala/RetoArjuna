@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 23:50 | Promueve y gana: barra de pasos oculta en «Solicita unirte»; botón «Enviar y unirme al equipo de [nombre]» (97b86d0) | ✅ | ✅ |
 | 23:40 | Promueve y gana: invitación pendiente + beneficios en una sola tarjeta, rediseñada; paso 2 «Acepta tu invitación» (75c9c3b) | ✅ | ✅ |
 | 23:25 | Campana de notificaciones y menú de usuario se cierran al hacer clic fuera o con Esc (edc9b66) | ✅ | ✅ |
 | 23:40 | Promueve y gana: con equipo aceptado solo el formulario; al registrarse lleva a «Tutoriales» (avance, ✓, Repetir) + tutoriales de Mi formación y Ganancias (116d56a) | ✅ | ✅ |

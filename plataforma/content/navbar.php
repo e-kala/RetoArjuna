@@ -277,6 +277,8 @@ if ($usuarioNav) {
   .pf-app-shell .pf-nav-links li{flex:0 0 auto}
   .pf-app-shell .pf-nav-links a{padding:8px 11px;font-size:.82rem;min-height:38px;display:flex;align-items:center}
   .pf-app-shell .pf-nav-solo-movil{display:list-item;list-style:none}
+  /* Visitante en la app: «Iniciar sesión» y «Crear cuenta» en la cabecera (antes Iniciar sesión vivía en la hoja «Menú», que ya no existe). */
+  .pf-app-shell .pf-nav-session > .pf-btn-outline{display:inline-flex}
   .pf-app-shell .pf-app-server-panel{display:none!important}
   .pf-app-shell .pf-app-server-panel.pf-app-panel-abierto{display:block!important}
   @media (prefers-reduced-motion:reduce){.pf-nav{transition:none!important}}

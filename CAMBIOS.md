@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 23:25 | Campana de notificaciones y menú de usuario se cierran al hacer clic fuera o con Esc (edc9b66) | ✅ | ✅ |
 | 23:40 | Promueve y gana: con equipo aceptado solo el formulario; al registrarse lleva a «Tutoriales» (avance, ✓, Repetir) + tutoriales de Mi formación y Ganancias (116d56a) | ✅ | ✅ |
 | 22:58 | Promueve y gana: con invitación a equipo pendiente ya no sale «Solicitar unirme al programa» (885896f) | ✅ | ✅ |
 | 22:47 | Cuentas de prueba: «No es promotor(a)» y «Red y referidos» la dejan sin equipo ni invitaciones recibidas, para volver a invitarla (37239ac) | ✅ | ✅ |

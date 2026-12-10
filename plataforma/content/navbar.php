@@ -12,6 +12,13 @@ require_once __DIR__ . '/../backend/avatar.php';
 //                       (el foro lo usa para la campana de notificaciones).
 $navPrefijo = $navPrefijo ?? '';
 $navActivoContiene = $navActivoContiene ?? '';
+//   $navAccionForo      ['texto','href','registro'?]: acción única del tema del foro
+//                       (propuesta v8). Solo aplica sin sesión: en escritorio sustituye
+//                       al par Iniciar sesión/Crear cuenta; en móvil y en la app se
+//                       oculta aquí porque foro/tema.php la muestra fija abajo. Con
+//                       sesión «Responder» va junto al título del tema (en la barra no
+//                       cabe junto a la campana y el perfil).
+$navAccionForo = $navAccionForo ?? null;
 $usuarioNav = current_user();
 $esAdminNav = $usuarioNav && $usuarioNav['rol'] === 'admin';
 // «Ver como cuenta de prueba» en el menú de perfil (solo admins y solo donde existe la herramienta).
@@ -31,7 +38,7 @@ $appMenuCerrarUrl = '';
 $appMenuUrl = static fn(string $panel): string => '#';
 if ($esAppAndroidNav) {
     $appMenuSolicitado = (string) ($_GET['app_menu'] ?? '');
-    $appMenuActivo = in_array($appMenuSolicitado, ['nav', 'notificaciones', 'perfil'], true)
+    $appMenuActivo = in_array($appMenuSolicitado, ['notificaciones', 'perfil'], true)
         ? $appMenuSolicitado
         : '';
     $appMenuPath = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/');
@@ -58,7 +65,6 @@ if ($usuarioNav) {
 }
 ?>
 <?php if (is_file(__DIR__ . '/_barra_ver_como.php')) include __DIR__ . '/_barra_ver_como.php'; // «Ver como cuenta de prueba» (admins) ?>
-<?php if (!$esAppAndroidNav): ?>
 <nav class="pf-nav" id="navbar">
   <div class="pf-container">
     <a href="<?= htmlspecialchars($navPrefijo) ?>index.php" class="pf-logo pf-logo-img">
@@ -66,11 +72,16 @@ if ($usuarioNav) {
       <!--<span>Reto Arjuna</span>-->
     </a>
 
-    <ul class="pf-nav-links">
+    <div class="pf-nav-rail">
+    <button type="button" class="pf-nav-rail-btn pf-nav-rail-prev" data-pf-rail="-1" aria-label="Ver secciones anteriores" hidden><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
+    <ul class="pf-nav-links" id="pfNavLinks" aria-label="Secciones; desliza para ver más">
       <?php foreach (obtener_navbar_links('nav') as $navLink): ?>
         <?php $esActivo = $navActivoContiene !== '' && strpos($navLink['url'], $navActivoContiene) !== false; ?>
         <li><a href="<?= htmlspecialchars(navbar_href($navLink['url'], $navPrefijo)) ?>" class="<?= $esActivo ? 'active' : '' ?>" <?= (int) $navLink['abre_nueva_pestana'] === 1 ? 'target="_blank" rel="noopener"' : '' ?>><?= htmlspecialchars($navLink['texto']) ?></a></li>
       <?php endforeach; ?>
+      <?php if ($usuarioNav): // Propuesta v8: en el carril móvil y en la app, «Mi espacio» a un toque (en escritorio vive en el menú de perfil). ?>
+        <li class="pf-nav-solo-movil"><a href="<?= htmlspecialchars(BASE_URL) ?>/panel/dashboard.php" class="<?= str_contains((string) ($_SERVER['REQUEST_URI'] ?? ''), '/panel/dashboard.php') ? 'active' : '' ?>">Mi espacio</a></li>
+      <?php endif; ?>
       <?php if (!$esAppAndroidNav): ?>
         <li class="pf-nav-app-item">
           <a href="<?= htmlspecialchars(BASE_URL) ?>/index.php?action=app" class="pf-nav-app-link <?= $navActivoContiene === 'action=app' ? 'active' : '' ?>">
@@ -79,29 +90,12 @@ if ($usuarioNav) {
         </li>
       <?php endif; ?>
     </ul>
+    <button type="button" class="pf-nav-rail-btn pf-nav-rail-next" data-pf-rail="1" aria-label="Ver más secciones" hidden><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+    </div>
 
     <?php if (!empty($navExtraTrasLinks)) echo $navExtraTrasLinks; ?>
 
     <div class="pf-nav-session">
-      <?php if ($esAppAndroidNav): ?>
-        <div class="pf-app-nav-menu">
-          <a class="pf-app-nav-trigger" href="<?= htmlspecialchars($appMenuUrl('nav')) ?>" aria-label="Abrir menú principal">
-            <i class="bi bi-list" aria-hidden="true"></i>
-          </a>
-          <nav class="pf-app-nav-dropdown pf-app-server-panel<?= $appMenuActivo === 'nav' ? ' pf-app-panel-abierto' : '' ?>" id="pf-app-nav-panel" aria-label="Todas las secciones">
-            <div class="pf-app-panel-header">
-              <strong>Explorar Arjuna</strong>
-              <a class="pf-app-panel-close" href="<?= htmlspecialchars($appMenuCerrarUrl) ?>" aria-label="Cerrar menú"><i class="bi bi-x-lg"></i></a>
-            </div>
-            <a href="<?= htmlspecialchars(rtrim(dirname(BASE_URL), '/') . '/index.php') ?>"><i class="bi bi-house-door"></i> Inicio</a>
-            <?php foreach (obtener_navbar_links('nav') as $navLink): ?>
-              <a href="<?= htmlspecialchars(navbar_href($navLink['url'], $navPrefijo)) ?>" <?= (int) $navLink['abre_nueva_pestana'] === 1 ? 'target="_blank" rel="noopener"' : '' ?>>
-                <i class="bi bi-chevron-right"></i> <?= htmlspecialchars($navLink['texto']) ?>
-              </a>
-            <?php endforeach; ?>
-          </nav>
-        </div>
-      <?php endif; ?>
       <?php if (!empty($navExtraEnSesion)) echo $navExtraEnSesion; ?>
       <?php if ($usuarioNav): ?>
         <?php if ($esAppAndroidNav): ?>
@@ -199,101 +193,17 @@ if ($usuarioNav) {
         <?= $esAppAndroidNav ? '</div>' : '</details>' ?>
       <?php else: ?>
         <?php $navVolver = urlencode((string) ($_SERVER['REQUEST_URI'] ?? '')); ?>
+        <?php if ($navAccionForo): // En el tema del foro, una sola acción (en móvil va fija abajo, ver foro/tema.php). ?>
+          <a class="pf-btn pf-btn-primary pf-nav-accion-foro" href="<?= htmlspecialchars($navAccionForo['href']) ?>"><?= htmlspecialchars($navAccionForo['texto']) ?></a>
+          <?php if (!empty($navAccionForo['registro'])): ?><a class="pf-nav-accion-foro pf-nav-crear-cuenta-link" href="<?= htmlspecialchars($navAccionForo['registro']) ?>">Crear cuenta</a><?php endif; ?>
+        <?php else: ?>
         <a class="pf-btn pf-btn-outline" href="<?= htmlspecialchars(BASE_URL) ?>/index.php?action=ingreso&volver=<?= $navVolver ?>">Iniciar sesión</a>
-        <a class="pf-btn pf-btn-primary" href="<?= htmlspecialchars(BASE_URL) ?>/index.php?action=registro&volver=<?= $navVolver ?>">Crear Cuenta</a>
+        <a class="pf-btn pf-btn-primary" href="<?= htmlspecialchars(BASE_URL) ?>/index.php?action=registro&volver=<?= $navVolver ?>">Crear cuenta</a>
+        <?php endif; ?>
       <?php endif; ?>
     </div>
   </div>
 </nav>
-<?php endif; ?>
-<?php if ($esAppAndroidNav):
-  $appRutaActual = (string) ($_SERVER['REQUEST_URI'] ?? '');
-  // "Mi espacio" siempre es el dashboard personal, incluso para admins.
-  // El acceso al panel administrativo ya tiene su propio botón separado;
-  // usar index.php para ambos hacía que un admin recién autenticado tocara
-  // "Mi espacio" y volviera a la misma URL, aparentando que no respondía.
-  $appPanelUrl = BASE_URL . '/panel/dashboard.php';
-  $appTabs = [
-    ['url' => rtrim(dirname(BASE_URL), '/') . '/index.php', 'icono' => 'bi-house-door', 'texto' => 'Inicio', 'clave' => '/index.php'],
-    ['url' => BASE_URL . '/index.php?action=cursos', 'icono' => 'bi-mortarboard', 'texto' => 'Cursos', 'clave' => 'action=cursos'],
-    ['url' => BASE_URL . '/index.php?action=eventos', 'icono' => 'bi-calendar-event', 'texto' => 'Eventos', 'clave' => 'action=eventos'],
-    ['url' => BASE_URL . '/index.php?action=tienda', 'icono' => 'bi-bag', 'texto' => 'Tienda', 'clave' => 'action=tienda'],
-    ['url' => $appMenuUrl('nav'), 'icono' => 'bi-grid', 'texto' => 'Menú', 'clave' => 'app_menu=nav'],
-  ];
-?>
-  <nav class="pf-app-tabbar" aria-label="Navegación principal de la app">
-    <?php foreach ($appTabs as $appTab):
-      $appTabActiva = str_contains($appRutaActual, $appTab['clave']);
-      if ($appTab['texto'] === 'Inicio') {
-          $appTabActiva = $appRutaActual === '/' || preg_match('~/index\.php(?:\?.*)?$~', $appRutaActual) === 1 && !str_contains($appRutaActual, '/plataforma/');
-      }
-    ?>
-      <a href="<?= htmlspecialchars($appTab['url']) ?>" class="<?= $appTabActiva ? 'active' : '' ?>">
-        <i class="bi <?= htmlspecialchars($appTab['icono']) ?>" aria-hidden="true"></i>
-        <span><?= htmlspecialchars($appTab['texto']) ?></span>
-      </a>
-    <?php endforeach; ?>
-  </nav>
-
-  <aside class="pf-app-menu-sheet pf-app-server-panel<?= $appMenuActivo === 'nav' ? ' pf-app-panel-abierto' : '' ?>" aria-label="Menú de la aplicación">
-    <a class="pf-app-menu-backdrop" href="<?= htmlspecialchars($appMenuCerrarUrl) ?>" aria-label="Cerrar menú"></a>
-    <div class="pf-app-menu-card">
-      <div class="pf-app-menu-handle" aria-hidden="true"></div>
-      <header class="pf-app-menu-header">
-        <div>
-          <small>Academia Arjuna</small>
-          <strong>¿A dónde quieres ir?</strong>
-        </div>
-        <a class="pf-app-menu-close" href="<?= htmlspecialchars($appMenuCerrarUrl) ?>" aria-label="Cerrar menú"><i class="bi bi-x-lg"></i></a>
-      </header>
-
-      <?php if ($usuarioNav): ?>
-        <section class="pf-app-menu-group">
-          <span class="pf-app-menu-label">Tu cuenta</span>
-          <div class="pf-app-menu-account">
-            <div class="pf-app-menu-identity">
-              <span class="pf-user-avatar"><?= avatar_contenido((string) $usuarioNav['username'], $usuarioNav['avatar'] ?? null) ?></span>
-              <span><strong><?= htmlspecialchars((string) $usuarioNav['username']) ?></strong><small>Cuenta Arjuna</small></span>
-            </div>
-            <div class="pf-app-menu-actions">
-              <a href="<?= htmlspecialchars($appPanelUrl) ?>"><i class="bi bi-person-circle"></i><span>Mi espacio</span></a>
-              <a href="<?= htmlspecialchars($panelUrlNav) ?>" class="pf-app-menu-notifications">
-                <i class="bi bi-bell"></i><span>Notificaciones</span>
-                <?php if ($noLeidasNav > 0): ?><b><?= $noLeidasNav > 9 ? '9+' : $noLeidasNav ?></b><?php endif; ?>
-              </a>
-              <?php if ($esAdminNav): ?><a href="<?= htmlspecialchars(BASE_URL) ?>/panel/index.php"><i class="bi bi-speedometer2"></i><span>Administrar</span></a><?php endif; ?>
-              <?php if ($verComoDisponibleNav): ?><a href="<?= htmlspecialchars(BASE_URL) ?>/panel/admin/ver_como.php"><i class="bi bi-person-bounding-box"></i><span>Ver como cuenta de prueba</span></a><?php endif; ?>
-            </div>
-          </div>
-        </section>
-      <?php else: ?>
-        <section class="pf-app-menu-group">
-          <span class="pf-app-menu-label">Tu cuenta</span>
-          <div class="pf-app-menu-guest">
-            <a class="pf-btn pf-btn-primary" href="<?= htmlspecialchars(BASE_URL) ?>/index.php?action=ingreso">Iniciar sesión</a>
-            <a class="pf-btn pf-btn-outline" href="<?= htmlspecialchars(BASE_URL) ?>/index.php?action=registro">Crear cuenta</a>
-          </div>
-        </section>
-      <?php endif; ?>
-
-      <section class="pf-app-menu-group">
-        <span class="pf-app-menu-label">Explorar</span>
-        <nav class="pf-app-menu-grid" aria-label="Todas las secciones">
-          <?php foreach (obtener_navbar_links('nav') as $navLink): ?>
-            <a href="<?= htmlspecialchars(navbar_href($navLink['url'], $navPrefijo)) ?>" <?= (int) $navLink['abre_nueva_pestana'] === 1 ? 'target="_blank" rel="noopener"' : '' ?>>
-              <i class="bi bi-arrow-up-right-circle"></i>
-              <span><?= htmlspecialchars($navLink['texto']) ?></span>
-            </a>
-          <?php endforeach; ?>
-        </nav>
-      </section>
-
-      <?php if ($usuarioNav): ?>
-        <a class="pf-app-menu-logout" href="<?= htmlspecialchars(BASE_URL) ?>/backend/logout.php"><i class="bi bi-box-arrow-right"></i> Cerrar sesión</a>
-      <?php endif; ?>
-    </div>
-  </aside>
-<?php endif; ?>
 <?php if ($puedeStripeModoPrueba): echo stripe_modo_prueba_banner_html(); endif; ?>
 <?php if ($usuarioNav && empty($usuarioNav['email_verificado'])): ?>
   <div class="alert alert-warning rounded-0 mb-0 text-center py-2" role="status">
@@ -338,18 +248,84 @@ if ($usuarioNav) {
   })();
 </script>
 
-<?php if ($esAppAndroidNav): ?>
 <style>
-  /* Reglas críticas inline: el hosting conserva CSS en caché aun cuando
-     cambia el query string. En la app no existe navbar superior: el quinto
-     botón del dock abre esta hoja inferior ya renderizada por PHP. */
+  /* Propuesta v8 (Foro/Cursos/Eventos) — reglas en línea a propósito: el
+     hosting y el WebView de la app conservan platform.css en caché.
+     Carril de secciones: en escritorio .pf-nav-rail no existe (display:contents);
+     en ≤860 px y en la app es una sola fila deslizable con flechas. */
+  .pf-nav-rail{display:contents}
+  .pf-nav-rail-btn{display:none}
+  .pf-nav-solo-movil{display:none}
+  .pf-nav-crear-cuenta-link{font-size:14px;font-weight:700;white-space:nowrap}
+  .pf-nav-accion-foro{white-space:nowrap}
+  @media (max-width:860px){
+    .pf-nav-rail{order:3;width:100%;display:flex;align-items:center;min-width:0;position:relative}
+    .pf-nav-rail .pf-nav-links{flex:1 1 auto;min-width:0;width:auto;order:0;flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
+    .pf-nav-links .pf-nav-app-item{order:99}
+    .pf-nav-solo-movil{display:list-item;list-style:none}
+    .pf-nav-rail-btn:not([hidden]){display:grid;place-items:center;flex:0 0 30px;width:30px;min-height:38px;padding:0;border:0;border-radius:9px;background:#fff7eb;color:#805118;font-size:1rem}
+    .pf-nav-accion-foro{display:none!important}
+  }
+  .pf-app-shell .pf-nav-accion-foro{display:none!important}
+  /* App Android: misma barra superior que la web móvil; ya no hay barra inferior. */
+  body.pf-app-shell{--pf-app-tabbar-height:0px;padding-top:0;padding-bottom:var(--pf-app-safe-bottom,0px)}
+  .pf-app-shell .pf-nav{position:sticky;top:0}
+  .pf-app-shell .pf-nav .pf-container{flex-wrap:wrap;padding-bottom:4px}
+  .pf-app-shell .pf-nav-rail{order:3;width:100%;display:flex;align-items:center;min-width:0}
+  .pf-app-shell .pf-nav-links{display:flex!important;flex:1 1 auto;min-width:0;gap:4px;padding:2px 0;overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}
+  .pf-app-shell .pf-nav-links::-webkit-scrollbar{display:none}
+  .pf-app-shell .pf-nav-links li{flex:0 0 auto}
+  .pf-app-shell .pf-nav-links a{padding:8px 11px;font-size:.82rem;min-height:38px;display:flex;align-items:center}
+  .pf-app-shell .pf-nav-solo-movil{display:list-item;list-style:none}
   .pf-app-shell .pf-app-server-panel{display:none!important}
   .pf-app-shell .pf-app-server-panel.pf-app-panel-abierto{display:block!important}
-  .pf-app-shell .pf-app-menu-sheet{position:fixed;inset:0;z-index:1090}
-  .pf-app-shell .pf-app-menu-backdrop{position:fixed;inset:0;background:rgba(28,23,18,.5)}
-  .pf-app-shell .pf-app-menu-card{position:fixed;top:calc(var(--pf-app-safe-top) + 18px);right:0;bottom:calc(var(--pf-app-tabbar-height) + var(--pf-app-safe-bottom));left:0;height:auto;max-height:none;overflow-y:auto;overscroll-behavior:contain;padding:10px 16px 22px;border-radius:24px 24px 0 0;background:var(--pf-surface);box-shadow:0 -18px 50px rgba(25,20,15,.24)}
+  @media (prefers-reduced-motion:reduce){.pf-nav{transition:none!important}}
 </style>
-<?php endif; ?>
+<script>
+  (function () {
+    // Carril de secciones: flechas solo cuando hay más opciones fuera de la vista.
+    var carril = document.getElementById('pfNavLinks');
+    if (carril) {
+      var prev = document.querySelector('[data-pf-rail="-1"]');
+      var next = document.querySelector('[data-pf-rail="1"]');
+      var actualizar = function () {
+        var desborda = carril.scrollWidth > carril.clientWidth + 3 && getComputedStyle(carril).overflowX !== 'visible';
+        prev.hidden = !desborda || carril.scrollLeft < 5;
+        next.hidden = !desborda || carril.scrollLeft + carril.clientWidth >= carril.scrollWidth - 5;
+      };
+      [prev, next].forEach(function (b) {
+        b.addEventListener('click', function () { carril.scrollBy({ left: 180 * Number(b.dataset.pfRail), behavior: 'smooth' }); });
+      });
+      carril.addEventListener('scroll', actualizar, { passive: true });
+      window.addEventListener('resize', actualizar);
+      // El enlace activo queda a la vista al cargar (p. ej. Foro en un celular angosto).
+      // Solo se desplaza lo justo si quedó fuera; si ya se ve, el carril empieza en el primer enlace.
+      var activo = carril.querySelector('a.active');
+      var mostrarActivo = function () {
+        if (!activo || carril.scrollWidth <= carril.clientWidth) return actualizar();
+        var rc = carril.getBoundingClientRect(), ra = activo.getBoundingClientRect();
+        if (ra.right > rc.right - 34) carril.scrollLeft += ra.right - rc.right + 40;
+        actualizar();
+      };
+      mostrarActivo();
+      // Las fuentes web cambian el ancho de los enlaces: se recalcula al terminar de cargar.
+      window.addEventListener('load', mostrarActivo);
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(mostrarActivo);
+    }
+    // La cabecera se oculta al bajar y reaparece al subir (antes solo en las
+    // páginas de plataforma/index.php; ahora en todo el sitio). En el panel
+    // admin de escritorio se queda fija.
+    var nav = document.getElementById('navbar');
+    if (!nav) return;
+    var ultimo = window.pageYOffset;
+    window.addEventListener('scroll', function () {
+      var y = window.pageYOffset;
+      var adminEscritorio = window.innerWidth > 860 && /pf-admin-(body|home)/.test(document.body.className);
+      if (adminEscritorio || y < 90 || nav.contains(document.activeElement)) { nav.classList.remove('navbar-hidden'); ultimo = y; return; }
+      if (Math.abs(y - ultimo) > 5) { nav.classList.toggle('navbar-hidden', y > ultimo && y > 120); ultimo = y; }
+    }, { passive: true });
+  })();
+</script>
 
 <?php if ($usuarioNav): ?>
 <script>

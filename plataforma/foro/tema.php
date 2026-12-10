@@ -82,14 +82,19 @@ foreach ($respuestas as $r) {
     $respuestasPorPadre[$padreId][] = $r;
 }
 $respuestasAplanadas = [];
-$aplanar = function (int $padreId, int $nivel) use (&$aplanar, &$respuestasAplanadas, $respuestasPorPadre): void {
+// 'raiz' = respuesta directa al tema de la que cuelga cada una: el hilo
+// plegable («Ver N respuestas», propuesta v8) agrupa por ella.
+$hiloTotal = [];
+$aplanar = function (int $padreId, int $nivel, int $raiz) use (&$aplanar, &$respuestasAplanadas, &$hiloTotal, $respuestasPorPadre): void {
     foreach ($respuestasPorPadre[$padreId] ?? [] as $r) {
         $r['nivel'] = min($nivel, 2);
+        $r['raiz'] = $nivel === 0 ? (int) $r['id'] : $raiz;
+        if ($nivel > 0) $hiloTotal[$raiz] = ($hiloTotal[$raiz] ?? 0) + 1;
         $respuestasAplanadas[] = $r;
-        $aplanar((int) $r['id'], $nivel + 1);
+        $aplanar((int) $r['id'], $nivel + 1, $r['raiz']);
     }
 };
-$aplanar(0, 0);
+$aplanar(0, 0, 0);
 $respuestas = $respuestasAplanadas;
 
 $esAdmin = $usuarioActual && $usuarioActual['rol'] === 'admin';
@@ -101,6 +106,15 @@ $usaEditorEnriquecido = (bool) $usuarioActual;
 // (sidebar, checkboxes de otros usuarios, etiqueta.php).
 $etiquetasTema = foro_tema_etiquetas((int) $tema['id'], false);
 $categoriasLibresDisponibles = foro_categorias_libres_todas();
+
+// Propuesta v8: una sola acción para participar. En escritorio va en la
+// cabecera (content/navbar.php); en celular y en la app, fija abajo. Sin
+// sesión lleva a iniciar sesión (con «Crear cuenta» al lado) y regresa al
+// editor de este tema.
+$puedeResponderTema = !$tema['cerrado'] || $esAdmin;
+$navAccionForo = !$puedeResponderTema ? null : ($usuarioActual
+    ? ['texto' => 'Responder', 'href' => '#responder', 'irResponder' => true]
+    : ['texto' => 'Entrar para responder', 'href' => $urlIngresoResponder, 'registro' => $urlRegistroResponder]);
 
 require __DIR__ . '/inc/header.php';
 ?>
@@ -122,7 +136,8 @@ require __DIR__ . '/inc/header.php';
   </ol>
 </nav>
 
-<h1 class="h3 fw-bold mb-4">
+<div class="d-flex align-items-start justify-content-between gap-3 mb-4">
+<h1 class="h3 fw-bold mb-0">
   <span class="badge rounded-pill me-1 <?= $tema['fijado'] ? '' : 'd-none' ?>" id="badge-fijado" style="background:#fff3e0;color:var(--pf-accent-ink);"><i class="bi bi-pin-angle-fill"></i> Fijado</span>
   <span class="badge rounded-pill text-bg-secondary me-1 <?= $tema['cerrado'] ? '' : 'd-none' ?>" id="badge-cerrado"><i class="bi bi-lock-fill"></i> Cerrado</span>
   <?php if ($esAdmin): ?>
@@ -130,9 +145,10 @@ require __DIR__ . '/inc/header.php';
   <?php endif; ?>
   <span id="tema-titulo-texto"><?= htmlspecialchars($tema['titulo']) ?></span>
 </h1>
-<?php if ($usuarioActual && (!$tema['cerrado'] || $esAdmin)): ?>
-<a href="#responder" class="btn btn-sm btn-outline-secondary mb-3" data-ir-responder><i class="bi bi-pencil-square"></i> Escribir mi respuesta</a>
+<?php if ($navAccionForo && $usuarioActual): // Escritorio con sesión; en celular/app va fija abajo. ?>
+  <a href="#responder" class="btn fw-bold flex-shrink-0 pf-foro-accion-cabecera" style="background:var(--pf-accent);color:#fff;" data-ir-responder><i class="bi bi-pencil-square"></i> Responder</a>
 <?php endif; ?>
+</div>
 
 <?php if ($tema['categoria_libre_nombre'] || $etiquetasTema): ?>
   <div class="mb-3">
@@ -257,20 +273,28 @@ require __DIR__ . '/inc/header.php';
   </div>
 </div>
 
-<?php if (!$tema['cerrado'] || $esAdmin): ?>
+<?php $directasTema = count(array_filter($respuestas, fn($x) => (int) $x['nivel'] === 0)); ?>
 <div class="d-flex flex-wrap align-items-center gap-2 mb-4" id="ctaResponder">
-  <?php if ($usuarioActual): ?>
-    <a href="#responder" class="btn fw-bold" style="background:var(--pf-accent);color:#fff;" data-ir-responder><i class="bi bi-pencil-square"></i> Escribir mi respuesta</a>
+  <?php if ($respuestas): ?>
+    <a href="#respuestas" class="btn btn-link px-0 fw-bold text-decoration-none" data-leer-respuestas>Leer las respuestas <i class="bi bi-arrow-down"></i></a>
+    <span class="small text-muted">· <?= count($respuestas) ?> respuesta<?= count($respuestas) === 1 ? '' : 's' ?><?= $directasTema !== count($respuestas) ? ' (' . $directasTema . ' directa' . ($directasTema === 1 ? '' : 's') . ')' : '' ?></span>
   <?php else: ?>
-    <a href="<?= htmlspecialchars($urlIngresoResponder) ?>" class="btn fw-bold" style="background:var(--pf-accent);color:#fff;"><i class="bi bi-box-arrow-in-right"></i> Inicia sesión para participar</a>
-    <a href="<?= htmlspecialchars($urlRegistroResponder) ?>" class="btn btn-outline-secondary">Crear cuenta</a>
+    <span class="small text-muted">Aún no hay respuestas<?= $puedeResponderTema ? '. ¡Sé la primera persona en participar!' : '.' ?></span>
   <?php endif; ?>
-  <span class="small text-muted"><?= count($respuestas) ?> respuesta<?= count($respuestas) === 1 ? '' : 's' ?></span>
 </div>
-<?php endif; ?>
 
+<div id="respuestas" style="scroll-margin-top:96px"></div>
+<?php $hiloAbierto = false; ?>
 <?php foreach ($respuestas as $r): ?>
   <?php
+  // Hilos plegables: las respuestas directas al tema siempre se ven; las que
+  // cuelgan de cada una se agrupan debajo, plegadas, con «Ver N respuestas».
+  if ((int) $r['nivel'] === 0 && $hiloAbierto) { echo '</div></div>'; $hiloAbierto = false; }
+  if ((int) $r['nivel'] > 0 && !$hiloAbierto) {
+      $hiloN = $hiloTotal[$r['raiz']] ?? 0;
+      echo '<div class="pf-hilo" data-hilo><button type="button" class="btn btn-link btn-sm fw-bold text-decoration-none pf-hilo-toggle" data-hilo-toggle aria-expanded="false" aria-controls="hilo-' . (int) $r['raiz'] . '">Ver ' . $hiloN . ' respuesta' . ($hiloN === 1 ? '' : 's') . ' <i class="bi bi-chevron-down"></i></button><div class="pf-hilo-respuestas" id="hilo-' . (int) $r['raiz'] . '" hidden>';
+      $hiloAbierto = true;
+  }
   $puedeEditarResp = $usuarioActual && ((int) $usuarioActual['id'] === (int) $r['usuario_id'] || $esAdmin);
   $nivel = $r['nivel'];
   $respuestaPadre = $r['respuesta_padre_id'] !== null ? ($respuestasPorId[(int) $r['respuesta_padre_id']] ?? null) : null;
@@ -327,6 +351,7 @@ require __DIR__ . '/inc/header.php';
     </div>
   </div>
 <?php endforeach; ?>
+<?php if ($hiloAbierto) echo '</div></div>'; ?>
 
 <div class="modal fade" id="historialModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-scrollable">
@@ -376,11 +401,41 @@ require __DIR__ . '/inc/header.php';
     </div>
   </div>
 <?php else: ?>
-  <div class="text-center py-4" id="responder" style="scroll-margin-top:96px">
-    <p class="text-muted mb-2">Para escribir tu respuesta necesitas iniciar sesión. Al entrar regresarás aquí mismo.</p>
-    <a href="<?= htmlspecialchars($urlIngresoResponder) ?>" class="btn fw-bold" style="background:var(--pf-accent);color:#fff;">Inicia sesión para responder</a>
-    <a href="<?= htmlspecialchars($urlRegistroResponder) ?>" class="btn btn-outline-secondary">Crear cuenta</a>
+  <?php // Sin sesión: el par de acceso del pie se retiró (propuesta v8); la acción vive en la cabecera o fija abajo. ?>
+  <div id="responder" style="scroll-margin-top:96px"></div>
+<?php endif; ?>
+
+<?php if ($navAccionForo): ?>
+  <?php // Acción fija abajo en celular y en la app (en escritorio está en la cabecera). ?>
+  <div class="pf-foro-accion-espacio" aria-hidden="true"></div>
+  <div class="pf-foro-accion-flotante<?= $usuarioActual ? ' pf-foro-accion-sola' : '' ?>" id="foroAccionFlotante">
+    <a class="btn fw-bold pf-foro-accion-principal" href="<?= htmlspecialchars($navAccionForo['href']) ?>"<?= $usuarioActual ? ' data-ir-responder' : '' ?>><?= $usuarioActual ? '<i class="bi bi-pencil-square"></i> ' : '' ?><?= htmlspecialchars($navAccionForo['texto']) ?></a>
+    <?php if (!empty($navAccionForo['registro'])): ?><a class="btn fw-bold pf-foro-accion-registro" href="<?= htmlspecialchars($navAccionForo['registro']) ?>">Crear cuenta</a><?php endif; ?>
   </div>
+  <style>
+    /* En línea a propósito (caché de CSS del hosting y del WebView). */
+    .pf-foro-accion-flotante,.pf-foro-accion-espacio{display:none}
+    .pf-app-shell .pf-foro-accion-cabecera{display:none}
+    @media (max-width:860px){
+      .pf-foro-accion-cabecera{display:none}
+      .pf-foro-accion-espacio{display:block;height:84px}
+      .pf-foro-accion-flotante{display:flex;position:fixed;left:14px;right:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:1035;gap:8px;justify-content:flex-end;align-items:center;pointer-events:none;transition:opacity .15s ease,transform .15s ease}
+      .pf-foro-accion-flotante .btn{pointer-events:auto;min-height:48px;border-radius:999px;box-shadow:0 6px 18px rgba(45,35,24,.22);white-space:nowrap;padding:10px 16px}
+      .pf-foro-accion-principal{flex:1 1 auto;min-width:0;background:var(--pf-accent);color:#fff;border-color:var(--pf-accent)}
+      .pf-foro-accion-principal:hover,.pf-foro-accion-principal:focus{background:var(--pf-accent);color:#fff}
+      .pf-foro-accion-sola .pf-foro-accion-principal{flex:0 1 auto}
+      .pf-foro-accion-registro{flex:0 0 auto;background:rgba(255,253,250,.97);color:#1767ad;border:1px solid var(--pf-line)}
+      .pf-foro-accion-flotante.pf-oculta{opacity:0;transform:translateY(12px);visibility:hidden}
+    }
+    @media (max-width:360px){
+      .pf-foro-accion-flotante{left:10px;right:10px;gap:6px}
+      .pf-foro-accion-flotante .btn{padding:10px 11px;font-size:12.5px}
+    }
+    .pf-hilo{margin:-6px 0 14px 34px}
+    .pf-hilo-toggle{padding-left:0;color:var(--pf-accent-ink)}
+    .pf-hilo-respuestas{margin-top:6px}
+    @media (max-width:600px){.pf-hilo{margin-left:14px}}
+  </style>
 <?php endif; ?>
 
 <script>
@@ -410,13 +465,63 @@ document.querySelectorAll('.pf-forum-like-btn').forEach(function (btn) {
   });
 });
 
+// Hilos plegables (propuesta v8): «Ver N respuestas» / «Ocultar N respuestas».
+function pfActualizarHilo(hilo) {
+  const lista = hilo.querySelector('.pf-hilo-respuestas');
+  const boton = hilo.querySelector('[data-hilo-toggle]');
+  const n = lista.querySelectorAll('.card[id^="respuesta-"]').length;
+  if (!n) { hilo.remove(); return; }
+  boton.innerHTML = (lista.hidden ? 'Ver ' : 'Ocultar ') + n + (n === 1 ? ' respuesta' : ' respuestas') + ' <i class="bi bi-chevron-' + (lista.hidden ? 'down' : 'up') + '"></i>';
+  boton.setAttribute('aria-expanded', String(!lista.hidden));
+}
+function pfAbrirHilo(hilo) {
+  const lista = hilo.querySelector('.pf-hilo-respuestas');
+  if (lista.hidden) { lista.hidden = false; pfActualizarHilo(hilo); }
+}
+document.querySelectorAll('[data-hilo-toggle]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    const hilo = b.closest('[data-hilo]');
+    const lista = hilo.querySelector('.pf-hilo-respuestas');
+    lista.hidden = !lista.hidden;
+    pfActualizarHilo(hilo);
+  });
+});
+document.querySelectorAll('[data-leer-respuestas]').forEach(function (a) {
+  a.addEventListener('click', function (e) { e.preventDefault(); document.getElementById('respuestas').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+});
+
 // Enlace a una respuesta (#respuesta-N, también tras publicar una): el salto
 // nativo al ancla ocurre antes de que terminen de cargar editor e imágenes,
-// y la página se recorre; se vuelve a centrar cuando todo cargó.
+// y la página se recorre; se vuelve a centrar cuando todo cargó. Si la
+// respuesta está dentro de un hilo plegado, primero se despliega.
+(function () {
+  const m = /^#respuesta-\d+$/.test(location.hash) && document.querySelector(location.hash);
+  if (m && m.closest('[data-hilo]')) pfAbrirHilo(m.closest('[data-hilo]'));
+})();
 window.addEventListener('load', function () {
   const m = /^#respuesta-\d+$/.test(location.hash) && document.querySelector(location.hash);
   if (m) setTimeout(() => m.scrollIntoView({ block: 'center' }), 150);
 });
+window.addEventListener('hashchange', function () {
+  const m = /^#respuesta-\d+$/.test(location.hash) && document.querySelector(location.hash);
+  if (m && m.closest('[data-hilo]')) { pfAbrirHilo(m.closest('[data-hilo]')); m.scrollIntoView({ block: 'center' }); }
+});
+
+// Acción fija abajo: se esconde con el teclado abierto (escribiendo) y
+// mientras el editor de respuesta ya está a la vista.
+(function () {
+  const flotante = document.getElementById('foroAccionFlotante');
+  if (!flotante) return;
+  let escribiendo = false, editorVisible = false;
+  const pintar = () => flotante.classList.toggle('pf-oculta', escribiendo || editorVisible);
+  const esCampo = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+  document.addEventListener('focusin', (e) => { escribiendo = esCampo(e.target); pintar(); });
+  document.addEventListener('focusout', () => { setTimeout(() => { escribiendo = esCampo(document.activeElement); pintar(); }, 50); });
+  const tarjeta = document.getElementById('tarjetaResponder');
+  if (tarjeta && 'IntersectionObserver' in window) {
+    new IntersectionObserver((ents) => { editorVisible = ents[0].isIntersecting; pintar(); }, { threshold: 0.25 }).observe(tarjeta);
+  }
+})();
 
 <?php if ($usuarioActual && (!$tema['cerrado'] || $esAdmin)): ?>
 const editorRespuesta = PfEditor.crear({
@@ -826,7 +931,10 @@ document.querySelectorAll('.btn-eliminar-respuesta').forEach(function (btn) {
       .then(function (r) { return r.json(); })
       .then(function (data) {
         if (data.success) {
-          document.getElementById('respuesta-' + id).remove();
+          const tarjeta = document.getElementById('respuesta-' + id);
+          const hilo = tarjeta.closest('[data-hilo]');
+          (tarjeta.closest('.pf-respuesta-envoltura') || tarjeta).remove();
+          if (hilo) pfActualizarHilo(hilo);
         } else {
           alert(data.message || 'No se pudo enviar a la papelera.');
         }

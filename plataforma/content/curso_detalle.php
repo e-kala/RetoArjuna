@@ -284,8 +284,12 @@ $respuestasCurso = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : [];
       <?php else: ?>
         <div class="pf-course-access-card">
           <?php if (!$usuario): ?>
-            <p>Crea tu Cuenta Arjuna para guardar tu avance y acceder al contenido completo.</p>
-            <a href="?action=registro&volver=<?= $volverActualConAuto ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn pf-course-primary-cta">Obtener acceso completo <i class="bi bi-arrow-right"></i></a>
+            <p>Entra con tu Cuenta Arjuna para inscribirte; al terminar regresas a este curso para continuar.</p>
+            <?php // Propuesta v8: acción local de la ficha — «Entrar para inscribirme» (ingreso) y «Crear cuenta» al lado; ambas conservan el regreso. ?>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <a href="?action=ingreso&volver=<?= $volverActualConAuto ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn pf-course-primary-cta">Entrar para inscribirme <i class="bi bi-arrow-right"></i></a>
+              <a href="?action=registro&volver=<?= $volverActualConAuto ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn btn-outline-secondary">Crear cuenta</a>
+            </div>
           <?php elseif ($oferta['estado'] === 'gratuito' || $oferta['acceso_gratis_automatico']): ?>
             <p>Este curso está disponible sin costo. Inscríbete para guardar tu progreso.</p>
             <button id="btnInscribirseCurso" class="btn pf-course-primary-cta">Inscribirme gratis</button>
@@ -296,7 +300,7 @@ $respuestasCurso = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : [];
             <div id="inscribirCursoMsg" class="form-text mt-2"></div>
           <?php else: ?>
             <p>Obtén acceso a todas las lecciones y conserva tu avance.</p>
-            <a href="backend/pagos/checkout.php?curso_id=<?= $cursoId ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn pf-course-primary-cta">Obtener acceso completo <i class="bi bi-arrow-right"></i></a>
+            <a href="backend/pagos/checkout.php?curso_id=<?= $cursoId ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn pf-course-primary-cta">Inscribirme al curso <i class="bi bi-arrow-right"></i></a>
           <?php endif; ?>
         </div>
       <?php endif; ?>

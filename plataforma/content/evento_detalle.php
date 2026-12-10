@@ -311,8 +311,12 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
     <?php elseif (!$esPasado && !$cupoDisponible): ?>
       <p class="mb-0 text-muted">Ya no hay cupo disponible para este evento.</p>
     <?php elseif (!$usuario): ?>
-      <p class="mb-2"><?= $esPasado ? 'Crea tu Cuenta Arjuna para acceder a la grabación de este evento — al terminar, quedas inscrito automáticamente.' : 'Crea tu Cuenta Arjuna para inscribirte — al terminar, quedas inscrito automáticamente, sin pasos extra.' ?></p>
-      <a href="?action=registro&volver=<?= $volverActualConAuto ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn" style="background:#f7931e;color:#fff;"><?= $esPasado && $evento['video_grabado_url'] ? 'Obtener acceso a todas las grabaciones y materiales →' : 'Inscribirme al evento →' ?></a>
+      <p class="mb-2"><?= $esPasado ? 'Entra con tu Cuenta Arjuna para acceder a la grabación de este evento; al terminar regresas aquí para continuar.' : 'Entra con tu Cuenta Arjuna para inscribirte; al terminar regresas a este evento para continuar.' ?></p>
+      <?php // Propuesta v8: acción local de la ficha — «Entrar para inscribirme» (ingreso) y «Crear cuenta» al lado; ambas conservan el regreso. ?>
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <a href="?action=ingreso&volver=<?= $volverActualConAuto ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn" style="background:#f7931e;color:#fff;"><?= $esPasado && $evento['video_grabado_url'] ? 'Entrar para ver las grabaciones →' : 'Entrar para inscribirme →' ?></a>
+        <a href="?action=registro&volver=<?= $volverActualConAuto ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn btn-outline-secondary">Crear cuenta</a>
+      </div>
     <?php elseif ($puedeAccederGratis): ?>
       <button id="btnInscribirse" class="btn" style="background:#f7931e;color:#fff;">
         <?php if ($accesoGratisPorMembresia && $oferta['estado'] !== 'gratuito'): ?>

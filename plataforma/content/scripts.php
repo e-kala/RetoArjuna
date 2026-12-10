@@ -13,35 +13,7 @@
      .pf-contenido-html, seguro cargarlo en todo el sitio. -->
 <script src="assets/pf_imagenes_descargables.js?v=2"></script>
 
-<!--Función ocultar navbar scroll IN-->
-<script>
-    let lastScroll = 0;
-    const navbar = document.getElementById('navbar');
-    // navbar siempre debería existir (navbar.php le pone id="navbar" a su
-    // <nav>) — el guard es solo para no tumbar el resto de los scripts de
-    // esta página si algún día vuelve a desincronizarse, como pasó antes:
-    // el <nav> se quedó sin id tras un rediseño y esto tronaba en TODA
-    // página del sitio antes de siquiera llegar a addEventListener.
-    if (navbar) {
-        const navbarHeight = navbar.offsetHeight;
-
-        window.addEventListener('scroll', () => {
-            const currentScroll = window.pageYOffset;
-
-            // Si el scroll es hacia abajo y mayor que la altura del navbar
-            if (currentScroll > lastScroll && currentScroll > navbarHeight) {
-                navbar.classList.add('navbar-hidden');
-            }
-            // Si el scroll es hacia arriba
-            else {
-                navbar.classList.remove('navbar-hidden');
-            }
-
-            lastScroll = currentScroll;
-        });
-    }
-</script>
-<!--Función ocultar navbar scroll END-->
+<!-- Ocultar la cabecera al bajar: ahora vive en content/navbar.php (todo el sitio). -->
 
 <!-- Tarjetas completas clicables de los catálogos de cursos, eventos y
      productos. Los enlaces y botones internos conservan su comportamiento

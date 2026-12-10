@@ -7,8 +7,9 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
-| 22:36 | Invitar por correo: resultado claro bajo el campo (enviada, no existe la cuenta, ya tiene equipo…); la notificación dice quién invitó (f9fe500) | ✅ | — |
-| 22:26 | Barra superior: «Mi espacio» ya no sale repetido si el menú del admin ya lo trae (bb4c992) | ✅ | — |
+| 22:47 | Cuentas de prueba: «No es promotor(a)» y «Red y referidos» la dejan sin equipo ni invitaciones recibidas, para volver a invitarla (37239ac) | ✅ | — |
+| 22:36 | Invitar por correo: resultado claro bajo el campo (enviada, no existe la cuenta, ya tiene equipo…); la notificación dice quién invitó (f9fe500) | ✅ | ✅ |
+| 22:26 | Barra superior: «Mi espacio» ya no sale repetido si el menú del admin ya lo trae (bb4c992) | ✅ | ✅ |
 | 22:17 | Notificaciones con enlace completo (invitación a un equipo, red, comisiones, roles, pagos) llevaban a 404; tras aceptar una invitación, el formulario de promotor aparece directo sin «Solicitar» (b866add) | ✅ | — |
 | 22:00 | Google login: el token se verifica en el servidor con las llaves de Google (tokeninfo solo de respaldo) y los fallos quedan en errores.log (98b1ccf) | — | — |
 | 20:44 | Cuentas creadas sin contraseña por un promotor: «Crear cuenta» reenvía el enlace para crear la contraseña en vez de «ya está registrado»; login lo explica; mensajes distintos para correo y usuario ocupados (2d53fac) | ✅ | ✅ |

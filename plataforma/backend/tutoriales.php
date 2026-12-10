@@ -113,13 +113,13 @@ function tutoriales_sembrar(mysqli $conn): void
             ],
         ],
         'pyg-formacion' => [
-            'version' => 2,
+            'version' => 3,
             'titulo' => 'Tu orientación y formación', 'pagina' => 'panel/dashboard.php?action=comisiones&kit=!', 'audiencia' => 'promotores', 'auto' => 0,
             'descripcion' => 'Pestaña «Mi formación»: la orientación básica que registra un(a) promotor(a) certificado(a) y la formación continua siguiendo a otros promotores.',
             'mensaje_sin_pasos' => 'La sección «Mi formación» aún no está disponible en tu cuenta.',
             'pasos' => [
-                ['#comisionesOrientacion', '🎓 Tu orientación básica', 'Son unos pocos temas que te imparte un(a) <b>promotor(a) certificado(a)</b>. Al terminar cada tema, esa persona lo registra y aquí se marca con ✓.<br>Mientras tanto puedes usar todas tus herramientas.', 'top', '#pyg-formacion-tab'],
-                ['#comisionesOrientacion .list-group', '📖 Un tutorial por tema', 'Pulsa <b>Iniciar tutorial</b> en cada tema: te lleva paso a paso por la parte de la plataforma que le corresponde.', 'top', '#pyg-formacion-tab'],
+                ['#comisionesOrientacion', '🎓 Tu orientación básica', 'Una sola lista: cada tema es un tutorial que te lleva paso a paso por la plataforma. Se marca con ✓ al terminarlo y puedes repetirlo.', 'top', '#pyg-formacion-tab'],
+                ['#comisionesOrientacion .list-group', '📖 Empieza por el primero', 'Pulsa <b>Empezar</b> en cada fila. Debajo de cada tema ves si ya lo validaste con un(a) promotor(a) certificado(a).', 'top', '#pyg-formacion-tab'],
                 ['#comisionesFormacion', '🤝 Formación continua', 'Sigue a los promotores de quienes quieras aprender (puedes seguir a varios). Es voluntario: seguir a alguien no cambia tu equipo ni tus comisiones.', 'top', '#pyg-formacion-tab'],
             ],
         ],

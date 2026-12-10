@@ -15,6 +15,14 @@ $pygJunta = static function (array $claves) use ($pygB): string {
 };
 $pygHechos = (int) ($v3Hechos ?? 0);
 $pygTotal = count(RED3_ORIENTACION);
+// Orientación básica = una sola lista de tutoriales (_comisiones_v3_tutoriales.php, pedido 2026-12-09).
+// El paso 3 y el aviso muestran ese mismo avance ($tutHechos de $tutTotal); la validación con el
+// promotor certificado ($pygHechos) se ve dentro de la lista.
+$pygTutoriales = '';
+$tutHechos = $tutTotal = 0;
+if ($v3Activo) { ob_start(); include __DIR__ . '/_comisiones_v3_tutoriales.php'; $pygTutoriales = trim(ob_get_clean()); }
+$pygOrientLista = $tutTotal > 0 ? $tutHechos >= $tutTotal : $pygHechos >= $pygTotal;
+$pygOrientTxt = $tutTotal > 0 ? $tutHechos . ' de ' . $tutTotal . ' tutoriales' : $pygHechos . ' de ' . $pygTotal . ' temas';
 $pygHistorial = $movimientos || $retiros || $resumen;
 $pygSuspendido = in_array($promotor['estado'], ['suspendido', 'retirado', 'bloqueado'], true);
 $pygPendientesRed = count($v3Recibidos ?? []) + count($v11Recibidas ?? []);
@@ -28,7 +36,7 @@ $pygInvitado = !$v3Activo && !$pygSuspendido && !$pygEnEquipo && !empty($v11Reci
 $pygPasos = [
     [1, 'Beneficios', ($v3Activo || $pygEnEquipo) ? 'hecho' : 'actual', ''],
     [2, 'Solicita unirte', $v3Activo ? 'hecho' : ($pygSuspendido ? 'pendiente' : 'actual'), ''],
-    [3, 'Orientación básica', !$v3Activo ? 'pendiente' : ($pygHechos >= $pygTotal ? 'hecho' : 'actual'), 'formacion'],
+    [3, 'Orientación básica', !$v3Activo ? 'pendiente' : ($pygOrientLista ? 'hecho' : 'actual'), 'formacion'],
     [4, 'Tus herramientas', $v3Activo ? 'disponible' : 'pendiente', 'herramientas'],
     [5, 'Formación y equipo', $v3Activo ? 'disponible' : 'pendiente', 'red'],
 ];
@@ -39,12 +47,10 @@ if ($v3Activo) { ob_start(); include __DIR__ . '/_comisiones_v3_registrar.php'; 
 $pygVentaSinEnlace = '';
 if ($v3Activo) { ob_start(); include __DIR__ . '/_comisiones_v3_venta_sin_enlace.php'; $pygVentaSinEnlace = ob_get_clean(); }
 // Lista de tutoriales (va en «Mi formación»): a donde se llega al completar el registro (pedido 2026-12-09).
-$pygTutoriales = '';
-if ($v3Activo) { ob_start(); include __DIR__ . '/_comisiones_v3_tutoriales.php'; $pygTutoriales = trim(ob_get_clean()); }
 $pygPestanas = [
     'herramientas' => ['Herramientas', $pygJunta(['enlace', 'kit', 'enlaces', 'regalos', 'descuentos', 'cartera'])],
     // «Mi formación» (pedido 2026-12-09): orientación básica (cada tema con «Iniciar tutorial»), lista de tutoriales y formación continua.
-    'formacion' => ['Mi formación', trim($pygJunta(['orientacion']) . $pygTutoriales . $pygJunta(['formacion']))],
+    'formacion' => ['Mi formación', trim(($pygTutoriales !== '' ? $pygTutoriales : $pygJunta(['orientacion'])) . $pygJunta(['formacion']))],
     'red' => ['Mi red', trim($pygJunta(['invitaciones']) . $pygRegistrar . $pygJunta(['vinculos', 'red', 'vinculo']))],
     'ganancias' => ['Ganancias', trim($pygJunta(['reserva', 'saldos']) . $pygVentaSinEnlace . $pygJunta(['pagos', 'movimientos', 'retiros', 'ayuda']))],
 ];
@@ -56,13 +62,13 @@ $pygPestanas = array_filter($pygPestanas, fn($p) => $p[1] !== '');
   <?php foreach ($pygPasos as [$n, $titulo, $estado, $destino]):
       $clase = ['hecho' => 'border-success bg-success-subtle', 'actual' => 'border-dark bg-white shadow-sm', 'disponible' => 'border bg-white', 'pendiente' => 'border bg-light text-muted'][$estado];
       $icono = ['hecho' => '<span class="badge rounded-pill bg-success">✓</span>', 'actual' => '<span class="badge rounded-pill bg-dark">' . $n . '</span>', 'disponible' => '<span class="badge rounded-pill bg-light text-dark border">' . $n . '</span>', 'pendiente' => '<span class="badge rounded-pill bg-light text-muted border">' . $n . '</span>'][$estado];
-      $sub = ['hecho' => 'Listo', 'actual' => $n === 3 ? $pygHechos . ' de ' . $pygTotal . ' temas' : ($n === 1 ? 'Conoce el programa' : ($pygInvitado ? 'Acepta tu invitación' : 'Completa tu registro')), 'disponible' => 'Disponible', 'pendiente' => 'Después de incorporarte'][$estado];
+      $sub = ['hecho' => 'Listo', 'actual' => $n === 3 ? $pygOrientTxt : ($n === 1 ? 'Conoce el programa' : ($pygInvitado ? 'Acepta tu invitación' : 'Completa tu registro')), 'disponible' => 'Disponible', 'pendiente' => 'Después de incorporarte'][$estado];
       $usable = $destino !== '' && isset($pygPestanas[$destino]) && $estado !== 'pendiente';
       $abreSolicitud = $n === 2 && $estado === 'actual' && !$pygInvitado; ?>
     <li class="col">
       <?php if ($usable || $abreSolicitud): ?><button type="button" class="w-100 text-start rounded-3 p-2 h-100 <?= $clase ?>" style="border-style:solid;border-width:1px" <?= $abreSolicitud ? 'data-pyg-solicitar' : 'data-pyg-ir="' . $destino . '"' ?><?= $estado === 'actual' ? ' aria-current="step"' : '' ?>><?php else: ?><div class="rounded-3 p-2 h-100 <?= $clase ?>" style="border-style:solid;border-width:1px"<?= $estado === 'actual' ? ' aria-current="step"' : '' ?>><?php endif; ?>
         <div class="d-flex align-items-center gap-2"><?= $icono ?><strong class="small"><?= $pygH($titulo) ?></strong></div>
-        <div class="small text-muted mt-1"><?= $pygH($sub) ?></div>
+        <div class="small text-muted mt-1"<?= $n === 3 ? ' data-tut-paso' : '' ?>><?= $pygH($sub) ?></div>
       <?= ($usable || $abreSolicitud) ? '</button>' : '</div>' ?>
     </li>
   <?php endforeach; ?>
@@ -83,9 +89,9 @@ $pygPestanas = array_filter($pygPestanas, fn($p) => $p[1] !== '');
     <?= $pygJunta(['reserva', 'saldos', 'pagos', 'movimientos', 'retiros']) ?>
   <?php endif; ?>
 <?php else: ?>
-  <?php if ($pygHechos < $pygTotal): ?>
+  <?php if (!$pygOrientLista): ?>
   <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2" id="pygAvisoOrientacion">
-    <span><strong>Tu orientación básica: <?= $pygHechos ?> de <?= $pygTotal ?> temas.</strong> Te la imparte un(a) promotor(a) certificado(a); mientras tanto puedes usar todas tus herramientas.</span>
+    <span><strong>Tu orientación básica: <span data-tut-aviso><?= $pygH($pygOrientTxt) ?></span>.</strong> Hazlos a tu ritmo; mientras tanto puedes usar todas tus herramientas.</span>
     <button type="button" class="btn btn-sm btn-dark" data-pyg-ir="formacion">Ver mi orientación</button>
   </div>
   <?php endif; ?>

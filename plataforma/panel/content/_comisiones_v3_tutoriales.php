@@ -1,82 +1,102 @@
 <?php
-// Lista de tutoriales en la pestaña «Mi formación» de Promueve y gana (pedido 2026-12-09): al completar el
-// registro de promotor(a) se llega aquí. Lista los tutoriales guiados de esta
-// página (Admin → Tutoriales, backend/tutoriales.php) con barra de avance,
-// ✓ en los completados y «Repetir». Al terminar un recorrido, el motor
-// (content/_tutoriales.php) emite «pf:tutorial-fin» y la lista se marca sin
-// recargar. Lo incluye _comisiones_v3_pagina.php (solo promotor activo).
+// «Tu orientación básica» en la pestaña «Mi formación» de Promueve y gana: UNA
+// sola lista (pedido 2026-12-09: antes eran dos tablas paralelas, orientación y
+// tutoriales, y confundía). Cada tema de RED3_ORIENTACION es un tutorial guiado
+// (RED3_ORIENTACION_TUTORIAL); después siguen los demás tutoriales de la página
+// (Admin → Tutoriales). Cada fila: ✓ al terminar el tutorial + Empezar/Repetir;
+// en los temas, además, si un(a) promotor(a) certificado(a) ya lo validó.
+// Al terminar un recorrido, el motor (content/_tutoriales.php) emite
+// «pf:tutorial-fin» y la fila se marca sin recargar. Se llega aquí al completar
+// el registro y desde el paso 3; ahí arranca solo el primer tutorial pendiente.
+// Lo incluye _comisiones_v3_pagina.php (solo promotor activo); usa $v3Orient,
+// $v3Hechos, $v3Total y $v3Certificados de _comisiones_v3.php.
 require_once __DIR__ . '/../../backend/tutoriales.php';
 $tutH = static fn($t) => htmlspecialchars((string) $t, ENT_QUOTES);
-$tutLista = [];
+$tutPagina = [];
+$tutEstado = [];
 try {
     tutoriales_asegurar_esquema($conn);
     $tutUsuarioActual = current_user();
-    // Mismo orden que los temas de la orientación básica (RED3_ORIENTACION_TUTORIAL), luego el resto.
-    $tutOrden = ['promueve-y-gana' => 1, 'kit-promotor' => 2, 'pyg-ganancias' => 3, 'pyg-regalos' => 4, 'mi-red' => 5, 'pyg-formacion' => 6];
-    foreach ($conn->query("SELECT * FROM tutoriales WHERE activo = 1 AND pagina LIKE 'panel/dashboard.php?%'")->fetch_all(MYSQLI_ASSOC) as $t) {
+    foreach ($conn->query("SELECT * FROM tutoriales WHERE activo = 1 AND pagina LIKE 'panel/dashboard.php?%' ORDER BY id")->fetch_all(MYSQLI_ASSOC) as $t) {
         parse_str((string) parse_url((string) $t['pagina'], PHP_URL_QUERY), $q);
         if (($q['action'] ?? '') !== 'comisiones') continue;
         if (!tutorial_usuario_en_audiencia($conn, (string) $t['audiencia'], $tutUsuarioActual)) continue;
         $t['_kit'] = in_array('*', $q, true); // se recorre dentro de un kit abierto
         $t['_url'] = $t['_kit'] ? '' : tutorial_destino_absoluto(tutorial_enlace($t));
-        $tutLista[] = $t;
+        $tutPagina[$t['slug']] = $t;
     }
-    usort($tutLista, fn($a, $b) => [($tutOrden[$a['slug']] ?? 99), (int) $a['id']] <=> [($tutOrden[$b['slug']] ?? 99), (int) $b['id']]);
-    $tutEstado = [];
-    if ($tutLista) {
-        $s = $conn->prepare('SELECT tutorial_id, completado FROM tutorial_vistos WHERE usuario_id = ?');
-        $s->bind_param('i', $usuarioPerfilId);
-        $s->execute();
-        foreach ($s->get_result()->fetch_all(MYSQLI_ASSOC) as $v) $tutEstado[(int) $v['tutorial_id']] = (int) $v['completado'];
-        $s->close();
-    }
+    $s = $conn->prepare('SELECT tutorial_id, completado FROM tutorial_vistos WHERE usuario_id = ?');
+    $s->bind_param('i', $usuarioPerfilId);
+    $s->execute();
+    foreach ($s->get_result()->fetch_all(MYSQLI_ASSOC) as $v) $tutEstado[(int) $v['tutorial_id']] = (int) $v['completado'];
+    $s->close();
 } catch (Throwable $e) {
-    $tutLista = [];
+    $tutPagina = [];
 }
-if (!$tutLista) return;
-$tutPrimero = null; // primer tutorial pendiente que se puede abrir directo: arranca solo al abrir la orientación
-foreach ($tutLista as $t) { if (($tutEstado[(int) $t['id']] ?? 0) !== 1 && $t['_url'] !== '') { $tutPrimero = $t; break; } }
-$tutHechos = count(array_filter($tutLista, fn($t) => ($tutEstado[(int) $t['id']] ?? 0) === 1));
-$tutTotal = count($tutLista);
+
+// Filas: primero los temas (con su tutorial), luego los demás tutoriales.
+$tutFilas = [];
+foreach (RED3_ORIENTACION as $i => [$titulo, $texto]) {
+    $slug = RED3_ORIENTACION_TUTORIAL[$i] ?? '';
+    $tutFilas[] = ['titulo' => $titulo, 'texto' => $texto, 'tema' => $i, 't' => $tutPagina[$slug] ?? null];
+    unset($tutPagina[$slug]);
+}
+$tutExtraOrden = ['kit-promotor' => 1, 'pyg-formacion' => 2];
+uasort($tutPagina, fn($a, $b) => [($tutExtraOrden[$a['slug']] ?? 9), (int) $a['id']] <=> [($tutExtraOrden[$b['slug']] ?? 9), (int) $b['id']]);
+foreach ($tutPagina as $t) $tutFilas[] = ['titulo' => $t['titulo'], 'texto' => $t['_kit'] ? 'Se abre dentro de un kit: te muestra cada pieza para compartir.' : '', 'tema' => null, 't' => $t];
+
+$tutConTutorial = array_values(array_filter($tutFilas, fn($f) => $f['t'] !== null));
+$tutTotal = count($tutConTutorial);
+$tutHechos = count(array_filter($tutConTutorial, fn($f) => ($tutEstado[(int) $f['t']['id']] ?? 0) === 1));
+$tutPrimero = null; // primer pendiente que se abre directo: arranca solo al entrar a la orientación
+foreach ($tutConTutorial as $f) { if (($tutEstado[(int) $f['t']['id']] ?? 0) !== 1 && $f['t']['_url'] !== '') { $tutPrimero = $f['t']; break; } }
+$tutValidados = (int) ($v3Hechos ?? 0);
+$tutTemas = count(RED3_ORIENTACION);
 ?>
-<div class="card border-0 shadow-sm mb-4" id="pygTutoriales"<?= $tutPrimero ? ' data-primero-url="' . $tutH($tutPrimero['_url']) . '" data-primero-slug="' . $tutH($tutPrimero['slug']) . '"' : '' ?> data-hechos="<?= $tutHechos ?>" data-total="<?= $tutTotal ?>"><div class="card-body">
+<div class="card border-0 shadow-sm mb-4" id="comisionesOrientacion"<?= $tutPrimero ? ' data-primero-url="' . $tutH($tutPrimero['_url']) . '" data-primero-slug="' . $tutH($tutPrimero['slug']) . '"' : '' ?> data-total="<?= $tutTotal ?>"><div class="card-body">
   <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
-    <h3 class="h5 mb-0">Tus tutoriales</h3>
-    <span class="badge <?= $tutHechos === $tutTotal ? 'bg-success' : 'bg-warning text-dark' ?>" data-tut-resumen><?= $tutHechos === $tutTotal ? 'Completos' : $tutHechos . ' de ' . $tutTotal ?></span>
+    <h3 class="h5 mb-0">Tu orientación básica</h3>
+    <?php if ($tutTotal): ?><span class="badge <?= $tutHechos === $tutTotal ? 'bg-success' : 'bg-warning text-dark' ?>" data-tut-resumen><?= $tutHechos === $tutTotal ? 'Completa' : $tutHechos . ' de ' . $tutTotal ?></span><?php endif; ?>
   </div>
-  <p class="small text-muted">Recorridos cortos que te muestran, paso a paso y sobre la misma página, cómo usar cada herramienta. Se marcan con ✓ al terminarlos y puedes repetirlos cuando quieras.</p>
-  <div class="progress mb-3" role="progressbar" aria-label="Avance de tus tutoriales" aria-valuenow="<?= $tutHechos ?>" aria-valuemin="0" aria-valuemax="<?= $tutTotal ?>"><div class="progress-bar bg-success" data-tut-barra style="width:<?= round($tutHechos / $tutTotal * 100) ?>%;transition:width .6s ease"></div></div>
+  <p class="small text-muted">Haz cada tutorial a tu ritmo: te lleva paso a paso por la plataforma, se marca con ✓ al terminarlo y puedes repetirlo cuando quieras.</p>
+  <?php if ($tutTotal): ?><div class="progress mb-3" role="progressbar" aria-label="Avance de tu orientación" aria-valuenow="<?= $tutHechos ?>" aria-valuemin="0" aria-valuemax="<?= $tutTotal ?>"><div class="progress-bar bg-success" data-tut-barra style="width:<?= round($tutHechos / $tutTotal * 100) ?>%;transition:width .6s ease"></div></div><?php endif; ?>
   <div class="list-group list-group-flush">
-  <?php foreach ($tutLista as $i => $t): $estado = $tutEstado[(int) $t['id']] ?? null; $hecho = $estado === 1; ?>
-    <div class="list-group-item px-0" data-tut-slug="<?= $tutH($t['slug']) ?>" data-tut-hecho="<?= $hecho ? '1' : '0' ?>">
+  <?php foreach ($tutFilas as $n => $f): $t = $f['t']; $estado = $t ? ($tutEstado[(int) $t['id']] ?? null) : null; $hecho = $estado === 1;
+      $valida = $f['tema'] !== null ? ($v3Orient[$f['tema']] ?? null) : null; ?>
+    <div class="list-group-item px-0"<?= $t ? ' data-tut-slug="' . $tutH($t['slug']) . '" data-tut-hecho="' . ($hecho ? '1' : '0') . '"' : '' ?>>
       <div class="d-flex align-items-center gap-3">
-        <span class="badge rounded-pill <?= $hecho ? 'bg-success' : 'bg-light text-dark border' ?>" data-tut-icono><?= $hecho ? '✓' : $i + 1 ?></span>
-        <div class="flex-grow-1"><strong class="small"><?= $tutH($t['titulo']) ?></strong>
-          <div class="small text-muted" data-tut-estado><?= $hecho ? 'Completado' : ($estado === 0 ? 'Empezado, sin terminar' : 'Pendiente') ?><?= $t['_kit'] ? ' · se abre dentro de un kit' : '' ?></div></div>
-        <?php if ($t['_kit']): ?>
-        <button type="button" class="btn btn-sm <?= $hecho ? 'btn-outline-dark' : 'btn-dark' ?>" data-tut-kit="<?= $tutH($t['slug']) ?>"><?= $hecho ? 'Repetir' : ($estado === 0 ? 'Retomar' : 'Empezar') ?></button>
-        <?php else: ?>
-        <a class="btn btn-sm <?= $hecho ? 'btn-outline-dark' : 'btn-dark' ?>" href="<?= $tutH($t['_url']) ?>" data-tut-ir="<?= $tutH($t['slug']) ?>"><?= $hecho ? 'Repetir' : ($estado === 0 ? 'Retomar' : 'Empezar') ?></a>
+        <span class="badge rounded-pill <?= $hecho ? 'bg-success' : 'bg-light text-dark border' ?>" data-tut-icono><?= $hecho ? '✓' : $n + 1 ?></span>
+        <div class="flex-grow-1"><strong class="small"><?= $tutH($f['titulo']) ?></strong>
+          <?php if ($f['texto'] !== ''): ?><div class="small text-muted"><?= $tutH($f['texto']) ?></div><?php endif; ?>
+          <?php if ($f['tema'] !== null): ?><div class="small mt-1 <?= $valida ? 'text-success' : 'text-muted' ?>"><?= $valida
+              ? '<i class="bi bi-patch-check-fill"></i> Validado' . ($valida['por'] !== '' ? ' por ' . $tutH($valida['por']) : '') . ' el ' . $tutH(date('d/m/Y', strtotime((string) $valida['fecha'])))
+              : '<i class="bi bi-person-check"></i> Por validar con un(a) promotor(a) certificado(a)' ?></div><?php endif; ?>
+        </div>
+        <?php if ($t && $t['_kit']): ?>
+        <button type="button" class="btn btn-sm text-nowrap <?= $hecho ? 'btn-outline-dark' : 'btn-dark' ?>" data-tut-kit="<?= $tutH($t['slug']) ?>"><?= $hecho ? 'Repetir' : ($estado === 0 ? 'Retomar' : 'Empezar') ?></button>
+        <?php elseif ($t): ?>
+        <a class="btn btn-sm text-nowrap <?= $hecho ? 'btn-outline-dark' : 'btn-dark' ?>" href="<?= $tutH($t['_url']) ?>" data-tut-ir="<?= $tutH($t['slug']) ?>"><?= $hecho ? 'Repetir' : ($estado === 0 ? 'Retomar' : 'Empezar') ?></a>
         <?php endif; ?>
       </div>
     </div>
   <?php endforeach; ?>
   </div>
+  <div class="small text-muted mt-3 border-top pt-3">
+    <strong>Validación con un(a) promotor(a) certificado(a): <?= $tutValidados ?> de <?= $tutTemas ?> temas.</strong>
+    Platica con esa persona los <?= $tutTemas ?> temas; ella los registra aquí. Mientras tanto puedes usar todas tus herramientas.
+    <?php if ($tutValidados < $tutTemas): ?><br>Promotores certificados: <?= !empty($v3Certificados) ? implode(', ', array_map(fn($m) => $tutH($m['nombre']), $v3Certificados)) : 'todavía no hay; Academia Arjuna te contactará.' ?><?php endif; ?>
+  </div>
 </div></div>
 <script>
 (function () {
-  var caja = document.getElementById('pygTutoriales');
+  var caja = document.getElementById('comisionesOrientacion');
   if (!caja || caja.dataset.listo) return;
   caja.dataset.listo = '1';
   // Recuerda qué recorrido se abrió desde aquí para volver a esta pestaña al terminarlo.
   caja.querySelectorAll('[data-tut-ir]').forEach(function (a) {
     a.addEventListener('click', function () { try { sessionStorage.setItem('pygTutVolver', a.dataset.tutIr); } catch (e) {} });
   });
-  // «Iniciar tutorial» de cada tema de la orientación (fuera de esta tarjeta) también vuelve aquí.
-  document.querySelectorAll('#comisionesOrientacion [data-tut-ir]').forEach(function (a) {
-    a.addEventListener('click', function () { try { sessionStorage.setItem('pygTutVolver', a.dataset.tutIr); } catch (e) {} });
-  });
-  // Al abrir la orientación básica (paso 3, «Ver mi orientación» o recién registrado) arranca el primer tutorial pendiente.
+  // Al abrir la orientación (paso 3, «Ver mi orientación» o recién registrado) arranca el primer tutorial pendiente.
   function iniciarPendiente() {
     if (!caja.dataset.primeroUrl) return false;
     try { sessionStorage.setItem('pygTutVolver', caja.dataset.primeroSlug); } catch (e) {}
@@ -101,22 +121,23 @@ $tutTotal = count($tutLista);
   });
   function marcar(slug) {
     var fila = caja.querySelector('[data-tut-slug="' + slug + '"]');
-    if (!fila) return false;
+    if (!fila) return;
     fila.dataset.tutHecho = '1';
     var ic = fila.querySelector('[data-tut-icono]'); ic.className = 'badge rounded-pill bg-success'; ic.textContent = '✓';
-    var st = fila.querySelector('[data-tut-estado]'); st.textContent = 'Completado' + (st.textContent.indexOf('kit') >= 0 ? ' · se abre dentro de un kit' : '');
-    var bt = fila.querySelector('[data-tut-ir],[data-tut-kit]'); bt.textContent = 'Repetir'; bt.classList.remove('btn-dark'); bt.classList.add('btn-outline-dark');
-    var total = +caja.dataset.total, hechos = caja.querySelectorAll('[data-tut-hecho="1"]').length;
-    caja.querySelector('[data-tut-barra]').style.width = Math.round(hechos / total * 100) + '%';
-    var r = caja.querySelector('[data-tut-resumen]'); r.textContent = hechos === total ? 'Completos' : hechos + ' de ' + total; r.className = 'badge ' + (hechos === total ? 'bg-success' : 'bg-warning text-dark');
-    return true;
+    var bt = fila.querySelector('[data-tut-ir],[data-tut-kit]'); if (bt) { bt.textContent = 'Repetir'; bt.classList.remove('btn-dark'); bt.classList.add('btn-outline-dark'); }
+    var total = +caja.dataset.total, hechos = caja.querySelectorAll('[data-tut-hecho="1"]').length, barra = caja.querySelector('[data-tut-barra]');
+    if (barra) barra.style.width = Math.round(hechos / total * 100) + '%';
+    // Mismo avance en el paso 3 y en el aviso de arriba.
+    document.querySelectorAll('[data-tut-paso],[data-tut-aviso]').forEach(function (el) { el.textContent = hechos + ' de ' + total + ' tutoriales'; });
+    if (hechos === total) { var av = document.getElementById('pygAvisoOrientacion'); if (av) av.remove(); }
+    var r = caja.querySelector('[data-tut-resumen]'); if (r) { r.textContent = hechos === total ? 'Completa' : hechos + ' de ' + total; r.className = 'badge ' + (hechos === total ? 'bg-success' : 'bg-warning text-dark'); }
   }
   document.addEventListener('pf:tutorial-fin', function (e) {
     var d = e.detail || {}, volver = null;
     try { volver = sessionStorage.getItem('pygTutVolver'); sessionStorage.removeItem('pygTutVolver'); } catch (x) {}
     if (d.completado) marcar(d.slug);
     if (volver !== d.slug) return;
-    // De regreso a la lista para que vea su avance.
+    // De regreso a la orientación para que vea su avance.
     var tab = document.getElementById('pyg-formacion-tab');
     if (tab && window.bootstrap) bootstrap.Tab.getOrCreateInstance(tab).show();
     setTimeout(function () {

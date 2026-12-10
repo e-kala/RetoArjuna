@@ -423,6 +423,13 @@ function notificaciones_enviar_segmentada_con_canales(
 function notificaciones_programadas_procesar_pendientes(mysqli $conn): int
 {
     notificaciones_unificacion_asegurar_esquema($conn);
+    // Aviso automático de versión nueva de la app Android (una push por dispositivo y versión).
+    try {
+        require_once __DIR__ . '/app_actualizacion.php';
+        app_actualizacion_avisar($conn);
+    } catch (Throwable $e) {
+        @file_put_contents(RA_ERROR_LOG_FILE, '[' . date('Y-m-d H:i:s') . '] app_actualizacion_avisar: ' . $e->getMessage() . "\n", FILE_APPEND | LOCK_EX); // sin ra_registrar_error: fuerza 500
+    }
     $pendientes = $conn->query(
         "SELECT * FROM notificaciones_programadas WHERE estado='pendiente' AND enviar_en <= NOW() ORDER BY enviar_en ASC LIMIT 20"
     )->fetch_all(MYSQLI_ASSOC);

@@ -426,3 +426,44 @@ if ($usuarioNav) {
 <?php if ($esAppAndroidNav && !app_android_abre_externos()): // app 1.0–1.2: WhatsApp/tel/mailto daban ERR_UNKNOWN_URL_SCHEME ?>
 <script src="<?= htmlspecialchars(BASE_URL) ?>/assets/app_enlaces_externos.js?v=1" defer></script>
 <?php endif; ?>
+<?php if ($esAppAndroidNav && app_android_desactualizada() && ($_GET['action'] ?? '') !== 'app'):
+  // Aviso «Hay una versión nueva de la app» (versión vigente: APP_ANDROID_VERSION en auth.php).
+  // 1.2+: el botón abre el APK en el navegador (?google_app=1). 1.0/1.1 no saben abrir el navegador: se copia el enlace.
+  $appVerActual = app_android_version();
+  $appAbreNavegador = version_compare($appVerActual, '1.2', '>=');
+  $appUrlPublica = rtrim(SITE_URL, '/') . '/index.php?action=app';
+?>
+<div id="pfAppActualizar" class="d-none position-fixed start-0 end-0 bottom-0 p-2" style="z-index:1990">
+  <div class="mx-auto bg-dark text-white rounded-4 shadow p-3 d-flex gap-3 align-items-center" style="max-width:520px">
+    <i class="bi bi-arrow-up-circle-fill fs-2 text-warning flex-shrink-0"></i>
+    <div class="flex-grow-1 small">
+      <div class="fw-bold">Hay una versión nueva de la app (<?= htmlspecialchars(APP_ANDROID_VERSION) ?>)</div>
+      <?= $appAbreNavegador ? 'Descárgala e instálala encima: no pierdes tu sesión.' : 'Abre <b>arjuna.mx/plataforma/index.php?action=app</b> en Chrome para descargarla.' ?>
+      <div class="mt-2 d-flex gap-2">
+        <?php if ($appAbreNavegador): ?>
+          <a class="btn btn-warning btn-sm fw-semibold" href="<?= htmlspecialchars(app_android_url_descarga()) ?>">Actualizar</a>
+        <?php else: ?>
+          <button type="button" class="btn btn-warning btn-sm fw-semibold" data-app-copiar="<?= htmlspecialchars($appUrlPublica) ?>">Copiar enlace</button>
+        <?php endif; ?>
+        <button type="button" class="btn btn-outline-light btn-sm" data-app-luego>Más tarde</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var caja = document.getElementById('pfAppActualizar'); if (!caja) return;
+  var clave = 'pfAppActualizarLuego_<?= htmlspecialchars(APP_ANDROID_VERSION) ?>';
+  var luego = 0; try { luego = +localStorage.getItem(clave) || 0; } catch (e) {}
+  if (Date.now() - luego < 3 * 86400000) return; // «Más tarde» lo esconde 3 días
+  caja.classList.remove('d-none');
+  caja.querySelector('[data-app-luego]').addEventListener('click', function () { try { localStorage.setItem(clave, String(Date.now())); } catch (e) {} caja.remove(); });
+  var c = caja.querySelector('[data-app-copiar]');
+  if (c) c.addEventListener('click', function () {
+    var t = c.getAttribute('data-app-copiar'), ok = function () { c.textContent = 'Copiado ✅ — pégalo en Chrome'; };
+    if (navigator.clipboard) navigator.clipboard.writeText(t).then(ok).catch(function () { window.prompt('Copia este enlace y ábrelo en Chrome:', t); });
+    else window.prompt('Copia este enlace y ábrelo en Chrome:', t);
+  });
+})();
+</script>
+<?php endif; ?>

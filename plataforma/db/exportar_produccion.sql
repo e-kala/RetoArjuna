@@ -473,6 +473,7 @@ CREATE TABLE IF NOT EXISTS `push_dispositivos` (
   `token` varchar(512) NOT NULL,
   `plataforma` enum('android') NOT NULL DEFAULT 'android',
   `app_version` varchar(30) NOT NULL DEFAULT '',
+  `aviso_actualizacion` varchar(30) NOT NULL DEFAULT '',
   `activo` tinyint(1) NOT NULL DEFAULT 1,
   `ultimo_uso` datetime NOT NULL DEFAULT current_timestamp(),
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),

@@ -56,6 +56,37 @@ function app_android_abre_externos(): bool
     return ((int) $m[1] * 1000 + (int) $m[2]) >= 1003;
 }
 
+/*
+ * Versión vigente de la app Android = la del APK en plataforma/downloads/academia-arjuna.apk.
+ * AL SUBIR UN APK NUEVO, CAMBIAR SOLO ESTE NÚMERO: con eso
+ *   - content/app_android.php muestra la versión nueva,
+ *   - la app vieja muestra el aviso «Hay una versión nueva» (content/navbar.php),
+ *   - backend/app_actualizacion.php manda UNA push a cada dispositivo con versión anterior.
+ */
+if (!defined('APP_ANDROID_VERSION')) define('APP_ANDROID_VERSION', '1.3');
+
+/** Versión de la app que hace la petición; null si no es la app. La 1.0 no la manda en el UA. */
+function app_android_version(): ?string
+{
+    if (!es_app_android()) return null;
+    return preg_match('#AcademiaArjunaApp/([0-9][0-9.]*)#', (string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), $m) ? $m[1] : '1.0';
+}
+
+function app_android_desactualizada(): bool
+{
+    $v = app_android_version();
+    return $v !== null && version_compare($v, APP_ANDROID_VERSION, '<');
+}
+
+/**
+ * Enlace de descarga del APK. Dentro de la app (1.2+) «?google_app=1» hace que se abra en el
+ * navegador, que sí descarga el archivo (el WebView de la app no descarga nada).
+ */
+function app_android_url_descarga(): string
+{
+    return BASE_URL . '/downloads/academia-arjuna.apk' . (es_app_android() ? '?google_app=1' : '');
+}
+
 /**
  * Convierte cualquier formato de URL de YouTube (watch?v=, youtu.be/, shorts/,
  * live/) a su URL de embed (la única que YouTube permite cargar dentro de un

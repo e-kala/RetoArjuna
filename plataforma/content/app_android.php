@@ -2,9 +2,11 @@
 $apkNombre = 'academia-arjuna.apk';
 $apkRuta = dirname(__DIR__) . '/downloads/' . $apkNombre;
 $apkDisponible = is_file($apkRuta) && filesize($apkRuta) > 0;
-$apkUrl = BASE_URL . '/downloads/' . $apkNombre;
+$apkUrl = app_android_url_descarga(); // en la app: ?google_app=1 → se abre en el navegador, que sí descarga
 $apkTamano = $apkDisponible ? number_format(filesize($apkRuta) / 1048576, 1) . ' MB' : '';
-$apkVersion = '1.3';
+$apkVersion = APP_ANDROID_VERSION; // se cambia en backend/auth.php al subir un APK nuevo
+$apkEnApp = es_app_android();
+$apkVieja = $apkEnApp && version_compare((string) app_android_version(), '1.2', '<'); // 1.0/1.1 no abren el navegador
 ?>
 
 <main class="pf-app-page">
@@ -15,9 +17,20 @@ $apkVersion = '1.3';
         <h1>Tu camino, siempre contigo.</h1>
         <p class="pf-app-lead">Entra a tus cursos, descubre próximos eventos y mantente cerca de la comunidad desde una experiencia creada para tu teléfono.</p>
 
+        <?php if ($apkEnApp && $apkDisponible): ?>
+          <div class="alert <?= app_android_desactualizada() ? 'alert-warning' : 'alert-success' ?> small">
+            <?php if (!app_android_desactualizada()): ?>
+              <i class="bi bi-check-circle-fill"></i> Ya tienes la versión más reciente (<?= htmlspecialchars($apkVersion) ?>).
+            <?php elseif ($apkVieja): ?>
+              <strong>Tu app es la versión <?= htmlspecialchars((string) app_android_version()) ?>.</strong> Para actualizarla, abre <strong><?= htmlspecialchars(rtrim(SITE_URL, '/')) ?>/index.php?action=app</strong> en Chrome y descarga desde ahí; luego instálala encima (no pierdes tu sesión).
+            <?php else: ?>
+              <strong>Tu app es la versión <?= htmlspecialchars((string) app_android_version()) ?>; ya está la <?= htmlspecialchars($apkVersion) ?>.</strong> Toca «Descargar»: se abrirá tu navegador para bajarla. Al terminar, ábrela e instálala encima (no pierdes tu sesión).
+            <?php endif; ?>
+          </div>
+        <?php endif; ?>
         <div class="pf-app-actions">
           <?php if ($apkDisponible): ?>
-            <a class="pf-btn pf-btn-primary pf-btn-lg pf-app-download" href="<?= htmlspecialchars($apkUrl) ?>" download>
+            <a class="pf-btn pf-btn-primary pf-btn-lg pf-app-download" href="<?= htmlspecialchars($apkUrl) ?>"<?= $apkEnApp ? '' : ' download' ?>>
               <i class="bi bi-download"></i>
               <span><small>Descarga directa</small>Descargar para Android</span>
             </a>

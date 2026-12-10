@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 13:28 | Promueve y gana → Mi red: botón «Detalles» en cada persona del equipo (cómo llegó, compras con producto/monto/estado, ventas, lo que te generó, su equipo, WhatsApp si lo autorizó, nota privada) y «Ver árbol ampliado» (resumen, búsqueda, filtros, árbol o tabla, CSV) (5af4b2f) | ✅ | ✅ |
 | 13:17 | Admin → Usuarios → Ver perfil: tarjeta «Promueve y gana» (si es promotor(a), a qué equipo está afiliado(a), de quién es cliente, cómo llegó, quién lo/la registró, tamaño de equipo y cartera) (76864a1) | ✅ | ✅ |
 | 13:08 | Promueve y gana → Herramientas → Mis clientes: columna «Seguimiento» por persona (pagó, empezó a pagar y no terminó, transferencia en revisión, inscrita, membresía) y filtros (e59898f) | ✅ | ✅ |
 | 12:58 | Promueve y gana → Mi formación: cada tutorial tiene «Copiar enlace» para mandárselo a quien tenga dudas; al abrirlo inicia sesión y arranca el recorrido (9aabef2) | ✅ | ✅ |

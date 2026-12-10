@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 00:20 | Admin → Pagos de un usuario: cupones, descuentos y regalos (quién se lo regaló) (ac5d89b) | ✅ | ✅ |
 | 00:50 | Iniciar sesión: Google arriba + inicio rápido One Tap (519507c) | ✅ | ✅ |
 | 00:40 | Tutorial «Formas de referir y sumar a tu equipo» en Mi formación (cfb2a05) | ✅ | ✅ |
 | 00:25 | Mi formación: orientación y tutoriales en una sola lista (✓, Repetir, validación por tema); paso 3 y aviso con el mismo avance (b37e878) | ✅ | ✅ |

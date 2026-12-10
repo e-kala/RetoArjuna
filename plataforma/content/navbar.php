@@ -75,11 +75,19 @@ if ($usuarioNav) {
     <div class="pf-nav-rail">
     <button type="button" class="pf-nav-rail-btn pf-nav-rail-prev" data-pf-rail="-1" aria-label="Ver secciones anteriores" hidden><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
     <ul class="pf-nav-links" id="pfNavLinks" aria-label="Secciones; desliza para ver más">
-      <?php foreach (obtener_navbar_links('nav') as $navLink): ?>
+      <?php
+      // «Mi espacio» del carril solo si el menú configurado en Admin no trae ya uno
+      // (en producción existe como enlace propio y salía repetido en la app).
+      $navLinksLista = obtener_navbar_links('nav');
+      $navTraeMiEspacio = (bool) array_filter($navLinksLista, static fn($l) =>
+          mb_strtolower(trim((string) $l['texto'])) === 'mi espacio'
+          || preg_match('~panel/dashboard\.php/?$~', (string) $l['url']));
+      ?>
+      <?php foreach ($navLinksLista as $navLink): ?>
         <?php $esActivo = $navActivoContiene !== '' && strpos($navLink['url'], $navActivoContiene) !== false; ?>
         <li><a href="<?= htmlspecialchars(navbar_href($navLink['url'], $navPrefijo)) ?>" class="<?= $esActivo ? 'active' : '' ?>" <?= (int) $navLink['abre_nueva_pestana'] === 1 ? 'target="_blank" rel="noopener"' : '' ?>><?= htmlspecialchars($navLink['texto']) ?></a></li>
       <?php endforeach; ?>
-      <?php if ($usuarioNav): // Propuesta v8: en el carril móvil y en la app, «Mi espacio» a un toque (en escritorio vive en el menú de perfil). ?>
+      <?php if ($usuarioNav && !$navTraeMiEspacio): // Propuesta v8: en el carril móvil y en la app, «Mi espacio» a un toque (en escritorio vive en el menú de perfil). ?>
         <li class="pf-nav-solo-movil"><a href="<?= htmlspecialchars(BASE_URL) ?>/panel/dashboard.php" class="<?= str_contains((string) ($_SERVER['REQUEST_URI'] ?? ''), '/panel/dashboard.php') ? 'active' : '' ?>">Mi espacio</a></li>
       <?php endif; ?>
       <?php if (!$esAppAndroidNav): ?>

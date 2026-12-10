@@ -91,6 +91,28 @@ usort($movimientos, function ($a, $b) {
     return strtotime($b['created_at']) <=> strtotime($a['created_at']);
 });
 
+// Regalos que recibió (acceso o descuento) y de quién (pedido 2026-12-10).
+$regalosRecibidos = [];
+try {
+    $stmt = $conn->prepare("SELECT r.id, r.codigo, r.estado, r.created_at, r.aceptado_en, r.reclamado_en, r.vence_en, r.usuario_da_id,
+            t.descuento_pct, COALESCE(c.titulo, e.titulo) AS contenido, IF(rc.curso_id IS NOT NULL, 'Curso', 'Evento') AS tipo,
+            u.username_cache AS da_usuario, u.email_cache AS da_email
+        FROM regalos r
+        JOIN regalo_configuracion rc ON rc.id = r.configuracion_id
+        LEFT JOIN cursos c ON c.id = rc.curso_id
+        LEFT JOIN eventos e ON e.id = rc.evento_id
+        LEFT JOIN regalo_tipos_descuento t ON t.id = r.tipo_descuento_id
+        LEFT JOIN usuarios_perfil u ON u.id = r.usuario_da_id
+        WHERE r.usuario_recibe_id = ? ORDER BY r.created_at DESC");
+    $stmt->bind_param('i', $usuarioId);
+    $stmt->execute();
+    $regalosRecibidos = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+} catch (Throwable $e) {
+    $regalosRecibidos = [];
+}
+$conDescuento = count(array_filter($pagos, fn($p) => !empty($p['cupon_id']) || !empty($p['promocion_id']) || !empty($p['regalo_id'])));
+
 $qsVolver = 'usuario_id=' . $usuarioId . '&modo=' . urlencode($modoFiltro);
 $pageTitle = 'Pagos de ' . $usuario['username_cache'];
 include __DIR__ . '/_header.php';
@@ -112,6 +134,27 @@ include __DIR__ . '/_header.php';
   “Pago no completado” o “Suscripción no completada” significa que Stripe no confirmó el cobro y no requiere aprobación del administrador.
   El enlace <strong>Stripe <i class="bi bi-box-arrow-up-right"></i></strong> abre la operación exacta para consultar su estado.
 </div>
+<div class="card border-0 shadow-sm mb-3" id="cuponesRegalos"><div class="card-body">
+  <h2 class="h6 mb-2"><i class="bi bi-gift"></i> Cupones, descuentos y regalos</h2>
+  <p class="small text-muted mb-2"><?= $conDescuento ? $conDescuento . ' compra' . ($conDescuento === 1 ? '' : 's') . ' con cupón, promoción o regalo (se marcan bajo el monto en la tabla).' : 'Ninguna compra con cupón, promoción ni regalo' . ($modoFiltro !== 'todos' ? ' en este filtro' : '') . '.' ?></p>
+  <?php if ($regalosRecibidos): ?>
+  <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+    <thead><tr><th>Regalo recibido</th><th>Qué le regalaron</th><th>Quién se lo regaló</th><th>Estado</th><th>Fecha</th></tr></thead>
+    <tbody>
+    <?php foreach ($regalosRecibidos as $r):
+        $estTxt = ['disponible' => ['Sin reclamar', 'bg-secondary'], 'reclamado' => ['Reclamado', 'bg-info text-dark'], 'aceptado' => ['Aceptado', 'bg-success'], 'revocado' => ['Revocado', 'bg-danger']][$r['estado']] ?? [$r['estado'], 'bg-secondary']; ?>
+      <tr>
+        <td><?= htmlspecialchars((string) $r['tipo']) ?>: <strong><?= htmlspecialchars((string) $r['contenido']) ?></strong></td>
+        <td><?= $r['descuento_pct'] !== null ? 'Descuento ' . htmlspecialchars(rtrim(rtrim((string) $r['descuento_pct'], '0'), '.')) . '%' : 'Acceso completo' ?></td>
+        <td><?php if ($r['usuario_da_id']): ?><a href="pagos_usuario.php?usuario_id=<?= (int) $r['usuario_da_id'] ?>"><?= htmlspecialchars((string) $r['da_usuario']) ?></a><br><span class="small text-muted"><?= htmlspecialchars((string) $r['da_email']) ?></span><?php else: ?><span class="text-muted">—</span><?php endif; ?></td>
+        <td><span class="badge <?= $estTxt[1] ?>"><?= htmlspecialchars($estTxt[0]) ?></span></td>
+        <td class="small"><?= htmlspecialchars(date('d/m/Y', strtotime((string) ($r['aceptado_en'] ?: $r['reclamado_en'] ?: $r['created_at'])))) ?></td>
+      </tr>
+    <?php endforeach; ?>
+    </tbody>
+  </table></div>
+  <?php else: ?><p class="small text-muted mb-0">No ha recibido regalos.</p><?php endif; ?>
+</div></div>
 <div class="table-responsive">
 <table class="table table-bordered bg-white">
   <thead><tr><th>Usuario</th><th>Tipo</th><th>Artículo</th><th>Cant.</th><th>Monto</th><th>Método</th><th>Fecha</th><th>Estado</th><th>Comprobante/Envío</th><th>Acciones</th></tr></thead>

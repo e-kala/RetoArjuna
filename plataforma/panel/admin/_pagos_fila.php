@@ -85,6 +85,38 @@ function pf_pago_ediciones(int $pagoId, bool $esPago): array
     return $todas[$pagoId] ?? [];
 }
 
+/**
+ * Cupón, promoción o regalo con que se hizo la compra (pedido 2026-12-10): badge
+ * bajo el monto; en el regalo, quién lo regaló. '' si se pagó precio completo.
+ */
+function pf_descuentos_pago(array $p): string
+{
+    global $conn;
+    $h = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES);
+    $val = static fn($tipo, $v) => $tipo === 'porcentaje' ? rtrim(rtrim(number_format((float) $v, 2), '0'), '.') . '%' : '$' . number_format((float) $v, 2);
+    $out = [];
+    try {
+        if (!empty($p['cupon_id'])) {
+            $s = $conn->prepare('SELECT codigo, tipo_descuento, valor, origen FROM cupones WHERE id = ?');
+            $id = (int) $p['cupon_id']; $s->bind_param('i', $id); $s->execute(); $c = $s->get_result()->fetch_assoc(); $s->close();
+            $out[] = '<span class="badge bg-primary-subtle text-primary-emphasis border" title="Cupón' . ($c ? ' (' . $h($c['origen']) . ')' : '') . '"><i class="bi bi-ticket-perforated"></i> Cupón ' . $h($c['codigo'] ?? '#' . $id) . ($c ? ' · −' . $val($c['tipo_descuento'], $c['valor']) : '') . '</span>';
+        }
+        if (!empty($p['promocion_id'])) {
+            $s = $conn->prepare('SELECT nombre, tipo_descuento, valor FROM promociones WHERE id = ?');
+            $id = (int) $p['promocion_id']; $s->bind_param('i', $id); $s->execute(); $c = $s->get_result()->fetch_assoc(); $s->close();
+            $out[] = '<span class="badge bg-info-subtle text-info-emphasis border"><i class="bi bi-megaphone"></i> ' . $h($c['nombre'] ?? 'Promoción') . ($c ? ' · −' . $val($c['tipo_descuento'], $c['valor']) : '') . '</span>';
+        }
+        if (!empty($p['regalo_id'])) {
+            $s = $conn->prepare('SELECT r.codigo, t.descuento_pct, u.username_cache, u.email_cache FROM regalos r LEFT JOIN regalo_tipos_descuento t ON t.id = r.tipo_descuento_id LEFT JOIN usuarios_perfil u ON u.id = r.usuario_da_id WHERE r.id = ?');
+            $id = (int) $p['regalo_id']; $s->bind_param('i', $id); $s->execute(); $c = $s->get_result()->fetch_assoc(); $s->close();
+            $out[] = '<span class="badge bg-warning-subtle text-warning-emphasis border" title="' . $h('Código ' . ($c['codigo'] ?? '') . ($c && $c['email_cache'] ? ' · ' . $c['email_cache'] : '')) . '">🎁 ' . ($c && $c['descuento_pct'] !== null ? 'Regalo −' . $h(rtrim(rtrim((string) $c['descuento_pct'], '0'), '.')) . '%' : 'Regalo') . ($c && $c['username_cache'] ? ' de ' . $h($c['username_cache']) : '') . '</span>';
+        }
+    } catch (Throwable $e) {
+        return '';
+    }
+    return $out ? '<div class="d-flex flex-column align-items-start gap-1 mt-1">' . implode('', $out) . '</div>' : '';
+}
+
 function pf_pintar_fila_pago(array $p, array $estadoBadge, string $volverQs = ''): void
 {
     [$estadoTexto, $estadoClase, $estadoAyuda, $estadoDetalle] = array_pad(pf_presentacion_estado_pago($p), 4, '');
@@ -115,7 +147,7 @@ function pf_pintar_fila_pago(array $p, array $estadoBadge, string $volverQs = ''
         <?php endif; ?>
       </td>
       <td><?= $p['cantidad'] !== null ? (int) $p['cantidad'] : '—' ?></td>
-      <td>$<?= number_format((float) $p['monto'], 2) ?></td>
+      <td>$<?= number_format((float) $p['monto'], 2) ?><?= pf_descuentos_pago($p) ?></td>
       <td>
         <?php if ($stripeUrl): ?>
           <a href="<?= htmlspecialchars($stripeUrl, ENT_QUOTES) ?>" target="_blank" rel="noopener noreferrer" title="Abrir esta operación en Stripe">

@@ -23,6 +23,11 @@ try {
         if (!tutorial_usuario_en_audiencia($conn, (string) $t['audiencia'], $tutUsuarioActual)) continue;
         $t['_kit'] = in_array('*', $q, true); // se recorre dentro de un kit abierto
         $t['_url'] = $t['_kit'] ? '' : tutorial_destino_absoluto(tutorial_enlace($t));
+        // Enlace para compartir con quien tenga dudas (pedido 2026-12-10): abre el recorrido
+        // (pasando por el ingreso si no hay sesión). El del kit abre esta página y lanza el kit.
+        $t['_compartir'] = $t['_kit']
+            ? rtrim(SITE_URL, '/') . '/index.php?action=ingreso&volver=' . rawurlencode(rtrim(BASE_URL, '/') . '/panel/dashboard.php?action=comisiones&tutorial_kit=' . rawurlencode((string) $t['slug']))
+            : tutorial_enlace_compartir($t);
         $tutPagina[$t['slug']] = $t;
     }
     $s = $conn->prepare('SELECT tutorial_id, completado FROM tutorial_vistos WHERE usuario_id = ?');
@@ -72,6 +77,9 @@ $tutTemas = count(RED3_ORIENTACION);
               ? '<i class="bi bi-patch-check-fill"></i> Validado' . ($valida['por'] !== '' ? ' por ' . $tutH($valida['por']) : '') . ' el ' . $tutH(date('d/m/Y', strtotime((string) $valida['fecha'])))
               : '<i class="bi bi-person-check"></i> Por validar con un(a) promotor(a) certificado(a)' ?></div><?php endif; ?>
         </div>
+        <?php if ($t && $t['_compartir'] !== ''): ?>
+        <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap" data-tut-copiar="<?= $tutH($t['_compartir']) ?>" title="Copiar el enlace de este tutorial para compartirlo" aria-label="Copiar el enlace de «<?= $tutH($f['titulo']) ?>»"><i class="bi bi-link-45deg"></i><span class="d-none d-sm-inline"> Copiar enlace</span></button>
+        <?php endif; ?>
         <?php if ($t && $t['_kit']): ?>
         <button type="button" class="btn btn-sm text-nowrap <?= $hecho ? 'btn-outline-dark' : 'btn-dark' ?>" data-tut-kit="<?= $tutH($t['slug']) ?>"><?= $hecho ? 'Repetir' : ($estado === 0 ? 'Retomar' : 'Empezar') ?></button>
         <?php elseif ($t): ?>
@@ -112,11 +120,31 @@ $tutTemas = count(RED3_ORIENTACION);
     }
   } catch (e) {}
   // Kit: abre el primer kit del catálogo con su recorrido.
+  function abrirKit(slug) {
+    var a = document.querySelector('#kitLista .pf-kit-item a[href*="kit="]') || document.querySelector('#kitLista a[href*="kit="]');
+    if (!a) { alert('Aún no hay kits disponibles para abrir.'); return; }
+    var u = new URL(a.href, location.href); u.searchParams.set('tour', slug); location.href = u.toString();
+  }
   caja.querySelectorAll('[data-tut-kit]').forEach(function (b) {
+    b.addEventListener('click', function () { abrirKit(b.dataset.tutKit); });
+  });
+  // Enlace compartido de un tutorial de kit (…&tutorial_kit=SLUG): lo lanza al entrar.
+  try {
+    var uKit = new URL(location.href), kitSlug = uKit.searchParams.get('tutorial_kit');
+    if (kitSlug && caja.querySelector('[data-tut-kit="' + kitSlug.replace(/[^a-z0-9_-]/gi, '') + '"]')) setTimeout(function () { abrirKit(kitSlug); }, 400);
+  } catch (e) {}
+  // «Copiar enlace»: en celular abre el menú de compartir del teléfono; si no, lo copia.
+  caja.querySelectorAll('[data-tut-copiar]').forEach(function (b) {
     b.addEventListener('click', function () {
-      var a = document.querySelector('#kitLista .pf-kit-item a[href*="kit="]') || document.querySelector('#kitLista a[href*="kit="]');
-      if (!a) { alert('Aún no hay kits disponibles para abrir.'); return; }
-      var u = new URL(a.href, location.href); u.searchParams.set('tour', b.dataset.tutKit); location.href = u.toString();
+      var url = b.dataset.tutCopiar, orig = b.innerHTML;
+      function copiado() { b.innerHTML = '<i class="bi bi-check2"></i> Copiado'; setTimeout(function () { b.innerHTML = orig; }, 1600); }
+      function copiar() {
+        if (navigator.clipboard) navigator.clipboard.writeText(url).then(copiado).catch(function () { window.prompt('Copia este enlace:', url); });
+        else window.prompt('Copia este enlace:', url);
+      }
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+        navigator.share({ title: b.getAttribute('aria-label').replace(/^Copiar el enlace de /, ''), url: url }).catch(function (e) { if (e && e.name !== 'AbortError') copiar(); });
+      } else copiar();
     });
   });
   function marcar(slug) {

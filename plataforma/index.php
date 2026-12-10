@@ -30,6 +30,14 @@ if (($_GET['action'] ?? '') === 'quiz_dinamico' && es_peticion_ajax()) {
 // content/footer.php muestra el aviso con el código para copiarlo.
 function pf_salir_de_inicio_viejo(): void
 {
+  // «Tu enlace personal» de Promueve y gana (index.php?ref=CÓDIGO, sin página): la referencia
+  // ya quedó guardada arriba (comisiones_capturar_referencia); se manda a la portada sin aviso de error.
+  if (($_GET['ref'] ?? '') !== '' && !isset($_GET['action'])) {
+    $usuarioRef = current_user();
+    while (ob_get_level() > 0) ob_end_clean();
+    header('Location: ' . ($usuarioRef ? BASE_URL . '/panel/dashboard.php' : rtrim(dirname(BASE_URL), '/') . '/'), true, 302);
+    exit;
+  }
   $codigo = 'E-' . date('ymd') . '-' . strtoupper(substr(base_convert((string) random_int(46656, 1679615), 10, 36), 0, 4));
   $usuarioAviso = current_user();
   ra_registrar_error('Inicio viejo ' . $codigo . ': uri=' . ($_SERVER['REQUEST_URI'] ?? '')

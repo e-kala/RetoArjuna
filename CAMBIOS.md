@@ -7,9 +7,9 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
-| 23:40 | Promueve y gana: con equipo aceptado solo el formulario; al registrarse lleva a «Tutoriales» (avance, ✓, Repetir) + tutoriales de Mi formación y Ganancias (116d56a) | ✅ | — |
-| 22:58 | Promueve y gana: con invitación a equipo pendiente ya no sale «Solicitar unirme al programa» (885896f) | ✅ | — |
-| 22:47 | Cuentas de prueba: «No es promotor(a)» y «Red y referidos» la dejan sin equipo ni invitaciones recibidas, para volver a invitarla (37239ac) | ✅ | — |
+| 23:40 | Promueve y gana: con equipo aceptado solo el formulario; al registrarse lleva a «Tutoriales» (avance, ✓, Repetir) + tutoriales de Mi formación y Ganancias (116d56a) | ✅ | ✅ |
+| 22:58 | Promueve y gana: con invitación a equipo pendiente ya no sale «Solicitar unirme al programa» (885896f) | ✅ | ✅ |
+| 22:47 | Cuentas de prueba: «No es promotor(a)» y «Red y referidos» la dejan sin equipo ni invitaciones recibidas, para volver a invitarla (37239ac) | ✅ | ✅ |
 | 22:36 | Invitar por correo: resultado claro bajo el campo (enviada, no existe la cuenta, ya tiene equipo…); la notificación dice quién invitó (f9fe500) | ✅ | ✅ |
 | 22:26 | Barra superior: «Mi espacio» ya no sale repetido si el menú del admin ya lo trae (bb4c992) | ✅ | ✅ |
 | 22:17 | Notificaciones con enlace completo (invitación a un equipo, red, comisiones, roles, pagos) llevaban a 404; tras aceptar una invitación, el formulario de promotor aparece directo sin «Solicitar» (b866add) | ✅ | — |

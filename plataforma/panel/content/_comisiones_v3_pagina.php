@@ -20,6 +20,8 @@ $pygPendientesRed = count($v3Recibidos ?? []) + count($v11Recibidas ?? []);
 // Ya está en un equipo (aceptó una invitación) y aún no es activo(a): no necesita
 // ver los beneficios ni «solicitar»; solo el formulario (pedido 2026-12-09).
 $pygEnEquipo = !$v3Activo && red_patrocinador_id($conn, (int) $usuarioPerfilId, true) !== null;
+// Con invitación pendiente: invitación + beneficios en una sola tarjeta, y se une aceptándola (no «solicitando»).
+$pygInvitado = !$v3Activo && !$pygSuspendido && !$pygEnEquipo && !empty($v11Recibidas);
 
 // [número, título, estado (hecho|actual|disponible|pendiente), pestaña destino]
 $pygPasos = [
@@ -52,9 +54,9 @@ $pygPestanas = array_filter($pygPestanas, fn($p) => $p[1] !== '');
   <?php foreach ($pygPasos as [$n, $titulo, $estado, $destino]):
       $clase = ['hecho' => 'border-success bg-success-subtle', 'actual' => 'border-dark bg-white shadow-sm', 'disponible' => 'border bg-white', 'pendiente' => 'border bg-light text-muted'][$estado];
       $icono = ['hecho' => '<span class="badge rounded-pill bg-success">✓</span>', 'actual' => '<span class="badge rounded-pill bg-dark">' . $n . '</span>', 'disponible' => '<span class="badge rounded-pill bg-light text-dark border">' . $n . '</span>', 'pendiente' => '<span class="badge rounded-pill bg-light text-muted border">' . $n . '</span>'][$estado];
-      $sub = ['hecho' => 'Listo', 'actual' => $n === 3 ? $pygHechos . ' de ' . $pygTotal . ' temas' : ($n === 1 ? 'Conoce el programa' : 'Completa tu registro'), 'disponible' => 'Disponible', 'pendiente' => 'Después de incorporarte'][$estado];
+      $sub = ['hecho' => 'Listo', 'actual' => $n === 3 ? $pygHechos . ' de ' . $pygTotal . ' temas' : ($n === 1 ? 'Conoce el programa' : ($pygInvitado ? 'Acepta tu invitación' : 'Completa tu registro')), 'disponible' => 'Disponible', 'pendiente' => 'Después de incorporarte'][$estado];
       $usable = $destino !== '' && isset($pygPestanas[$destino]) && $estado !== 'pendiente';
-      $abreSolicitud = $n === 2 && $estado === 'actual'; ?>
+      $abreSolicitud = $n === 2 && $estado === 'actual' && !$pygInvitado; ?>
     <li class="col">
       <?php if ($usable || $abreSolicitud): ?><button type="button" class="w-100 text-start rounded-3 p-2 h-100 <?= $clase ?>" style="border-style:solid;border-width:1px" <?= $abreSolicitud ? 'data-pyg-solicitar' : 'data-pyg-ir="' . $destino . '"' ?><?= $estado === 'actual' ? ' aria-current="step"' : '' ?>><?php else: ?><div class="rounded-3 p-2 h-100 <?= $clase ?>" style="border-style:solid;border-width:1px"<?= $estado === 'actual' ? ' aria-current="step"' : '' ?>><?php endif; ?>
         <div class="d-flex align-items-center gap-2"><?= $icono ?><strong class="small"><?= $pygH($titulo) ?></strong></div>
@@ -66,11 +68,11 @@ $pygPestanas = array_filter($pygPestanas, fn($p) => $p[1] !== '');
 </nav>
 
 <?php if (!$v3Activo): ?>
-  <?= $pygJunta(['invitaciones']) ?>
+  <?= $pygInvitado ? '' : $pygJunta(['invitaciones']) ?>
   <?php if ($pygSuspendido): ?>
     <?= $pygJunta(['terminos']) ?>
   <?php else: ?>
-    <?= $pygEnEquipo ? '' : $pygJunta(['conoce']) ?>
+    <?php if ($pygInvitado) include __DIR__ . '/_comisiones_v3_invitado.php'; elseif (!$pygEnEquipo) echo $pygJunta(['conoce']); ?>
     <?php include __DIR__ . '/_comisiones_v3_solicitud.php'; ?>
   <?php endif; ?>
   <?php if ($pygHistorial): ?>

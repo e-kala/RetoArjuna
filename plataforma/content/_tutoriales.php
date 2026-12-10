@@ -181,7 +181,7 @@ $tutJson = static fn($v) => json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCA
     if (TUT) {
       try { var u = new URL(location.href); ['tour', 'tour_previa'].forEach(function (k) { u.searchParams.delete(k); }); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) {}
       // El automático no tapa la lista de tutoriales (se llega ahí tras registrarse como promotor).
-      if (!(TUT.auto && location.hash === '#pyg-tutoriales')) setTimeout(function () { lanzar(TUT); }, 250);
+      if (!(TUT.auto && location.hash === '#pyg-formacion')) setTimeout(function () { lanzar(TUT); }, 250);
     }
     if (DE_PAGINA) {
       var b = document.createElement('button'); b.type = 'button'; b.className = 'pf-tutorial-ver'; b.innerHTML = '<i class="bi bi-signpost-2"></i> Ver recorrido';

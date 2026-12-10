@@ -30,6 +30,9 @@ const RED3_ORIENTACION = [
     ['Cartera, equipo y buenas prácticas comerciales', 'Cartera y patrocinio son relaciones diferentes. Puedes aprender con varios mentores, participar de forma independiente y vincularte por consentimiento. Respeta la privacidad y la elección del cliente.'],
 ];
 
+/** Tutorial guiado (slug en Admin → Tutoriales) que abre «Iniciar tutorial» en cada tema de RED3_ORIENTACION. */
+const RED3_ORIENTACION_TUTORIAL = ['promueve-y-gana', 'pyg-ganancias', 'pyg-regalos', 'mi-red'];
+
 const RED3_REGALO_TUTORIAL = [
     ['Elige qué regalar', 'Puedes regalar acceso completo o un descuento, según lo que esté habilitado y los cupos disponibles.'],
     ['Genera tu enlace', 'Cada enlace tiene sus condiciones y vigencia. Generar el enlace no genera comisión.'],

@@ -113,14 +113,25 @@ function tutoriales_sembrar(mysqli $conn): void
             ],
         ],
         'pyg-formacion' => [
-            'version' => 1,
+            'version' => 2,
             'titulo' => 'Tu orientación y formación', 'pagina' => 'panel/dashboard.php?action=comisiones&kit=!', 'audiencia' => 'promotores', 'auto' => 0,
             'descripcion' => 'Pestaña «Mi formación»: la orientación básica que registra un(a) promotor(a) certificado(a) y la formación continua siguiendo a otros promotores.',
             'mensaje_sin_pasos' => 'La sección «Mi formación» aún no está disponible en tu cuenta.',
             'pasos' => [
                 ['#comisionesOrientacion', '🎓 Tu orientación básica', 'Son unos pocos temas que te imparte un(a) <b>promotor(a) certificado(a)</b>. Al terminar cada tema, esa persona lo registra y aquí se marca con ✓.<br>Mientras tanto puedes usar todas tus herramientas.', 'top', '#pyg-formacion-tab'],
-                ['#comisionesOrientacion .list-group', '📖 Lee cada tema', 'Pulsa <b>Ver tema</b> para leerlo antes o después de tu sesión.', 'top', '#pyg-formacion-tab'],
+                ['#comisionesOrientacion .list-group', '📖 Un tutorial por tema', 'Pulsa <b>Iniciar tutorial</b> en cada tema: te lleva paso a paso por la parte de la plataforma que le corresponde.', 'top', '#pyg-formacion-tab'],
                 ['#comisionesFormacion', '🤝 Formación continua', 'Sigue a los promotores de quienes quieras aprender (puedes seguir a varios). Es voluntario: seguir a alguien no cambia tu equipo ni tus comisiones.', 'top', '#pyg-formacion-tab'],
+            ],
+        ],
+        'pyg-regalos' => [
+            'version' => 1,
+            'titulo' => 'Cómo regalar y compartir con respeto', 'pagina' => 'panel/dashboard.php?action=comisiones&kit=!', 'audiencia' => 'promotores', 'auto' => 0,
+            'descripcion' => 'Tema 3 de la orientación básica: dónde están tus regalos habilitados y las reglas para regalar.',
+            'mensaje_sin_pasos' => 'La sección de regalos aún no está disponible en tu cuenta.',
+            'pasos' => [
+                ['', '🎁 Regalar con respeto', 'Como promotor(a) activo(a) puedes regalar los contenidos que tengan regalos habilitados, dentro de los cupos disponibles, aunque no los hayas adquirido.', '', ''],
+                ['#comisionesRegalos', 'Tus regalos habilitados', 'Aquí ves cada contenido que puedes regalar y cuántos accesos o descuentos te quedan. Pulsa <b>🎁 Regalar</b> para generar un enlace único para una persona.', 'top', '#pyg-herramientas-tab'],
+                ['', 'Lo importante', 'Generar un regalo <b>no da comisión</b>: no la prometas. Si la persona acepta y después compra algo elegible, la venta puede beneficiarte según el origen y el plan.', '', ''],
             ],
         ],
         'pyg-ganancias' => [
@@ -387,3 +398,11 @@ function tutorial_destino_absoluto(string $d): string
     return rtrim(BASE_URL, '/') . '/' . ltrim($d, '/');
 }
 
+/** URL absoluta que abre el tutorial (por slug) en su página, o '' si no existe/está inactivo o depende de un kit. */
+function tutorial_url_slug(mysqli $conn, string $slug): string
+{
+    try { tutoriales_asegurar_esquema($conn); $t = tutorial_por_slug($conn, $slug); } catch (Throwable $e) { return ''; }
+    if (!$t || !(int) $t['activo']) return '';
+    $e = tutorial_enlace($t);
+    return $e === '' ? '' : tutorial_destino_absoluto($e);
+}

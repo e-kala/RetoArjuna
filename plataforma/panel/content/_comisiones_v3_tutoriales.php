@@ -1,5 +1,5 @@
 <?php
-// Pestaña «Tutoriales» de Promueve y gana (pedido 2026-12-09): al completar el
+// Lista de tutoriales en la pestaña «Mi formación» de Promueve y gana (pedido 2026-12-09): al completar el
 // registro de promotor(a) se llega aquí. Lista los tutoriales guiados de esta
 // página (Admin → Tutoriales, backend/tutoriales.php) con barra de avance,
 // ✓ en los completados y «Repetir». Al terminar un recorrido, el motor
@@ -11,7 +11,8 @@ $tutLista = [];
 try {
     tutoriales_asegurar_esquema($conn);
     $tutUsuarioActual = current_user();
-    $tutOrden = ['promueve-y-gana' => 1, 'kit-promotor' => 2, 'mi-red' => 3, 'pyg-formacion' => 4, 'pyg-ganancias' => 5];
+    // Mismo orden que los temas de la orientación básica (RED3_ORIENTACION_TUTORIAL), luego el resto.
+    $tutOrden = ['promueve-y-gana' => 1, 'kit-promotor' => 2, 'pyg-ganancias' => 3, 'pyg-regalos' => 4, 'mi-red' => 5, 'pyg-formacion' => 6];
     foreach ($conn->query("SELECT * FROM tutoriales WHERE activo = 1 AND pagina LIKE 'panel/dashboard.php?%'")->fetch_all(MYSQLI_ASSOC) as $t) {
         parse_str((string) parse_url((string) $t['pagina'], PHP_URL_QUERY), $q);
         if (($q['action'] ?? '') !== 'comisiones') continue;
@@ -33,10 +34,12 @@ try {
     $tutLista = [];
 }
 if (!$tutLista) return;
+$tutPrimero = null; // primer tutorial pendiente que se puede abrir directo: arranca solo al abrir la orientación
+foreach ($tutLista as $t) { if (($tutEstado[(int) $t['id']] ?? 0) !== 1 && $t['_url'] !== '') { $tutPrimero = $t; break; } }
 $tutHechos = count(array_filter($tutLista, fn($t) => ($tutEstado[(int) $t['id']] ?? 0) === 1));
 $tutTotal = count($tutLista);
 ?>
-<div class="card border-0 shadow-sm mb-4" id="pygTutoriales" data-hechos="<?= $tutHechos ?>" data-total="<?= $tutTotal ?>"><div class="card-body">
+<div class="card border-0 shadow-sm mb-4" id="pygTutoriales"<?= $tutPrimero ? ' data-primero-url="' . $tutH($tutPrimero['_url']) . '" data-primero-slug="' . $tutH($tutPrimero['slug']) . '"' : '' ?> data-hechos="<?= $tutHechos ?>" data-total="<?= $tutTotal ?>"><div class="card-body">
   <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
     <h3 class="h5 mb-0">Tus tutoriales</h3>
     <span class="badge <?= $tutHechos === $tutTotal ? 'bg-success' : 'bg-warning text-dark' ?>" data-tut-resumen><?= $tutHechos === $tutTotal ? 'Completos' : $tutHechos . ' de ' . $tutTotal ?></span>
@@ -69,6 +72,25 @@ $tutTotal = count($tutLista);
   caja.querySelectorAll('[data-tut-ir]').forEach(function (a) {
     a.addEventListener('click', function () { try { sessionStorage.setItem('pygTutVolver', a.dataset.tutIr); } catch (e) {} });
   });
+  // «Iniciar tutorial» de cada tema de la orientación (fuera de esta tarjeta) también vuelve aquí.
+  document.querySelectorAll('#comisionesOrientacion [data-tut-ir]').forEach(function (a) {
+    a.addEventListener('click', function () { try { sessionStorage.setItem('pygTutVolver', a.dataset.tutIr); } catch (e) {} });
+  });
+  // Al abrir la orientación básica (paso 3, «Ver mi orientación» o recién registrado) arranca el primer tutorial pendiente.
+  function iniciarPendiente() {
+    if (!caja.dataset.primeroUrl) return false;
+    try { sessionStorage.setItem('pygTutVolver', caja.dataset.primeroSlug); } catch (e) {}
+    location.href = caja.dataset.primeroUrl;
+    return true;
+  }
+  document.querySelectorAll('[data-pyg-ir="formacion"]').forEach(function (b) { b.addEventListener('click', iniciarPendiente); });
+  try {
+    var uIni = new URL(location.href);
+    if (uIni.searchParams.get('formacion') === 'iniciar') {
+      uIni.searchParams.delete('formacion'); history.replaceState(history.state, '', uIni.pathname + uIni.search + uIni.hash);
+      setTimeout(iniciarPendiente, 600);
+    }
+  } catch (e) {}
   // Kit: abre el primer kit del catálogo con su recorrido.
   caja.querySelectorAll('[data-tut-kit]').forEach(function (b) {
     b.addEventListener('click', function () {
@@ -95,7 +117,7 @@ $tutTotal = count($tutLista);
     if (d.completado) marcar(d.slug);
     if (volver !== d.slug) return;
     // De regreso a la lista para que vea su avance.
-    var tab = document.getElementById('pyg-tutoriales-tab');
+    var tab = document.getElementById('pyg-formacion-tab');
     if (tab && window.bootstrap) bootstrap.Tab.getOrCreateInstance(tab).show();
     setTimeout(function () {
       caja.scrollIntoView({ behavior: 'smooth', block: 'start' });

@@ -6,6 +6,7 @@
 //   _comisiones_v3_solicitud.php) + historial si lo hay.
 //   Activo: Herramientas · Mi red · Mi formación · Ganancias. La orientación
 //   (paso 3) no bloquea nada: la registra un promotor certificado.
+require_once __DIR__ . '/../../backend/tutoriales.php';
 $pygH = static fn($t) => htmlspecialchars((string) $t, ENT_QUOTES);
 $pygJunta = static function (array $claves) use ($pygB): string {
     $html = '';
@@ -37,14 +38,14 @@ if ($v3Activo) { ob_start(); include __DIR__ . '/_comisiones_v3_registrar.php'; 
 // «¿Te compraron sin tu enlace?» va al inicio de Ganancias.
 $pygVentaSinEnlace = '';
 if ($v3Activo) { ob_start(); include __DIR__ . '/_comisiones_v3_venta_sin_enlace.php'; $pygVentaSinEnlace = ob_get_clean(); }
-// «Tutoriales»: a donde se llega al completar el registro (pedido 2026-12-09).
+// Lista de tutoriales (va en «Mi formación»): a donde se llega al completar el registro (pedido 2026-12-09).
 $pygTutoriales = '';
 if ($v3Activo) { ob_start(); include __DIR__ . '/_comisiones_v3_tutoriales.php'; $pygTutoriales = trim(ob_get_clean()); }
 $pygPestanas = [
     'herramientas' => ['Herramientas', $pygJunta(['enlace', 'kit', 'enlaces', 'regalos', 'descuentos', 'cartera'])],
-    'tutoriales' => ['Tutoriales', $pygTutoriales],
+    // «Mi formación» (pedido 2026-12-09): orientación básica (cada tema con «Iniciar tutorial»), lista de tutoriales y formación continua.
+    'formacion' => ['Mi formación', trim($pygJunta(['orientacion']) . $pygTutoriales . $pygJunta(['formacion']))],
     'red' => ['Mi red', trim($pygJunta(['invitaciones']) . $pygRegistrar . $pygJunta(['vinculos', 'red', 'vinculo']))],
-    'formacion' => ['Mi formación', $pygJunta(['orientacion', 'formacion'])],
     'ganancias' => ['Ganancias', trim($pygJunta(['reserva', 'saldos']) . $pygVentaSinEnlace . $pygJunta(['pagos', 'movimientos', 'retiros', 'ayuda']))],
 ];
 $pygPestanas = array_filter($pygPestanas, fn($p) => $p[1] !== '');

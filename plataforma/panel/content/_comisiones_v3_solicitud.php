@@ -111,7 +111,8 @@ $solEquipoDe = $solEnEquipo ? red_nombre_usuario($conn, (int) red_patrocinador_i
     fetch(form.getAttribute('action') || location.pathname + location.search, { method: 'POST', body: new FormData(form), headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
       .then(function (j) {
-        if (j && j.success) { location.href = location.pathname + location.search.replace(/([?&])action=[^&]*/, '$1action=comisiones') + '#pyg-tutoriales'; location.reload(); return; }
+        // A «Mi formación», donde arranca el primer tutorial pendiente (pedido 2026-12-09).
+        if (j && j.success) { var u = new URL(location.href); u.searchParams.set('action', 'comisiones'); u.searchParams.set('formacion', 'iniciar'); u.hash = 'pyg-formacion'; location.href = u.toString(); return; }
         boton.disabled = false;
         error((j && j.mensaje) || 'No se pudo enviar tu registro. Intenta de nuevo.');
       })

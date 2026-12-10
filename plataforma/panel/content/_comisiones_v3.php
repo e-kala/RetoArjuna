@@ -87,7 +87,7 @@ $s->close();
     $v3Enviados = red3_vinculos_enviados($conn, $usuarioPerfilId);
     $v3CertIds = array_map('intval', array_column($v3Certificados, 'id'));
 ?>
-<?php pyg_corte('orientacion'); ?>
+<?php pyg_corte('orientacion'); require_once __DIR__ . '/../../backend/tutoriales.php'; ?>
 <div class="card border-0 shadow-sm mb-4" id="comisionesOrientacion"><div class="card-body">
   <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
     <h3 class="h5 mb-0">Tu orientación básica</h3>
@@ -101,10 +101,12 @@ $s->close();
       <div class="d-flex align-items-center gap-3">
         <span class="badge rounded-pill <?= $hecho ? 'bg-success' : 'bg-light text-dark border' ?>"><?= $hecho ? '✓' : $i + 1 ?></span>
         <div class="flex-grow-1"><strong class="small"><?= $v3H($titulo) ?></strong>
-          <div class="small text-muted"><?= $hecho ? 'Registrado' . ($hecho['por'] !== '' ? ' por ' . $v3H($hecho['por']) : '') . ' el ' . $v3H(date('d/m/Y', strtotime((string) $hecho['fecha']))) : 'Pendiente' ?></div></div>
-        <button type="button" class="btn btn-sm btn-outline-dark" data-bs-toggle="collapse" data-bs-target="#v3Tema<?= $i ?>" aria-expanded="false">Ver tema</button>
+          <div class="small text-muted"><?= $v3H($texto) ?></div>
+          <div class="small text-muted mt-1"><?= $hecho ? 'Registrado' . ($hecho['por'] !== '' ? ' por ' . $v3H($hecho['por']) : '') . ' el ' . $v3H(date('d/m/Y', strtotime((string) $hecho['fecha']))) : 'Pendiente' ?></div></div>
+        <?php // «Iniciar tutorial» del tema (pedido 2026-12-09; antes «Ver tema»). ?>
+        <?php $v3TutSlug = RED3_ORIENTACION_TUTORIAL[$i] ?? ''; $v3TutUrl = $v3TutSlug !== '' ? tutorial_url_slug($conn, $v3TutSlug) : ''; ?>
+        <?php if ($v3TutUrl !== ''): ?><a class="btn btn-sm btn-dark text-nowrap" href="<?= $v3H($v3TutUrl) ?>" data-tut-ir="<?= $v3H($v3TutSlug) ?>">Iniciar tutorial</a><?php endif; ?>
       </div>
-      <div class="collapse" id="v3Tema<?= $i ?>"><div class="border rounded-3 p-3 mt-2 small bg-light"><?= $v3H($texto) ?></div></div>
     </div>
   <?php endforeach; ?>
   </div>

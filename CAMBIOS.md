@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 00:50 | Iniciar sesión: Google arriba + inicio rápido One Tap (519507c) | ✅ | ✅ |
 | 00:40 | Tutorial «Formas de referir y sumar a tu equipo» en Mi formación (cfb2a05) | ✅ | ✅ |
 | 00:25 | Mi formación: orientación y tutoriales en una sola lista (✓, Repetir, validación por tema); paso 3 y aviso con el mismo avance (b37e878) | ✅ | ✅ |
 | 00:05 | Promueve y gana: «Mi formación» = orientación (temas con «Iniciar tutorial») + tutoriales + formación continua; arranca el primer tutorial pendiente (242b578) | ✅ | ✅ |

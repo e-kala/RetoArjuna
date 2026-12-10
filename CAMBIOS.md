@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 22:17 | Notificaciones con enlace completo (invitación a un equipo, red, comisiones, roles, pagos) llevaban a 404; tras aceptar una invitación, el formulario de promotor aparece directo sin «Solicitar» (b866add) | ✅ | — |
 | 22:00 | Google login: el token se verifica en el servidor con las llaves de Google (tokeninfo solo de respaldo) y los fallos quedan en errores.log (98b1ccf) | — | — |
 | 20:44 | Cuentas creadas sin contraseña por un promotor: «Crear cuenta» reenvía el enlace para crear la contraseña en vez de «ya está registrado»; login lo explica; mensajes distintos para correo y usuario ocupados (2d53fac) | ✅ | ✅ |
 | 20:25 | Propuesta v8 Foro/Cursos/Eventos: acción única en el foro («Entrar para responder»/«Responder», fija abajo en celular y app), hilos plegables, barra superior deslizable que se oculta al bajar, app Android sin barra inferior, fichas con «Entrar para inscribirme» (ea0a088 + 5f3915b) | ✅ | — |

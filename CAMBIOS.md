@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 18:20 | App Android: aviso automático de actualización: al subir un APK nuevo (cambiando APP_ANDROID_VERSION) cada celular con la app vieja recibe una notificación una sola vez, y dentro de la app aparece «Hay una versión nueva» con botón para descargarla en el navegador; ya se avisó de la 1.3 (6ca1f75) | ✅ | ✅ |
 | 17:50 | App Android: el botón «Enviar por WhatsApp» del kit (y cualquier enlace de WhatsApp/tel/correo) ya no da «Página web no disponible»; en la app vieja copia el mensaje y explica cómo pegarlo, y la app 1.3 (nuevo APK de descarga) abre WhatsApp directo (06f9f44) | ✅ | ✅ |
 | 17:15 | Promueve y gana → Herramientas y Admin → Promueve y gana: «Comprobar un enlace» (de quién es el código, si está activo, a qué página lleva, si deja comisión y el enlace correcto); el enlace personal (?ref= sin página) ya no muestra código de error (884de04) | ✅ | ✅ |
 | 13:28 | Promueve y gana → Mi red: botón «Detalles» en cada persona del equipo (cómo llegó, compras con producto/monto/estado, ventas, lo que te generó, su equipo, WhatsApp si lo autorizó, nota privada) y «Ver árbol ampliado» (resumen, búsqueda, filtros, árbol o tabla, CSV) (5af4b2f) | ✅ | ✅ |

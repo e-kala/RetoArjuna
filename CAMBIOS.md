@@ -3,6 +3,12 @@
 Un renglón por cambio, del más reciente al más antiguo. Hora del centro de México.
 Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ subido · — no subido).
 
+## 2026-12-10
+
+| Hora | Cambio | Pruebas | Producción |
+|---|---|---|---|
+| 01:46 | Promueve y gana: quien solicita unirse sin invitación entra al equipo de Srivas (antes: líder pionero); configurable en Admin → Comisiones → Roles v3 (161f2fb) | ✅ | ✅ |
+
 ## 2026-12-09
 
 | Hora | Cambio | Pruebas | Producción |

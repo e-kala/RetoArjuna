@@ -7,6 +7,7 @@
 require_once __DIR__ . '/../../backend/auth.php';
 require_once __DIR__ . '/../../backend/membresia_revocar.php';
 require_once __DIR__ . '/../../backend/avatar.php';
+require_once __DIR__ . '/../../backend/comisiones.php';
 require_role('admin');
 requerir_csrf_form();
 grupos_asegurar_esquema($conn);
@@ -85,12 +86,40 @@ $stmt->execute();
 $pagos = $stmt->get_result()->fetch_assoc();
 $stmt->close();
 
+$h = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+
+// Promueve y gana (pedido 2026-12-10): si es promotor(a), de quién es equipo
+// (patrocinio, red_patrocinios) y de quién es cliente (cartera, comision_origenes),
+// cómo llegó a cada uno y cuántas personas tiene en su equipo y su cartera.
+$pyg = null;
+try {
+    $q1 = static function (string $sql, int $id) use ($conn): ?array {
+        $s = $conn->prepare($sql); $s->bind_param('i', $id); $s->execute(); $f = $s->get_result()->fetch_assoc(); $s->close(); return $f ?: null;
+    };
+    $pyg = [
+        'promotor' => $q1('SELECT * FROM comision_promotores WHERE usuario_id = ?', $id),
+        'equipo_de' => $q1('SELECT rp.patrocinador_id, rp.origen, rp.created_at, a.username_cache asignado_por FROM red_patrocinios rp LEFT JOIN usuarios_perfil a ON a.id = rp.asignado_por WHERE rp.usuario_id = ?', $id),
+        'cliente_de' => $q1('SELECT o.referente_id, o.fuente, o.modalidad, o.estado, o.evidencia, o.created_at FROM comision_origenes o WHERE o.usuario_id = ?', $id),
+        'registrado_por' => $q1("SELECT promotor_usuario_id, tipo, created_at FROM promotor_registros WHERE usuario_id = ?", $id),
+        'equipo' => (int) ($q1('SELECT COUNT(*) n FROM red_patrocinios WHERE patrocinador_id = ?', $id)['n'] ?? 0),
+        'cartera' => (int) ($q1('SELECT COUNT(*) n FROM comision_origenes WHERE referente_id = ?', $id)['n'] ?? 0),
+    ];
+} catch (Throwable $e) {
+    $pyg = null; // tablas de la red aún no creadas en este entorno
+    if (function_exists("ra_registrar_error_suave")) ra_registrar_error_suave("usuario_ver pyg: " . $e->getMessage());
+}
+$pygPersona = static function (?int $uid) use ($conn, $h): string {
+    if (!$uid) return '—';
+    return '<a href="usuario_ver.php?id=' . $uid . '" class="fw-semibold">' . $h(red_nombre_usuario($conn, $uid)) . '</a>';
+};
+$pygOrigenEquipo = ['enlace' => 'Se registró con su enlace de invitación', 'correo' => 'Aceptó una invitación por correo', 'admin' => 'Asignado(a) por Arjuna', 'vinculo' => 'Vinculación de redes', 'registro' => 'Lo/la registró su promotor(a)'];
+$pygFuenteCliente = ['enlace' => 'Se registró con su enlace', 'compra' => 'Compró con su enlace o código', 'correo' => 'Invitación', 'admin' => 'Asignado(a) por Arjuna', 'migracion' => 'Historial de la red', 'regalo' => 'Recibió un regalo suyo', 'registro' => 'Lo/la registró su promotor(a)'];
+
 // Para los modales compartidos.
 $listaMembresiasModal = $conn->query('SELECT id, nombre FROM membresias WHERE activo = 1 ORDER BY orden ASC')->fetch_all(MYSQLI_ASSOC);
 $listaCursosModal = $conn->query('SELECT id, titulo FROM cursos WHERE activo = 1 ORDER BY titulo ASC')->fetch_all(MYSQLI_ASSOC);
 $listaEventosModal = $conn->query('SELECT id, titulo FROM eventos WHERE activo = 1 ORDER BY titulo ASC')->fetch_all(MYSQLI_ASSOC);
 
-$h = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 $fecha = static fn($v) => $v ? date('d/m/Y', strtotime((string) $v)) : '—';
 $etiquetaUsuario = $usuario['username_cache'] . ' — ' . $usuario['email_cache'];
 $metodos = ['manual' => 'Otorgado por admin', 'propio' => 'Inscripción propia', 'pago' => 'Compra', 'membresia' => 'Membresía', 'regalo' => 'Regalo', 'gratis' => 'Gratis', 'grupo' => 'Grupo', 'stripe' => 'Stripe', 'transferencia' => 'Transferencia', 'oxxo' => 'OXXO'];
@@ -127,6 +156,54 @@ include __DIR__ . '/_header.php';
     <a class="btn btn-sm btn-outline-dark" href="../../index.php?action=perfil_publico&usuario=<?= $id ?>" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right"></i> Perfil público</a>
   </div>
 </div></div>
+
+<?php if ($pyg !== null):
+    $pp = $pyg['promotor'];
+    $ppAct = $pp && $pp['estado'] === 'activo' && $pp['terminos_version'] !== null;
+    [$ppTxt, $ppCls] = !$pp ? ['No es promotor(a)', 'bg-light text-dark border']
+        : ($ppAct ? ['Promotor(a) activo(a)', 'bg-success']
+        : ($pp['estado'] === 'activo' ? ['Promotor(a) sin activar (no ha aceptado términos)', 'bg-warning text-dark'] : ['Promotor(a) ' . $pp['estado'], 'bg-danger']));
+    $altaTxt = ['independiente' => 'Se unió sin invitación (inicia su propia red)', 'pionero' => 'Líder pionero(a)', 'invitacion' => 'Entró por invitación'];
+?>
+<div class="card border-0 shadow-sm mb-4" id="perfilPromueve"><div class="card-body">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h3 class="h6 fw-bold mb-0"><i class="bi bi-diagram-3"></i> Promueve y gana</h3>
+    <span class="badge <?= $ppCls ?>"><?= $h($ppTxt) ?></span>
+  </div>
+  <div class="row g-3 small">
+    <div class="col-md-4">
+      <div class="text-muted text-uppercase fw-semibold" style="font-size:.72rem">Afiliado(a) al equipo de</div>
+      <?php if ($pyg['equipo_de']): $ed = $pyg['equipo_de']; ?>
+        <div><?= $pygPersona((int) $ed['patrocinador_id']) ?></div>
+        <div class="text-muted"><?= $h($pygOrigenEquipo[$ed['origen']] ?? $ed['origen']) ?><?= $ed['origen'] === 'admin' && $ed['asignado_por'] ? ' (' . $h($ed['asignado_por']) . ')' : '' ?> · <?= $fecha($ed['created_at']) ?></div>
+      <?php else: ?><div class="text-muted">Sin equipo<?= $ppAct ? ' (inicia su propia red)' : '' ?></div><?php endif; ?>
+    </div>
+    <div class="col-md-4">
+      <div class="text-muted text-uppercase fw-semibold" style="font-size:.72rem">Cliente de</div>
+      <?php if ($pyg['cliente_de']): $cd = $pyg['cliente_de']; ?>
+        <div><?= $pygPersona((int) $cd['referente_id']) ?><?= $cd['estado'] === 'revision' ? ' <span class="badge bg-warning text-dark">en revisión</span>' : '' ?></div>
+        <div class="text-muted"><?= $h($pygFuenteCliente[$cd['fuente']] ?? $cd['fuente']) ?> · <?= $fecha($cd['created_at']) ?> · <?= $cd['modalidad'] === 'remunerada' ? 'remunerada' : 'voluntaria' ?></div>
+        <?php if (!empty($cd['evidencia'])): ?><div class="text-muted fst-italic"><?= $h($cd['evidencia']) ?></div><?php endif; ?>
+      <?php else: ?><div class="text-muted">No está en la cartera de nadie</div><?php endif; ?>
+      <?php if ($pyg['registrado_por']): $rg = $pyg['registrado_por']; ?>
+        <div class="mt-1">Registrado(a) por <?= $pygPersona((int) $rg['promotor_usuario_id']) ?> como <?= $rg['tipo'] === 'promotor' ? 'promotor(a)' : 'consumidor(a)' ?> · <?= $fecha($rg['created_at']) ?></div>
+      <?php endif; ?>
+    </div>
+    <div class="col-md-4">
+      <div class="text-muted text-uppercase fw-semibold" style="font-size:.72rem">Como promotor(a)</div>
+      <?php if ($pp): ?>
+        <div>Código: <code><?= $h($pp['codigo']) ?></code><?= !empty($pp['alta_tipo']) ? ' · ' . $h($altaTxt[$pp['alta_tipo']] ?? $pp['alta_tipo']) : '' ?></div>
+        <?php if ($pp['terminos_aceptados_at']): ?><div class="text-muted">Aceptó términos el <?= $fecha($pp['terminos_aceptados_at']) ?></div><?php endif; ?>
+        <?php if (!empty($pp['estado_motivo']) && $pp['estado'] !== 'activo'): ?><div class="text-muted">Motivo: <?= $h($pp['estado_motivo']) ?></div><?php endif; ?>
+      <?php endif; ?>
+      <div>Equipo: <strong><?= $pyg['equipo'] ?></strong> · Cartera: <strong><?= $pyg['cartera'] ?></strong></div>
+    </div>
+  </div>
+  <?php if ($registroUtm = trim((string) ($usuario['registro_utm'] ?? ''))): ?>
+    <div class="small text-muted mt-2 border-top pt-2">Campaña con la que llegó: <?= $h($registroUtm) ?></div>
+  <?php endif; ?>
+</div></div>
+<?php endif; ?>
 
 <div class="row g-4 mb-4">
   <div class="col-lg-6">

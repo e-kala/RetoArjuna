@@ -71,6 +71,13 @@ function red3_asegurar_esquema(mysqli $conn): void
         "CREATE TABLE IF NOT EXISTS promotor_registros (id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, promotor_usuario_id INT UNSIGNED NOT NULL, usuario_id INT UNSIGNED NOT NULL, tipo ENUM('consumidor','promotor') NOT NULL, nombre VARCHAR(150) NOT NULL, whatsapp VARCHAR(20) NOT NULL, ciudad VARCHAR(100) NULL, estado_region VARCHAR(100) NULL, correos_enviados TINYINT UNSIGNED NOT NULL DEFAULT 1, ultimo_correo_at DATETIME NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY uq_registro_usuario (usuario_id), KEY idx_registro_promotor (promotor_usuario_id,created_at), CONSTRAINT fk_registro_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios_perfil(id) ON DELETE CASCADE, CONSTRAINT fk_registro_promotor FOREIGN KEY (promotor_usuario_id) REFERENCES usuarios_perfil(id) ON DELETE CASCADE) $t",
     ];
     foreach ($sql as $q) $conn->query($q);
+    // Equipo de quien se une sin invitación (2026-12-10): en vez de quedar como líder pionero(a)
+    // (raíz propia) entra al equipo de esta persona. NULL = sin configurar (se toma Srivas una vez);
+    // 0 = nadie (cada quien inicia su red). Se cambia en Admin → Comisiones → Roles v3.
+    if (!$conn->query("SHOW COLUMNS FROM comision_config LIKE 'red_equipo_default'")->num_rows) {
+        $conn->query('ALTER TABLE comision_config ADD COLUMN red_equipo_default INT UNSIGNED NULL');
+        $conn->query("UPDATE comision_config SET red_equipo_default=COALESCE((SELECT id FROM usuarios_perfil WHERE username_cache='Srivas' LIMIT 1),0) WHERE id=1");
+    }
     // Relleno de quienes ya se activaron voluntariamente antes de existir la columna (solo toca filas sin dato).
     try {
         $conn->query("UPDATE comision_promotores p LEFT JOIN red_patrocinios rp ON rp.usuario_id=p.usuario_id
@@ -81,6 +88,15 @@ function red3_asegurar_esquema(mysqli $conn): void
     } catch (Throwable $e) {
         // rol_mentoria_comercial puede no existir aún; no bloquea.
     }
+}
+
+/** Usuario a cuyo equipo entra quien se une sin invitación (promotor activo), o null si no hay. */
+function red3_equipo_default(mysqli $conn): ?int
+{
+    red3_asegurar_esquema($conn);
+    $id = (int) ($conn->query('SELECT red_equipo_default FROM comision_config WHERE id=1')->fetch_row()[0] ?? 0);
+    if ($id <= 0) return null;
+    return red3_promotor_activo(red11_promotor_por_usuario($conn, $id)) ? $id : null;
 }
 
 /** Guarda cómo se dio de alta el promotor(a) (ver alta_tipo en red3_asegurar_esquema). */
@@ -679,9 +695,24 @@ function red3_solicitud_enviar(mysqli $conn, int $usuarioId, array $d): string
         throw $e;
     }
 
+    // Sin invitación ni equipo (2026-12-10): entra al equipo configurado (Srivas) en vez de iniciar su propia red.
+    $msgDefault = '';
+    if ($invito === null && red_patrocinador_id($conn, $usuarioId, true) === null && !red11_inv_recibidas($conn, $usuarioId)
+        && (int) comisiones_config($conn)['red_activa']) {
+        $def = red3_equipo_default($conn);
+        if ($def && $def !== $usuarioId) {
+            try {
+                red_asignar($conn, $usuarioId, $def, 'admin', null);
+                red11_inv_avisar_aceptada($conn, $def, $usuarioId);
+                $msgDefault = ' Ya formas parte del equipo de ' . red_nombre_usuario($conn, $def) . '.';
+            } catch (Throwable $e) {
+                // Si no procede (p. ej. círculo en la red), queda como raíz propia, igual que antes.
+            }
+        }
+    }
     // Queda registrado desde el alta si entró sin invitación, para que nunca se le retire como «automático».
     red3_marcar_alta($conn, $usuarioId, $invito !== null || red_patrocinador_id($conn, $usuarioId, true) !== null ? 'invitacion' : 'independiente');
-    $msg = '¡Bienvenido(a) a Promueve y gana! Tu cuenta de promotor(a) ya está activa.';
+    $msg = '¡Bienvenido(a) a Promueve y gana! Tu cuenta de promotor(a) ya está activa.' . $msgDefault;
     if ($invito !== null && (int) ($cfg = comisiones_config($conn))['red_activa'] && red_patrocinador_id($conn, $usuarioId, true) === null) {
         try {
             $pend = null;
@@ -943,7 +974,23 @@ function red3_admin_accion(mysqli $conn, string $accion, array $post, int $admin
             if ($nuevo !== $antes && $motivo === '') throw new RuntimeException('Escribe el motivo / la aprobación para cambiar el interruptor v3.');
             $conn->query('UPDATE comision_config SET red_v3=' . $nuevo . ' WHERE id=1');
             comisiones_auditar($conn, $adminId, 'red_v3', 'comision_config', 1, $motivo ?: null, ['antes' => $antes, 'despues' => $nuevo]);
-            return $nuevo ? 'Modelo de roles v3 encendido.' : 'Modelo de roles v3 apagado.';
+            $extra = '';
+            if (array_key_exists('equipo_default', $post)) {
+                $q = trim((string) $post['equipo_default']);
+                $nuevoDef = 0;
+                if ($q !== '') {
+                    $pd = red3_buscar_promotor($conn, $q);
+                    if (!red3_promotor_activo($pd)) throw new RuntimeException('No encontramos a un(a) promotor(a) activo(a) con ese correo, usuario o código para el equipo por defecto.');
+                    $nuevoDef = (int) $pd['usuario_id'];
+                }
+                $antesDef = (int) ($conn->query('SELECT red_equipo_default FROM comision_config WHERE id=1')->fetch_row()[0] ?? 0);
+                if ($nuevoDef !== $antesDef) {
+                    $conn->query('UPDATE comision_config SET red_equipo_default=' . $nuevoDef . ' WHERE id=1');
+                    comisiones_auditar($conn, $adminId, 'red_equipo_default', 'comision_config', 1, $motivo ?: null, ['antes' => $antesDef, 'despues' => $nuevoDef]);
+                    $extra = $nuevoDef ? ' Quien se una sin invitación entrará al equipo de ' . red_nombre_usuario($conn, $nuevoDef) . '.' : ' Quien se una sin invitación iniciará su propia red.';
+                }
+            }
+            return ($nuevo ? 'Modelo de roles v3 encendido.' : 'Modelo de roles v3 apagado.') . $extra;
         case 'red3_migracion':
             if (empty($post['revisado'])) throw new RuntimeException('Confirma que revisaste la clasificación.');
             $n = red3_migracion_aplicar($conn, (array) ($post['retirar'] ?? []), (string) ($post['motivo'] ?? ''), $adminId);

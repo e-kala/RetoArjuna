@@ -45,7 +45,7 @@ $solEquipoDe = $solEnEquipo ? red_nombre_usuario($conn, (int) red_patrocinador_i
     <?php elseif ($solInvitoFijo !== ''): ?>
     <div class="col-12"><label class="form-label small fw-semibold" for="solInvito">¿Quién te invitó?</label><input class="form-control" id="solInvito" name="invito" value="<?= $solH($solInvitoFijo) ?>" readonly><div class="form-text">Te registró <?= $solH($solRegNombre) ?>: te unirás a su equipo.</div></div>
     <?php else: ?>
-    <div class="col-12"><label class="form-label small fw-semibold" for="solInvito">¿Quién te invitó? <span class="text-muted fw-normal">(opcional)</span></label><input class="form-control" id="solInvito" name="invito" maxlength="190" placeholder="Correo, usuario o código del promotor(a)"><div class="form-text">Si alguien te invitó, te unirás a su equipo (si no tenías ya su invitación, esa persona deberá aceptarte).</div></div>
+    <div class="col-12"><label class="form-label small fw-semibold" for="solInvito">¿Quién te invitó? <span class="text-muted fw-normal">(opcional)</span></label><input class="form-control" id="solInvito" name="invito" maxlength="190" placeholder="Correo, usuario o código del promotor(a)"><div class="form-text">Si alguien te invitó, te unirás a su equipo (si no tenías ya su invitación, esa persona deberá aceptarte).<?php if ($solDef = red3_equipo_default($conn)): ?> Si lo dejas vacío, te unirás al equipo de <?= $solH(red_nombre_usuario($conn, $solDef)) ?>.<?php endif; ?></div></div>
     <?php endif; ?>
 
     <div class="col-12"><button class="btn btn-link p-0 small text-decoration-none" type="button" data-bs-toggle="collapse" data-bs-target="#solBanco" aria-expanded="false">+ Datos bancarios para recibir tus pagos (opcional, puedes agregarlos después)</button></div>

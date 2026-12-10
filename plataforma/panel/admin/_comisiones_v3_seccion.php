@@ -25,6 +25,8 @@ $vCandidatas = $conn->query("SELECT c.id, c.monto_comision, c.estado, c.created_
     <h3 class="h6">Interruptor del modelo v3</h3>
     <p class="small text-muted">Orientación obligatoria y formación continua; regalos de promotores sin compra previa (y origen por regalo); administradores pueden ser promotores con control de conflicto de interés; reserva por suspensión, fondo y controversias; seguir mentores sin patrocinio y vinculación de raíces; roles con acreditación.</p>
     <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" role="switch" name="red_v3" value="1" id="v3Switch" <?= $vOn ? 'checked' : '' ?>><label class="form-check-label" for="v3Switch">Modelo de roles v3 encendido</label></div>
+    <?php $vDef = red3_equipo_default($conn); ?>
+    <div class="mb-3"><label class="form-label small fw-semibold" for="v3EquipoDef">Equipo de quien se une sin invitación</label><input class="form-control" id="v3EquipoDef" name="equipo_default" maxlength="190" value="<?= $vh($vDef ? (string) red_nombre_usuario($conn, $vDef) : '') ?>" placeholder="Correo, usuario o código del promotor(a)"><div class="form-text">Quien solicita unirse sin que nadie lo invitara entra al equipo de esta persona. Déjalo vacío para que inicie su propia red (líder pionero).</div></div>
     <div class="row g-2 align-items-end"><div class="col-md-9"><label class="form-label small fw-semibold" for="v3Motivo">Motivo / aprobación (obligatorio al cambiar)</label><input class="form-control" id="v3Motivo" name="motivo" maxlength="255"></div><div class="col-md-3"><button class="btn btn-dark w-100">Guardar</button></div></div>
   </form>
 

@@ -37,10 +37,43 @@ $urlGoogleApp = 'google_app.php?google_app=1'
             <div class="alert alert-info">Inicia sesión con Google y volverás automáticamente a Academia Arjuna.</div>
           <?php endif; ?>
 
+          <div id="loginError" class="alert alert-danger d-none"></div>
+
+          <?php // Google primero (pedido 2026-12-09) + inicio rápido «One Tap»: aparece solo, sin abrir otra ventana. ?>
+          <?php if (config_esta_lista(GOOGLE_CLIENT_ID)): ?>
+          <?php if ($esAppWebView && !$flujoGoogleApp): ?>
+            <a href="<?= htmlspecialchars($urlGoogleApp) ?>"
+               class="btn btn-outline-dark btn-lg w-100 fw-semibold">
+              <i class="bi bi-google me-1"></i> Continuar con Google
+            </a>
+            <p class="small text-muted text-center mt-2 mb-0">Se abrirá Google de forma segura en tu navegador.</p>
+          <?php else: ?>
+            <div id="g_id_onload"
+                 data-client_id="<?= htmlspecialchars(GOOGLE_CLIENT_ID) ?>"
+                 data-callback="handleGoogleLogin"
+                 data-auto_prompt="true"
+                 data-auto_select="false"
+                 data-cancel_on_tap_outside="false"
+                 data-itp_support="true"
+                 data-use_fedcm_for_prompt="true"
+                 data-context="signin"
+                 data-prompt_parent_id="googleOneTap">
+            </div>
+            <div id="googleOneTap" class="d-flex justify-content-center"></div>
+            <div class="d-flex justify-content-center">
+              <div class="g_id_signin" data-type="standard" data-size="large" data-text="continue_with" data-shape="pill" data-width="300" data-logo_alignment="left"></div>
+            </div>
+          <?php endif; ?>
+          <div class="d-flex align-items-center my-4" style="gap:12px;">
+            <hr class="flex-grow-1">
+            <span class="text-muted small">o con tu usuario o correo</span>
+            <hr class="flex-grow-1">
+          </div>
+          <?php endif; ?>
+
           <form id="loginForm">
             <input type="hidden" id="inputVolver" value="<?= htmlspecialchars($volverActual) ?>">
             <input type="hidden" id="inputCupon" value="<?= htmlspecialchars($cuponActual) ?>">
-            <div id="loginError" class="alert alert-danger d-none"></div>
 
             <div class="form-floating mb-3">
               <input type="text" id="inputIdentification" class="form-control" placeholder="Usuario o correo" required>
@@ -57,30 +90,6 @@ $urlGoogleApp = 'google_app.php?google_app=1'
 
             <button type="submit" class="btn btn-lg w-100 fw-bold" style="background:#F6C500;color:#171717;">Inicia sesión</button>
           </form>
-
-          <?php if (config_esta_lista(GOOGLE_CLIENT_ID)): ?>
-          <div class="d-flex align-items-center my-4" style="gap:12px;">
-            <hr class="flex-grow-1">
-            <span class="text-muted small">o continúa con</span>
-            <hr class="flex-grow-1">
-          </div>
-          <?php if ($esAppWebView && !$flujoGoogleApp): ?>
-            <a href="<?= htmlspecialchars($urlGoogleApp) ?>"
-               class="btn btn-outline-dark btn-lg w-100 fw-semibold">
-              Continuar con Google
-            </a>
-            <p class="small text-muted text-center mt-2 mb-0">Se abrirá Google de forma segura en tu navegador.</p>
-          <?php else: ?>
-            <div id="g_id_onload"
-                 data-client_id="<?= htmlspecialchars(GOOGLE_CLIENT_ID) ?>"
-                 data-callback="handleGoogleLogin"
-                 data-auto_prompt="false">
-            </div>
-            <div class="d-flex justify-content-center">
-              <div class="g_id_signin" data-type="standard" data-width="300"></div>
-            </div>
-          <?php endif; ?>
-          <?php endif; ?>
 
           <p class="text-center text-muted mt-4 mb-0">¿Aún no tienes cuenta?
             <a href="?action=registro<?= $volverActual !== '' ? '&volver=' . urlencode($volverActual) : '' ?><?= $cuponActual !== '' ? '&cupon=' . urlencode($cuponActual) : '' ?>" class="fw-bold text-decoration-none" style="color:#B8860B;">Crea tu Cuenta Arjuna</a>

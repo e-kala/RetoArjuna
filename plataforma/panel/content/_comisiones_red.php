@@ -63,7 +63,7 @@ $redBarra = static function (string $etiqueta, float $valor, float $meta, bool $
         <?php else: ?>
         <p class="small text-muted">Quien se registre con este enlace entra directo a tu red.</p>
         <?php endif; ?>
-        <form id="redSumarCorreo" method="post" data-ajax-form class="mb-0"><?= csrf_field() ?><input type="hidden" name="accion" value="red_sumar_por_correo">
+        <form id="redSumarCorreo" method="post" class="mb-0"><?= csrf_field() ?><input type="hidden" name="accion" value="red_sumar_por_correo">
           <?php if ($redV11): ?>
           <label class="form-label small fw-semibold" for="redCorreo">Invitar por correo</label>
           <div class="input-group"><input type="email" class="form-control" id="redCorreo" name="correo" placeholder="correo exacto con el que se registró" required autocomplete="off"><button class="btn btn-outline-dark">Invitar</button></div>
@@ -73,7 +73,35 @@ $redBarra = static function (string $etiqueta, float $valor, float $meta, bool $
           <div class="input-group"><input type="email" class="form-control" id="redCorreo" name="correo" placeholder="correo exacto con el que se registró" required autocomplete="off"><button class="btn btn-outline-dark">Sumar</button></div>
           <div class="form-text">Solo funciona con el correo completo y si la persona aún no está en otro equipo. Le llegará un aviso.</div>
           <?php endif; ?>
+          <div class="alert small py-2 mt-2 mb-0 d-none" id="redCorreoResultado" role="status" aria-live="polite"></div>
         </form>
+        <script>
+        // Resultado visible bajo el campo (antes era un aviso de 3 s, genérico): enviada,
+        // no existe esa cuenta, ya tiene equipo… (pedido 2026-12-09).
+        (function () {
+          var f = document.getElementById('redSumarCorreo'), caja = document.getElementById('redCorreoResultado');
+          if (!f) return;
+          f.addEventListener('submit', function (e) {
+            e.preventDefault();
+            var boton = f.querySelector('button'), campo = f.querySelector('[name=correo]');
+            if (!campo.value.trim()) { campo.focus(); return; }
+            boton.disabled = true; var txt = boton.textContent; boton.textContent = 'Enviando…';
+            caja.className = 'alert small py-2 mt-2 mb-0 d-none';
+            fetch(location.href, { method: 'POST', body: new FormData(f), headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' })
+              .then(function (r) { return r.json(); })
+              .then(function (d) {
+                caja.textContent = (d.success ? '✓ ' : '✗ ') + (d.mensaje || (d.success ? 'Listo.' : 'No se pudo enviar la invitación.'));
+                caja.className = 'alert small py-2 mt-2 mb-0 ' + (d.success ? 'alert-success' : 'alert-danger');
+                if (d.success) campo.value = '';
+              })
+              .catch(function () {
+                caja.textContent = '✗ Error de conexión: no sabemos si se envió. Revisa «Invitaciones enviadas» o intenta de nuevo.';
+                caja.className = 'alert small py-2 mt-2 mb-0 alert-danger';
+              })
+              .finally(function () { boton.disabled = false; boton.textContent = txt; });
+          });
+        })();
+        </script>
       </div>
     </div>
   </div>

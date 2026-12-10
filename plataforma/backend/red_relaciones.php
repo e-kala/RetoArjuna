@@ -345,8 +345,10 @@ function red11_inv_hoy(mysqli $conn, int $patrocinadorId): int
 }
 
 /**
- * Invitación por correo EXACTO. La respuesta es la misma exista o no la
- * cuenta (no revela quién está registrado). Conserva el límite de 20 / 24 h.
+ * Invitación por correo EXACTO. Desde 2026-12-09 (pedido del usuario) la
+ * respuesta dice claramente qué pasó: enviada, no existe esa cuenta, ya tiene
+ * equipo, etc. Antes era genérica para no revelar quién está registrado; el
+ * límite de 20 intentos / 24 h (que cuentan también los fallidos) acota eso.
  */
 function red11_invitar_por_correo(mysqli $conn, int $patrocinadorId, string $correo): string
 {
@@ -354,7 +356,6 @@ function red11_invitar_por_correo(mysqli $conn, int $patrocinadorId, string $cor
     $correo = mb_strtolower(trim($correo));
     if (!filter_var($correo, FILTER_VALIDATE_EMAIL)) throw new RuntimeException('Escribe el correo completo de la persona.');
     if (red11_inv_hoy($conn, $patrocinadorId) >= RED_SUMAS_POR_DIA) throw new RuntimeException('Llegaste al máximo de ' . RED_SUMAS_POR_DIA . ' invitaciones en 24 horas. Intenta mañana.');
-    $generica = 'Listo. Si ese correo corresponde a una cuenta que puede unirse a tu equipo, le llegará tu invitación; la verás en «Invitaciones enviadas».';
     $s = $conn->prepare('SELECT id FROM usuarios_perfil WHERE LOWER(email_cache)=? LIMIT 1');
     $s->bind_param('s', $correo);
     $s->execute();
@@ -363,13 +364,19 @@ function red11_invitar_por_correo(mysqli $conn, int $patrocinadorId, string $cor
     $dias = max(1, (int) red11_cfg($conn)['invitacion_dias']);
     $vence = date('Y-m-d H:i:s', time() + $dias * 86400);
     $impedimento = $invitado ? red11_inv_impedimento($conn, $patrocinadorId, $invitado) : 'sin_cuenta';
-    // Se registra el intento aunque no proceda (cuenta para el límite, sin revelar nada).
+    // Se registra el intento aunque no proceda (cuenta para el límite de 24 h).
     if ($impedimento !== '') {
         $s = $conn->prepare("INSERT INTO red_invitaciones (tipo,patrocinador_id,invitado_id,estado,expira_at,respondida_at,motivo) VALUES ('correo',?,NULL,'cancelada',?,NOW(),?)");
         $s->bind_param('iss', $patrocinadorId, $vence, $impedimento);
         $s->execute();
         $s->close();
-        return $generica;
+        throw new RuntimeException([
+            'sin_cuenta' => 'No se envió: no existe ninguna Cuenta Arjuna con el correo ' . $correo . '. Revisa que esté bien escrito o compártele tu enlace para invitar (con él se registra y queda en tu equipo).',
+            'propio' => 'No se envió: ese es tu propio correo.',
+            'admin' => 'No se envió: esa cuenta no puede unirse a un equipo.',
+            'ya_tiene_equipo' => 'No se envió: esa persona ya forma parte de un equipo.',
+            'ciclo' => 'No se envió: esa persona está arriba de ti en tu red, así que no puede unirse a tu equipo.',
+        ][$impedimento] ?? 'No se envió: esa cuenta no puede recibir invitaciones a un equipo.');
     }
     // Sin solicitudes simultáneas incompatibles: una pendiente por persona.
     $s = $conn->prepare("SELECT patrocinador_id FROM red_invitaciones WHERE invitado_id=? AND estado='pendiente' LIMIT 1");
@@ -382,14 +389,16 @@ function red11_invitar_por_correo(mysqli $conn, int $patrocinadorId, string $cor
         $s->bind_param('is', $patrocinadorId, $vence);
         $s->execute();
         $s->close();
-        return $generica;
+        throw new RuntimeException((int) $pend[0] === $patrocinadorId
+            ? 'Ya le habías enviado una invitación que sigue pendiente; la verás en «Invitaciones enviadas».'
+            : 'No se envió: esa persona ya tiene otra invitación a un equipo pendiente de responder.');
     }
     $s = $conn->prepare("INSERT INTO red_invitaciones (tipo,patrocinador_id,invitado_id,estado,expira_at) VALUES ('correo',?,?,'pendiente',?)");
     $s->bind_param('iis', $patrocinadorId, $invitado, $vence);
     $s->execute();
     $s->close();
     red11_inv_avisar($conn, $invitado, $patrocinadorId, $vence);
-    return $generica;
+    return 'Invitación enviada a ' . red_nombre_usuario($conn, $invitado) . ' (' . $correo . '). Le llegó un aviso en la plataforma y un correo; la verás en «Invitaciones enviadas» hasta que responda.';
 }
 
 /** Correo de una cuenta (email_cache). */
@@ -413,7 +422,8 @@ function red11_inv_avisar(mysqli $conn, int $invitadoId, int $patrocinadorId, st
     $nombre = red_nombre_usuario($conn, $patrocinadorId);
     $url = BASE_URL . '/panel/dashboard.php?action=comisiones#redInvitaciones';
     if (function_exists('notificacion_crear')) {
-        notificacion_crear($invitadoId, 'aviso_admin', 'Te invitaron a un equipo', $nombre . ' te invitó a su equipo de promotores en Arjuna. Confirma si aceptas.', $url);
+        // El título lleva el nombre: la campana solo muestra el título (pedido 2026-12-09).
+        notificacion_crear($invitadoId, 'aviso_admin', $nombre . ' te invitó a su equipo', $nombre . ' te invitó a su equipo de promotores en Arjuna. Confirma si aceptas.', $url);
     }
     try {
         require_once __DIR__ . '/mailer.php';

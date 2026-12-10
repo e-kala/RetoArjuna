@@ -27,7 +27,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 | 22:36 | Invitar por correo: resultado claro bajo el campo (enviada, no existe la cuenta, ya tiene equipo…); la notificación dice quién invitó (f9fe500) | ✅ | ✅ |
 | 22:26 | Barra superior: «Mi espacio» ya no sale repetido si el menú del admin ya lo trae (bb4c992) | ✅ | ✅ |
 | 22:17 | Notificaciones con enlace completo (invitación a un equipo, red, comisiones, roles, pagos) llevaban a 404; tras aceptar una invitación, el formulario de promotor aparece directo sin «Solicitar» (b866add) | ✅ | ✅ |
-| 22:00 | Google login: el token se verifica en el servidor con las llaves de Google (tokeninfo solo de respaldo) y los fallos quedan en errores.log (98b1ccf) | — | — |
+| 22:00 | Google login: el token se verifica en el servidor con las llaves de Google (tokeninfo solo de respaldo) y los fallos quedan en errores.log (98b1ccf) | ✅ | ✅ |
 | 20:44 | Cuentas creadas sin contraseña por un promotor: «Crear cuenta» reenvía el enlace para crear la contraseña en vez de «ya está registrado»; login lo explica; mensajes distintos para correo y usuario ocupados (2d53fac) | ✅ | ✅ |
 | 20:25 | Propuesta v8 Foro/Cursos/Eventos: acción única en el foro («Entrar para responder»/«Responder», fija abajo en celular y app), hilos plegables, barra superior deslizable que se oculta al bajar, app Android sin barra inferior, fichas con «Entrar para inscribirme» (ea0a088 + 5f3915b) | ✅ | ✅ |
 | 17:41 | Configurar cuentas de prueba con casillas: membresía, cursos, eventos, promotor, Stripe de prueba, correo verificado y reiniciar datos sueltos (ece3255) | ✅ | ✅ |
@@ -48,7 +48,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 | 10:54 | Foro: «Escribir mi respuesta» lleva al editor; iniciar sesión o crear cuenta desde un tema regresa al mismo tema (83fb711) | ✅ | ✅ |
 | 10:36 | Promueve y gana: pantalla de Beneficios y registro «Solicitar unirme» (nombre, WhatsApp, motivo, compromiso, términos) (6478f5f) | ✅ | ✅ código (interruptor apagado) |
 | 10:11 | Promueve y gana: recorrido de 5 pasos y pestañas; la orientación la registra un promotor certificado (8b0510a) | ✅ | ✅ código (interruptor apagado) |
-| 09:51 | App Android: la sesión queda abierta de forma permanente para que siempre lleguen las notificaciones (9220cff) | ✅ | — |
+| 09:51 | App Android: la sesión queda abierta de forma permanente para que siempre lleguen las notificaciones (9220cff) | ✅ | ✅ |
 | 09:37 | Interruptor «Modelo de roles v3» encendido (configuración, no código) | ✅ | ✅ |
 | 09:35 | Roles Arjuna v3.0.1: orientación, regalos de promotor, reserva/fondo, controversias, vinculación de redes, roles acreditados (187c524) | ✅ | ✅ código (interruptor apagado) |
 | 02:01 | Se revirtió la navegación sin recargar (pf_nav.js) por errores (83b1af3) | ✅ | ✅ |

@@ -303,6 +303,23 @@ if ($usuarioNav) {
   .pf-app-shell .pf-user-dropdown,.pf-app-shell .pf-nav-bell-dropdown,.pf-app-shell .pf-app-nav-dropdown{max-height:max(320px,calc(100dvh - var(--pf-app-safe-top) - var(--pf-app-safe-bottom) - 120px))}
   @media (prefers-reduced-motion:reduce){.pf-nav{transition:none!important}}
 </style>
+<?php if ($esAppAndroidNav && $appMenuActivo !== ''): ?>
+<script>
+  // App: tocar fuera del panel abierto (Mi cuenta / notificaciones) lo cierra sin recargar.
+  // Ese toque solo cierra (no activa lo que haya debajo) y quita ?app_menu de la URL.
+  (function () {
+    var cerrarUrl = <?= json_encode($appMenuCerrarUrl, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    document.addEventListener('click', function (e) {
+      var panel = document.querySelector('.pf-app-server-panel.pf-app-panel-abierto');
+      if (!panel || panel.contains(e.target) || e.target.closest('.pf-user-chip, .pf-nav-bell')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      panel.classList.remove('pf-app-panel-abierto');
+      try { history.replaceState(history.state, '', cerrarUrl); } catch (err) {}
+    }, true);
+  })();
+</script>
+<?php endif; ?>
 <script>
   (function () {
     // Carril de secciones: flechas solo cuando hay más opciones fuera de la vista.

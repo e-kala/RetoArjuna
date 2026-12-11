@@ -2988,6 +2988,22 @@ CREATE TABLE IF NOT EXISTS `pagos_ediciones` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 ;
 
+-- Varios comprobantes por compra (pagos en partes) (backend/pago_comprobantes.php, 2026-12-10)
+CREATE TABLE IF NOT EXISTS `pago_comprobantes` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `pago_id` int(10) unsigned NOT NULL,
+  `url` varchar(255) NOT NULL,
+  `monto` decimal(10,2) DEFAULT NULL COMMENT 'monto de esta parte, si se capturó',
+  `nota` varchar(255) DEFAULT NULL,
+  `origen` enum('usuario','admin') NOT NULL DEFAULT 'usuario',
+  `subido_por` int(10) unsigned DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_pago_comprobantes_pago` (`pago_id`),
+  CONSTRAINT `fk_pago_comprobantes_pago` FOREIGN KEY (`pago_id`) REFERENCES `pagos` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+;
+
 -- «¿Te compraron sin tu enlace?»: solicitudes de promotores para que se les asigne una venta (backend/red_ventas_sin_enlace.php, 2026-12-09)
 CREATE TABLE IF NOT EXISTS `comision_ventas_sin_enlace` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,

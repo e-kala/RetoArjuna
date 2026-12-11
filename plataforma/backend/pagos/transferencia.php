@@ -9,6 +9,7 @@ require_once __DIR__ . '/../auth.php';
 require_once __DIR__ . '/../uploads.php';
 require_once __DIR__ . '/item_resolver.php';
 require_once __DIR__ . '/../comisiones.php';
+require_once __DIR__ . '/../pago_comprobantes.php';
 header('Content-Type: application/json');
 requerir_csrf_form();
 
@@ -85,11 +86,13 @@ $stmt->close();
 
 if ($existente) {
     comisiones_vincular_pago($conn, (int) $existente['id']);
-    if ($comprobante !== null || $whatsappTelefono !== null) {
-        $stmt = $conn->prepare(
-            'UPDATE pagos SET comprobante_url = COALESCE(?, comprobante_url), whatsapp_telefono = COALESCE(?, whatsapp_telefono) WHERE id = ?'
-        );
-        $stmt->bind_param('ssi', $comprobante, $whatsappTelefono, $existente['id']);
+    // Pago en partes: cada comprobante nuevo se SUMA a la lista (antes reemplazaba al anterior).
+    if ($comprobante !== null) {
+        pago_comprobantes_agregar($conn, (int) $existente['id'], $comprobante, 'usuario', $usuarioPerfilId);
+    }
+    if ($whatsappTelefono !== null) {
+        $stmt = $conn->prepare('UPDATE pagos SET whatsapp_telefono = ? WHERE id = ?');
+        $stmt->bind_param('si', $whatsappTelefono, $existente['id']);
         $stmt->execute();
         $stmt->close();
     }
@@ -111,6 +114,7 @@ $stmt->bind_param('iiiiidisss', $usuarioPerfilId, $itemId, $cuponId, $promocionI
 $stmt->execute();
 $pagoId = $stmt->insert_id;
 $stmt->close();
+if ($comprobante !== null) pago_comprobantes_agregar($conn, (int) $pagoId, $comprobante, 'usuario', $usuarioPerfilId);
 comisiones_vincular_pago($conn, (int) $pagoId);
 
 // Aviso a admins — se dispara en cuanto se crea el registro de pago, tenga

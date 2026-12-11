@@ -85,6 +85,22 @@ function pf_pago_ediciones(int $pagoId, bool $esPago): array
     return $todas[$pagoId] ?? [];
 }
 
+/** Cuántos comprobantes tiene cada compra y la suma de los montos capturados (una consulta para toda la tabla). */
+function pf_pago_comprobantes(int $pagoId): array
+{
+    static $todos = null;
+    if ($todos === null) {
+        global $conn;
+        require_once __DIR__ . '/../../backend/pago_comprobantes.php';
+        pago_comprobantes_asegurar_esquema($conn);
+        $todos = [];
+        foreach ($conn->query('SELECT pago_id, COUNT(*) n, COALESCE(SUM(monto),0) suma, SUM(monto IS NOT NULL) con_monto FROM pago_comprobantes GROUP BY pago_id') as $f) {
+            $todos[(int) $f['pago_id']] = ['n' => (int) $f['n'], 'suma' => (float) $f['suma'], 'con_monto' => (int) $f['con_monto']];
+        }
+    }
+    return $todos[$pagoId] ?? ['n' => 0, 'suma' => 0.0, 'con_monto' => 0];
+}
+
 /**
  * Cupón, promoción o regalo con que se hizo la compra (pedido 2026-12-10): badge
  * bajo el monto; en el regalo, quién lo regaló. '' si se pagó precio completo.
@@ -165,7 +181,13 @@ function pf_pintar_fila_pago(array $p, array $estadoBadge, string $volverQs = ''
         <?php if (($p['modo'] ?? 'live') === 'prueba'): ?><span class="badge bg-dark" title="Pago hecho en modo prueba de Stripe — no es dinero real">🧪 prueba</span><?php endif; ?>
       </td>
       <td>
-        <?php if ($p['comprobante_url']): ?><a href="../../<?= htmlspecialchars($p['comprobante_url']) ?>" target="_blank" data-comprobante-zoom>Comprobante</a><?php endif; ?>
+        <?php if ($p['origen'] === 'pago' && (($p['metodo_pago'] ?? '') === 'transferencia' || pf_pago_comprobantes((int) $p['id'])['n'] > 0)): $pc = pf_pago_comprobantes((int) $p['id']); ?>
+          <?php if ($pc['n'] === 1 && $p['comprobante_url']): ?><a href="../../<?= htmlspecialchars($p['comprobante_url']) ?>" target="_blank" data-comprobante-zoom>Comprobante</a><br><?php endif; ?>
+          <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-pago-comprobantes="<?= (int) $p['id'] ?>" title="Ver todos los comprobantes de esta compra o agregar otro (pagos en partes)">
+            <i class="bi bi-receipt"></i> <?= $pc['n'] > 1 ? $pc['n'] . ' comprobantes' : ($pc['n'] === 1 ? 'Agregar otro' : 'Agregar comprobante') ?>
+          </button>
+          <?php if ($pc['con_monto'] > 0): ?><div class="small <?= $pc['suma'] + 0.005 >= (float) $p['monto'] ? 'text-success' : 'text-warning-emphasis' ?>">Suman $<?= number_format($pc['suma'], 2) ?> de $<?= number_format((float) $p['monto'], 2) ?></div><?php endif; ?>
+        <?php elseif ($p['comprobante_url']): ?><a href="../../<?= htmlspecialchars($p['comprobante_url']) ?>" target="_blank" data-comprobante-zoom>Comprobante</a><?php endif; ?>
         <?php if ($p['direccion_envio']): ?><div class="small text-muted"><?= nl2br(htmlspecialchars($p['direccion_envio'])) ?></div><?php endif; ?>
         <?php if (!empty($p['whatsapp_telefono'])): ?>
           <div class="small text-muted" title="Puede no ser el WhatsApp del titular de la cuenta — lo escribió quien mandó el comprobante, verifica antes de confirmar si algo se ve raro.">

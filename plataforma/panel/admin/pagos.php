@@ -213,4 +213,5 @@ include __DIR__ . '/_header.php';
   </div>
 <?php endif; ?>
 <?php include __DIR__ . '/_pago_editar_modal.php'; ?>
+<?php include __DIR__ . '/_pago_comprobantes_modal.php'; ?>
 <?php include __DIR__ . '/_footer.php'; ?>

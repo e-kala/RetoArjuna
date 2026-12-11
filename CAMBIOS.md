@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 19:15 | App Android: logo centrado en la mitad izquierda de la barra y mucho menos espacio en blanco arriba (con sesión iniciada) | ✅ | ✅ |
 | 19:05 | App Android: tocar fuera del panel «Mi cuenta» o de notificaciones lo cierra (sin recargar; ese toque no activa lo de abajo) | ✅ | ✅ |
 | 18:56 | App Android: en la portada, el menú de perfil (y la campana) se cerraba casi al instante; la portada nueva no tenía los estilos de la app. Ahora se abre como panel y se queda abierto, y la barra compacta también aplica ahí (4cf351e) | ✅ | ✅ |
 | 18:50 | App Android: las tablas del admin (p. ej. Pagos → Usuarios) ya se ven en celulares donde quedaban invisibles (solo salía «23 en total»); barra superior de la app más compacta (~106 → ~80 px) y cabecera del admin más baja; la web no cambia (f96f97f) | ✅ | ✅ |

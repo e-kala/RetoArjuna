@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 19:25 | App Android: el logo queda centrado exacto entre la orilla izquierda y la cámara (antes se corría hacia la derecha) | ✅ | ✅ |
 | 19:15 | App Android: logo centrado en la mitad izquierda de la barra y mucho menos espacio en blanco arriba (con sesión iniciada) | ✅ | ✅ |
 | 19:05 | App Android: tocar fuera del panel «Mi cuenta» o de notificaciones lo cierra (sin recargar; ese toque no activa lo de abajo) | ✅ | ✅ |
 | 18:56 | App Android: en la portada, el menú de perfil (y la campana) se cerraba casi al instante; la portada nueva no tenía los estilos de la app. Ahora se abre como panel y se queda abierto, y la barra compacta también aplica ahí (4cf351e) | ✅ | ✅ |

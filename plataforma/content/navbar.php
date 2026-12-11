@@ -306,6 +306,8 @@ if ($usuarioNav) {
      limita a 110 px. Afecta a todo lo que usa --pf-app-safe-top (paneles, barra del admin, pago). */
 <?php if ($usuarioNav): // sin sesión, «Iniciar sesión» llega al centro: ahí se conserva el margen de la cámara ?>
   body.pf-app-shell{--pf-app-safe-top:min(env(safe-area-inset-top,0px),8px)}
+  /* Logo centrado entre la orilla y la cámara (centro de pantalla): ocupa exactamente la mitad izquierda (centro = 25 %). */
+  body.pf-app-shell .pf-nav .pf-logo{flex:0 0 50vw;margin-left:-12px}
 <?php endif; ?>
   .pf-app-shell .pf-logo{flex:1 1 0;min-width:0;display:flex;justify-content:center}
   .pf-app-shell .pf-nav-session{min-width:0}

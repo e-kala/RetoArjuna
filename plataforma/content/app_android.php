@@ -28,6 +28,18 @@ $apkVieja = $apkEnApp && version_compare((string) app_android_version(), '1.2', 
             <?php endif; ?>
           </div>
         <?php endif; ?>
+        <?php if (!$apkEnApp && $apkDisponible && !empty($_GET['desde_app'])): // llegó desde la app a actualizar ?>
+          <div class="alert alert-warning small text-start">
+            <div class="fw-bold mb-1"><i class="bi bi-arrow-up-circle-fill"></i> Para actualizar la app a la versión <?= htmlspecialchars($apkVersion) ?>:</div>
+            <ol class="mb-0 ps-3">
+              <li>Toca <strong>«Descargar para Android»</strong> (aquí abajo). Si el navegador avisa que el archivo «puede ser dañino», toca <strong>«Descargar de todos modos»</strong>: es la app oficial.</li>
+              <li>Al terminar, toca <strong>«Abrir»</strong>. Si no aparece, abre el menú <strong>⋮</strong> del navegador → <strong>«Descargas»</strong> → toca <em>academia-arjuna.apk</em>.</li>
+              <li>Si te pregunta si permites que el navegador instale apps, toca <strong>«Permitir»</strong> (o «Solo esta vez»).</li>
+              <li>Toca <strong>«Actualizar»</strong>. Si aparece <strong>Google Play Protect</strong>, toca <strong>«Analizar app»</strong> y luego <strong>«Instalar»</strong>.</li>
+              <li>Listo: abre la app. Se instaló encima, así que no pierdes tu sesión.</li>
+            </ol>
+          </div>
+        <?php endif; ?>
         <div class="pf-app-actions">
           <?php if ($apkDisponible): ?>
             <a class="pf-btn pf-btn-primary pf-btn-lg pf-app-download" href="<?= htmlspecialchars($apkUrl) ?>"<?= $apkEnApp ? '' : ' download' ?>>

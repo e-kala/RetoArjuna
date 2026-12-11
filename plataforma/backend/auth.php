@@ -79,12 +79,17 @@ function app_android_desactualizada(): bool
 }
 
 /**
- * Enlace de descarga del APK. Dentro de la app (1.2+) «?google_app=1» hace que se abra en el
- * navegador, que sí descarga el archivo (el WebView de la app no descarga nada).
+ * Enlace para bajar el APK. Fuera de la app: el archivo directo. Dentro de la app (1.2+):
+ * la PÁGINA de descarga con «?google_app=1», que la app abre en el navegador; ahí el botón
+ * baja el archivo con la descarga normal del celular (aviso «Abrir» → instalar).
+ * No se manda el .apk directo al navegador: se quedaba en una pestaña negra sin ofrecer
+ * instalar (reporte 2026-12-10). El WebView de la app no descarga archivos.
  */
 function app_android_url_descarga(): string
 {
-    return BASE_URL . '/downloads/academia-arjuna.apk' . (es_app_android() ? '?google_app=1' : '');
+    return es_app_android()
+        ? BASE_URL . '/index.php?action=app&desde_app=1&google_app=1'
+        : BASE_URL . '/downloads/academia-arjuna.apk';
 }
 
 /**

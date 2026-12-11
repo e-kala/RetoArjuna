@@ -258,6 +258,7 @@ require __DIR__ . '/inc/header.php';
       <?php if ($likesTema > 0): ?>
         <button type="button" class="btn btn-link btn-sm p-0 text-muted" data-likes-tipo="tema" data-likes-id="<?= (int) $tema['id'] ?>">ver quién dio like</button>
       <?php endif; ?>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-compartir="" title="Copiar o compartir el enlace de este tema"><i class="bi bi-share"></i> Compartir</button>
       <?php if ($puedeEditarTema): ?>
         <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-editar-tema"><i class="bi bi-pencil"></i> Editar</button>
       <?php endif; ?>
@@ -342,6 +343,7 @@ require __DIR__ . '/inc/header.php';
             <button type="button" class="btn btn-sm btn-outline-secondary btn-responder-a" data-respuesta-id="<?= (int) $r['id'] ?>" data-username="<?= htmlspecialchars($r['username_cache'], ENT_QUOTES) ?>"><i class="bi bi-reply"></i> Responder</button>
             <button type="button" class="btn btn-sm btn-outline-secondary btn-citar-respuesta" data-respuesta-id="<?= (int) $r['id'] ?>" data-username="<?= htmlspecialchars($r['username_cache'], ENT_QUOTES) ?>"><i class="bi bi-quote"></i> Citar</button>
           <?php endif; ?>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-compartir="#respuesta-<?= (int) $r['id'] ?>" title="Copiar o compartir el enlace de esta respuesta"><i class="bi bi-share"></i> Compartir</button>
           <?php if ($puedeEditarResp): ?>
             <button type="button" class="btn btn-sm btn-outline-secondary btn-editar-respuesta" data-respuesta-id="<?= (int) $r['id'] ?>"><i class="bi bi-pencil"></i> Editar</button>
             <button type="button" class="btn btn-sm btn-outline-danger btn-eliminar-respuesta" data-respuesta-id="<?= (int) $r['id'] ?>"><i class="bi bi-trash"></i> Eliminar</button>
@@ -441,6 +443,40 @@ require __DIR__ . '/inc/header.php';
 <script>
 const CSRF_TOKEN = <?= json_encode(csrf_token()) ?>;
 const TEMA_ID = <?= (int) $tema['id'] ?>;
+
+// «Compartir» (pedido 2026-12-11): en la app no hay barra de direcciones para
+// copiar la liga. Con Web Share (Chrome móvil) abre el menú nativo; si no
+// (WebView de la app, escritorio) copia el enlace y avisa «Enlace copiado».
+const TEMA_TITULO = <?= json_encode((string) $tema['titulo'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
+function pfCopiarTexto(texto) {
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(texto);
+  return new Promise(function (ok, mal) {
+    const ta = document.createElement('textarea');
+    ta.value = texto; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;';
+    document.body.appendChild(ta); ta.select();
+    let hecho = false; try { hecho = document.execCommand('copy'); } catch (e) {}
+    ta.remove(); hecho ? ok() : mal(new Error('copy'));
+  });
+}
+document.addEventListener('click', function (e) {
+  const btn = e.target.closest('[data-compartir]');
+  if (!btn) return;
+  const url = location.origin + location.pathname + '?id=' + TEMA_ID + (btn.dataset.compartir || '');
+  const avisar = function (txt) {
+    const original = btn.innerHTML;
+    btn.innerHTML = '<i class="bi bi-check2"></i> ' + txt; btn.disabled = true;
+    setTimeout(function () { btn.innerHTML = original; btn.disabled = false; }, 1800);
+  };
+  const copiar = function () {
+    pfCopiarTexto(url).then(function () { avisar('Enlace copiado'); })
+      .catch(function () { window.prompt('Copia este enlace:', url); });
+  };
+  if (navigator.share) {
+    navigator.share({ title: TEMA_TITULO, url: url }).catch(function (err) { if (!err || err.name !== 'AbortError') copiar(); });
+  } else {
+    copiar();
+  }
+});
 
 document.querySelectorAll('.pf-forum-like-btn').forEach(function (btn) {
   btn.addEventListener('click', function () {

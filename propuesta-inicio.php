@@ -87,7 +87,7 @@ $faq = [
     @media (prefers-reduced-motion: reduce) { .pr-titulares > span { transition: none; } }
   </style>
 </head>
-<body class="pf-body pf-home-body">
+<body class="pf-body pf-home-body<?= es_app_android() ? ' pf-app-shell' : '' ?>">
 
   <?php $navPrefijo = ''; include 'plataforma/content/navbar.php'; ?>
   <main>

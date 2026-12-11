@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 18:56 | App Android: en la portada, el menú de perfil (y la campana) se cerraba casi al instante; la portada nueva no tenía los estilos de la app. Ahora se abre como panel y se queda abierto, y la barra compacta también aplica ahí (4cf351e) | ✅ | ✅ |
 | 18:50 | App Android: las tablas del admin (p. ej. Pagos → Usuarios) ya se ven en celulares donde quedaban invisibles (solo salía «23 en total»); barra superior de la app más compacta (~106 → ~80 px) y cabecera del admin más baja; la web no cambia (f96f97f) | ✅ | ✅ |
 | 18:45 | App Android: «Descargar» la actualización desde la app ya no deja pantalla negra: abre en el navegador la página de descarga con los pasos (descargar de todos modos, abrir desde Descargas, permitir instalar, Play Protect, Actualizar) en vez del .apk directo (8102a55) | ✅ | ✅ |
 | 18:40 | Pagos: varios comprobantes por compra (pagos en partes): en Admin → Pagos, botón «Agregar comprobante / N comprobantes» abre la lista con fotos, monto de cada parte, nota, quién lo subió, y la suma contra el total; la persona también puede subir más de uno sin que se borre el anterior (260ede7) | ✅ | ✅ |

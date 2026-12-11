@@ -299,6 +299,17 @@ if ($usuarioNav) {
   .pf-app-shell .pf-nav-links{padding:0;gap:2px}
   .pf-app-shell .pf-nav-links a{min-height:34px;padding:5px 10px;font-size:.8rem}
   .pf-app-shell .pf-nav-rail-btn:not([hidden]){min-height:32px;flex-basis:28px;width:28px}
+  /* App (2026-12-10, pedido de Eka): menos blanco arriba y logo centrado en la mitad izquierda.
+     El margen superior era todo el alto del recorte de la cámara (la app oculta la barra de estado y
+     dibuja debajo); ahora es de 8 px como máximo. La cámara (orificio al centro en casi todos los
+     celulares) cae en el hueco libre entre el logo y los botones; por eso el chip de usuario se
+     limita a 110 px. Afecta a todo lo que usa --pf-app-safe-top (paneles, barra del admin, pago). */
+<?php if ($usuarioNav): // sin sesión, «Iniciar sesión» llega al centro: ahí se conserva el margen de la cámara ?>
+  body.pf-app-shell{--pf-app-safe-top:min(env(safe-area-inset-top,0px),8px)}
+<?php endif; ?>
+  .pf-app-shell .pf-logo{flex:1 1 0;min-width:0;display:flex;justify-content:center}
+  .pf-app-shell .pf-nav-session{min-width:0}
+  .pf-app-shell .pf-user-chip{max-width:110px}
   /* En algunos celulares el WebView de la app da 100dvh ≈ 0: el menú/campana nunca deben quedar sin altura. */
   .pf-app-shell .pf-user-dropdown,.pf-app-shell .pf-nav-bell-dropdown,.pf-app-shell .pf-app-nav-dropdown{max-height:max(320px,calc(100dvh - var(--pf-app-safe-top) - var(--pf-app-safe-bottom) - 120px))}
   @media (prefers-reduced-motion:reduce){.pf-nav{transition:none!important}}

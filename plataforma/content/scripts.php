@@ -11,7 +11,7 @@
 <!-- Botón "Descargar" bajo cada imagen del contenido guardado desde el
      editor (curso/evento/lección/producto) — no-op en páginas sin
      .pf-contenido-html, seguro cargarlo en todo el sitio. -->
-<script src="assets/pf_imagenes_descargables.js?v=2"></script>
+<script src="assets/pf_imagenes_descargables.js?v=3"></script>
 
 <!-- Ocultar la cabecera al bajar: ahora vive en content/navbar.php (todo el sitio). -->
 

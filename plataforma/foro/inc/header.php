@@ -25,7 +25,7 @@ $usuarioForo = current_user();
   <!-- Botón "Descargar" bajo cada imagen de un tema/respuesta ya publicado
        — independiente de $usaEditorEnriquecido (se necesita incluso para
        un visitante sin sesión que solo lee el foro). -->
-  <script src="../assets/pf_imagenes_descargables.js?v=2"></script>
+  <script src="../assets/pf_imagenes_descargables.js?v=3"></script>
   <?php if (!empty($usaEditorEnriquecido)): ?>
     <script src="../assets/pf_editor.js?v=30"></script>
   <?php endif; ?>

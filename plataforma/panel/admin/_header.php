@@ -54,6 +54,21 @@ ra_admin_herramienta_registrar_visita($conn, (int) $_SESSION['usuario_perfil_id'
     @media (max-width: 900px) {
       .notifyjs-corner { top: 140px !important; }
     }
+    /* App Android (checklist 2026-12-10). En línea a propósito: el WebView conserva platform.css en caché.
+       1) Tablas: max-height:78vh dejaba la tabla en 0 px en celulares cuyo WebView da vh≈0 (solo se veía
+          su borde bajo «23 en total»). En la app la tabla crece con la página; se desplaza de lado si es ancha.
+       2) Cabecera «Administración» y barra oscura más bajas. */
+    .pf-app-shell.pf-admin-body .table-responsive { max-height: none; overflow-y: visible; }
+    .pf-app-shell.pf-admin-body .table-responsive > .table > thead th { position: static; }
+    .pf-app-shell .ra-admin-shell { margin-top: 10px; }
+    .pf-app-shell .ra-admin-page-header { gap: 8px; margin-bottom: 8px; }
+    .pf-app-shell .ra-admin-back { width: 34px; height: 34px; flex-basis: 34px; border-radius: 10px; }
+    .pf-app-shell .ra-admin-page-header span { font-size: .6rem; }
+    .pf-app-shell .ra-admin-page-header strong { font-size: 1.05rem; }
+    .pf-app-shell .ra-admin-nav { margin-bottom: 14px; padding: 5px 8px; gap: 3px; }
+    .pf-app-shell .ra-admin-nav a { padding: 6px 10px; font-size: .78rem; }
+    .pf-app-shell .ra-admin-nav-buscador { margin: 0 2px; }
+    .pf-app-shell .ra-admin-nav-buscador input { padding-top: 5px; padding-bottom: 5px; }
   </style>
 </head>
 <body class="pf-body pf-admin-body<?= es_app_android() ? ' pf-app-shell' : '' ?>">

@@ -289,6 +289,18 @@ if ($usuarioNav) {
   .pf-app-shell .pf-nav-session > .pf-btn-outline{display:inline-flex}
   .pf-app-shell .pf-app-server-panel{display:none!important}
   .pf-app-shell .pf-app-server-panel.pf-app-panel-abierto{display:block!important}
+  /* App: barra compacta (checklist 2026-12-10: «la barra de la app es muy alta»). ~106 px → ~78 px. */
+  .pf-app-shell .pf-nav .pf-container{min-height:0;padding:5px 12px 1px;gap:3px 8px}
+  .pf-app-shell .pf-logo-img img{height:26px;max-width:96px}
+  .pf-app-shell .pf-nav-bell{width:36px;min-width:36px;height:36px;min-height:36px;padding:0;border-radius:11px}
+  .pf-app-shell .pf-user-chip{min-height:36px;max-width:128px;padding:3px 9px 3px 3px;border-radius:11px;font-size:.74rem}
+  .pf-app-shell .pf-user-chip .pf-user-avatar{width:29px;height:29px;font-size:.78rem}
+  .pf-app-shell .pf-nav-session > .pf-btn{min-height:34px;padding:6px 10px}
+  .pf-app-shell .pf-nav-links{padding:0;gap:2px}
+  .pf-app-shell .pf-nav-links a{min-height:34px;padding:5px 10px;font-size:.8rem}
+  .pf-app-shell .pf-nav-rail-btn:not([hidden]){min-height:32px;flex-basis:28px;width:28px}
+  /* En algunos celulares el WebView de la app da 100dvh ≈ 0: el menú/campana nunca deben quedar sin altura. */
+  .pf-app-shell .pf-user-dropdown,.pf-app-shell .pf-nav-bell-dropdown,.pf-app-shell .pf-app-nav-dropdown{max-height:max(320px,calc(100dvh - var(--pf-app-safe-top) - var(--pf-app-safe-bottom) - 120px))}
   @media (prefers-reduced-motion:reduce){.pf-nav{transition:none!important}}
 </style>
 <script>

@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 19:52 | Foro: las imágenes de las publicaciones ya no llevan el botón «Descargar imagen» debajo; en su lugar, un triangulito discreto arriba a la derecha abre: Descargar imagen, Ver en tamaño completo y Copiar enlace (cursos/eventos/lecciones sin cambio) (81c4883) | ✅ | ✅ |
 | 19:25 | App Android: el logo queda centrado exacto entre la orilla izquierda y la cámara (antes se corría hacia la derecha) | ✅ | ✅ |
 | 19:15 | App Android: logo centrado en la mitad izquierda de la barra y mucho menos espacio en blanco arriba (con sesión iniciada) | ✅ | ✅ |
 | 19:05 | App Android: tocar fuera del panel «Mi cuenta» o de notificaciones lo cierra (sin recargar; ese toque no activa lo de abajo) | ✅ | ✅ |

@@ -100,6 +100,20 @@ que esta regla cubre los tres tipos. `REQUEST_URI` conserva además `cupon` y
 mantener la oferta durante todo el proceso. Los admins conservan la regla
 global de ir a `panel/index.php` y no regresan a comprar.
 
+### H — Liga directa a una lección sin sesión (2026-12-12)
+```
+index.php?action=leccion&id=61 (sin sesión, la lección no es de vista previa)
+  → content/leccion.php → ?action=ingreso&motivo=leccion&volver=<lección>
+  → ingreso.php muestra «Inicia sesión para ver la lección…»
+  → login / Google / «Crea tu Cuenta Arjuna» conservan el volver
+  → redirect_post_login() regresa a la lección
+  → si tiene acceso la ve; si no, sigue el camino de siempre (detalle del
+    curso/evento, landing o checkout)
+```
+Excepción a la regla 1: **un admin también regresa a un `volver` con
+`action=leccion`** (es contenido, no compra). Para cualquier otro `volver`,
+el admin sigue yendo a `panel/index.php`.
+
 ## Checklist antes de tocar `auth.php` (redirect_post_login/volver_validado)
 o cualquier página con guard de "ya tienes sesión" (`ingreso.php`,
 `registro.php`, `olvide_contrasena.php`, `restablecer_contrasena.php`)

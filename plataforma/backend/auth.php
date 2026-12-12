@@ -212,6 +212,13 @@ function redirect_post_login(string $accion = '', string $volver = ''): string
 {
     $rol = $_SESSION['rol'] ?? 'estudiante';
     if ($rol === 'admin') {
+        // Única excepción (2026-12-12): una liga directa a una lección es
+        // contenido, no compra — el admin también llega a ella.
+        $volverAdmin = volver_validado($volver);
+        parse_str((string) (parse_url($volverAdmin, PHP_URL_QUERY) ?? ''), $paramsAdmin);
+        if ($volverAdmin !== '' && ($paramsAdmin['action'] ?? '') === 'leccion') {
+            return $volverAdmin;
+        }
         return BASE_URL . '/panel/index.php';
     }
 

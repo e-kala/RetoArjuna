@@ -291,6 +291,15 @@ $esDemo = (int) $leccion['vista_previa'] === 1;
 $tieneAcceso = $tieneAcceso || $esPreview;
 
 if (!$tieneAcceso && !$esDemo) {
+    // Sin sesión (ej. alguien abre una liga compartida de la lección): antes
+    // rebotaba a la página del curso/evento —o a su landing— y se perdía el
+    // contexto. Ahora va a iniciar sesión con volver = esta misma lección;
+    // al entrar regresa aquí y, si aun así no tiene acceso, sigue el camino
+    // de siempre (detalle/checkout). Ver FLUJO_SESION_REDIRECCIONES.md, flujo H.
+    if (!$usuario) {
+        header('Location: ' . BASE_URL . '/index.php?action=ingreso&motivo=leccion&volver=' . urlencode((string) $_SERVER['REQUEST_URI']));
+        exit;
+    }
     if (!$esDeCurso) {
         $esMiembro = $usuario && usuario_tiene_membresia_activa($usuario['id']);
         $soloMiembros = (int) ($leccion['solo_miembros'] ?? 0) === 1;

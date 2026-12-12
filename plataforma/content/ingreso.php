@@ -31,6 +31,9 @@ $urlGoogleApp = 'google_app.php?google_app=1'
           <h1 class="h3 fw-bold text-center mb-1" style="color:var(--pf-ink);">Inicia sesión</h1>
           <p class="text-muted text-center mb-4">Accede a tu Cuenta Arjuna</p>
 
+          <?php if ((string) ($_GET['motivo'] ?? '') === 'leccion' && $volverActual !== ''): ?>
+            <div class="alert alert-info small"><i class="bi bi-journal-bookmark"></i> Inicia sesión para ver la lección. Al entrar te llevamos directo a ella.</div>
+          <?php endif; ?>
           <?php if ((string) ($_GET['app_error'] ?? '') === 'sesion_expirada'): ?>
             <div class="alert alert-warning">El acceso desde Google expiró o ya fue utilizado. Inténtalo nuevamente desde la app.</div>
           <?php elseif ($flujoGoogleApp): ?>

@@ -3,6 +3,12 @@
 Un renglón por cambio, del más reciente al más antiguo. Hora del centro de México.
 Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ subido · — no subido).
 
+## 2026-12-12
+
+| Hora | Cambio | Pruebas | Producción |
+|---|---|---|---|
+| 11:08 | Lección: una liga directa sin sesión ya no rebota al curso/evento; pide iniciar sesión («Inicia sesión para ver la lección…») y al entrar regresa a esa misma lección, también los admins (c5340f0) | ✅ | — |
+
 ## 2026-12-11
 
 | Hora | Cambio | Pruebas | Producción |

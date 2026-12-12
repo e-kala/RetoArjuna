@@ -63,7 +63,7 @@ function app_android_abre_externos(): bool
  *   - la app vieja muestra el aviso «Hay una versión nueva» (content/navbar.php),
  *   - backend/app_actualizacion.php manda UNA push a cada dispositivo con versión anterior.
  */
-if (!defined('APP_ANDROID_VERSION')) define('APP_ANDROID_VERSION', '1.3');
+if (!defined('APP_ANDROID_VERSION')) define('APP_ANDROID_VERSION', '1.4');
 
 /** Versión de la app que hace la petición; null si no es la app. La 1.0 no la manda en el UA. */
 function app_android_version(): ?string

@@ -127,6 +127,9 @@ function pf_salir_de_inicio_viejo(): void
       case 'tienda':
         include 'content/tienda_catalogo.php';
         break;
+      case 'tutorial_wizard':
+        include 'content/tutorial_wizard.php';
+        break;
       case 'app':
         include 'content/app_android.php';
         break;

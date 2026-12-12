@@ -12,7 +12,7 @@ $pfQuizzesContenido=quiz_dinamico_de_contenido($conn,$pfTipoQuiz,$pfContenidoQui
 ?>
 <?php if($pfQuizzesContenido):?>
 <div class="card border-0 shadow-sm p-3 mb-4" id="pfWizardTarjeta">
-  <strong class="mb-2 d-block">🧭 Wizard de esta lección</strong>
+  <div class="d-flex justify-content-between align-items-baseline gap-2 mb-2"><strong>🧭 Wizard de esta lección</strong><a class="small text-muted" href="?action=tutorial_wizard">¿Cómo funciona?</a></div>
   <?php foreach($pfQuizzesContenido as $pfQuiz):?>
     <div class="d-flex justify-content-between align-items-center gap-2 py-1">
       <div><?=htmlspecialchars($pfQuiz['titulo'])?><?php if($pfQuiz['descripcion']):?><div class="small text-muted"><?=htmlspecialchars(mb_strimwidth($pfQuiz['descripcion'],0,120,'…'))?></div><?php endif;?></div>

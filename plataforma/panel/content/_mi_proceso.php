@@ -534,7 +534,7 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
     <div>
       <div class="pf-mp-kicker">Mi espacio</div>
       <h1 class="h2 fw-bold mt-1 mb-2">Mi Proceso</h1>
-      <p class="text-muted mb-4">Los cambios en los que estás trabajando y las acciones disponibles para participar.</p>
+      <p class="text-muted mb-4">Los cambios en los que estás trabajando y las acciones disponibles para participar. <a class="text-nowrap" href="<?= $mpH(BASE_URL . '/index.php?action=tutorial_wizard') ?>"><i class="bi bi-question-circle"></i> Cómo usar el Wizard</a></p>
     </div>
     <span class="badge rounded-pill text-bg-light border fs-6 fw-semibold mt-2"><?= $nActivos ?> <?= $nActivos === 1 ? 'cambio activo' : 'cambios activos' ?></span>
   </div>

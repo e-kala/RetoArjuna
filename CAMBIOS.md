@@ -7,13 +7,13 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
-| 11:08 | Lección: una liga directa sin sesión ya no rebota al curso/evento; pide iniciar sesión («Inicia sesión para ver la lección…») y al entrar regresa a esa misma lección, también los admins (c5340f0) | ✅ | — |
+| 11:08 | Lección: una liga directa sin sesión ya no rebota al curso/evento; pide iniciar sesión («Inicia sesión para ver la lección…») y al entrar regresa a esa misma lección, también los admins (c5340f0) | ✅ | ✅ |
 
 ## 2026-12-11
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
-| 14:58 | Foro: botón «Compartir» en el tema y en cada respuesta; con menú nativo de compartir si el navegador lo tiene, si no (app) copia el enlace y dice «Enlace copiado» (ce7b67d) | ✅ | — |
+| 14:58 | Foro: botón «Compartir» en el tema y en cada respuesta; con menú nativo de compartir si el navegador lo tiene, si no (app) copia el enlace y dice «Enlace copiado» (ce7b67d) | ✅ | ✅ |
 
 ## 2026-12-10
 

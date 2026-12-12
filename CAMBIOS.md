@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 11:32 | Tutorial «Cómo usar el Wizard» (index.php?action=tutorial_wizard), con 12 capturas reales del celular; enlace «¿Cómo funciona?» en la tarjeta del Wizard y «Cómo usar el Wizard» en Mi proceso (319ffa1) | ✅ | — |
 | 11:08 | Lección: una liga directa sin sesión ya no rebota al curso/evento; pide iniciar sesión («Inicia sesión para ver la lección…») y al entrar regresa a esa misma lección, también los admins (c5340f0) | ✅ | ✅ |
 
 ## 2026-12-11

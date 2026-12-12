@@ -216,7 +216,9 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
             <h1 class="pf-mp-titulo-detalle my-2"><?= $mpH($p['cambio']) ?></h1>
             <div class="d-flex flex-wrap align-items-center gap-2 small">
               <span class="text-muted">Proceso: <span data-mp-estado-texto="<?= (int) $p['id'] ?>"><?= $mpH(wizard_procesos_etiqueta('estado_todos', $p['estado'])) ?></span> · <?= $nAcciones ?> <?= $nAcciones === 1 ? 'acción contemplada' : 'acciones contempladas' ?></span>
-              <?php if (empty($p['confirmado_at'])): ?><span class="badge text-bg-warning">Por confirmar</span><?php endif; ?>
+              <?php // Antes decía «Por confirmar» (confirmado_at vacío). A pedido de un admin
+              // (2026-12-12) la etiqueta amarilla solo marca que ya hay un «para qué».
+              if (trim((string) $p['motivacion']) !== ''): ?><span class="badge text-bg-warning"><i class="bi bi-check2" aria-hidden="true"></i> Con para qué</span><?php endif; ?>
             </div>
           </div>
           <div class="d-flex flex-column align-items-stretch gap-2 flex-shrink-0">
@@ -587,7 +589,9 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
               <span class="pf-mp-estado-chip" data-mp-estado-chip="<?= $id ?>" data-estado="<?= $mpH($p['estado']) ?>"><?= $mpH(wizard_procesos_etiqueta('estado_todos', $p['estado'])) ?></span>
               <span class="text-muted text-nowrap"><?= $mpH($mpAcciones($p)) ?></span>
               <?php if ($paraQue !== ''): ?><span class="text-muted" aria-hidden="true">·</span><span class="text-muted pf-mp-para-que-corto" title="<?= $mpH($p['motivacion']) ?>"><?= $mpH(mb_strimwidth($paraQue, 0, 70, '…')) ?></span><?php endif; ?>
-              <?php if (empty($p['confirmado_at'])): ?><span class="badge text-bg-warning">Por confirmar</span><?php endif; ?>
+              <?php // Antes decía «Por confirmar» (confirmado_at vacío). A pedido de un admin
+              // (2026-12-12) la etiqueta amarilla solo marca que ya hay un «para qué».
+              if (trim((string) $p['motivacion']) !== ''): ?><span class="badge text-bg-warning"><i class="bi bi-check2" aria-hidden="true"></i> Con para qué</span><?php endif; ?>
             </div>
           </div>
           <div class="d-flex flex-shrink-0 align-items-center gap-1">

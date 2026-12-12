@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 13:55 | Mi proceso: la etiqueta amarilla «Por confirmar» se cambió por «✓ Con para qué», que solo aparece si el cambio ya tiene para qué; sin para qué no sale etiqueta (pedido de admin) (627e746) | ✅ | ✅ |
 | 12:10 | arjuna.mx/foro/… (copia vieja del foro que daba error 500) ahora redirige al foro actual /plataforma/foro/…, conservando la ruta y los parámetros (bc5a6fd) | ✅ | ✅ |
 | 11:59 | App Android 1.4: las ligas de arjuna.mx (index.php, foro, panel) tocadas en WhatsApp/correo abren la app si está instalada (App Links + .well-known/assetlinks.json); descarga y login con Google siguen en el navegador; WebView a pantalla completa. Aviso de actualización automático (e8ce5af, 0fa74ac) | ✅ | ✅ |
 | 11:32 | Tutorial «Cómo usar el Wizard» (index.php?action=tutorial_wizard), con 12 capturas reales del celular; enlace «¿Cómo funciona?» en la tarjeta del Wizard y «Cómo usar el Wizard» en Mi proceso (319ffa1) | ✅ | ✅ |

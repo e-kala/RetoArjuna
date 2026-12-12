@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "mx.arjuna.miapp",
+      "sha256_cert_fingerprints": ["C0:AB:64:22:76:BD:4C:08:2B:56:52:99:66:35:47:3D:F8:C1:E7:C3:10:92:18:CD:0D:8E:1A:BF:8C:5D:94:7A"]
+    }
+  }
+]

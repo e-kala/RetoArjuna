@@ -51,6 +51,10 @@ RewriteCond %{HTTP_HOST} ^www\.arjuna\.mx$ [NC,OR]
 RewriteCond %{HTTP_HOST} (^|\.)retoarjuna\.(org|com|mx)$ [NC]
 RewriteRule ^(.*)$ https://arjuna.mx/$1 [R=301,L]
 RewriteRule ^sitemap\.xml$ plataforma/sitemap.php [L]
+# /foro/ (sin /plataforma) era una copia vieja del foro que daba error 500
+# (2026-12-12). Toda liga vieja se manda al foro actual, conservando la ruta y
+# los parámetros: /foro/tema.php?id=5 → /plataforma/foro/tema.php?id=5.
+RewriteRule ^foro(/.*)?$ /plataforma/foro$1 [R=301,L]
 </IfModule>
 
 # BEGIN WordPress

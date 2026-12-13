@@ -3,6 +3,12 @@
 Un renglón por cambio, del más reciente al más antiguo. Hora del centro de México.
 Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ subido · — no subido).
 
+## 2026-12-13
+
+| Hora | Cambio | Pruebas | Producción |
+|---|---|---|---|
+| 05:38 | Wizard: «Salir y guardar» ya no manda a una página inexistente con código de error (E-261212-98C5/WCBA/B0D9); ahora va a Mi proceso con aviso «Tu avance quedó guardado», y dentro de una lección solo cierra el panel (3fcb831) | ✅ | ✅ |
+
 ## 2026-12-12
 
 | Hora | Cambio | Pruebas | Producción |

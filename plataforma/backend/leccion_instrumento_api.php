@@ -25,8 +25,9 @@ $usuarioId = (int) $_SESSION['usuario_perfil_id'];
 $usuario = ['id' => $usuarioId, 'rol' => (string) ($usuarioSesion['rol'] ?? '')];
 $leccionId = (int) ($_POST['leccion_id'] ?? 0);
 $accion = (string) ($_POST['accion'] ?? 'estado');
+$revisionSolicitada = isset($_POST['revision_cambio']);
 
-if ($leccionId <= 0 || !leccion_instrumento_usuario_puede($conn, $leccionId, $usuario)) {
+if ($leccionId <= 0 || !leccion_instrumento_usuario_puede($conn, $leccionId, $usuario, !$revisionSolicitada)) {
     leccion_instrumento_responder(['success' => false, 'message' => 'No tienes acceso a este instrumento.'], 403);
 }
 
@@ -37,6 +38,54 @@ if (!$instrumento || !$instrumento['activo']) {
 $documento = $instrumento['documento'];
 
 try {
+    if ($revisionSolicitada) {
+        $procesoId = (int) $_POST['revision_cambio'];
+        $revision = $procesoId > 0 ? leccion_instrumento_revision_para_que($conn, $instrumento, $usuarioId, $procesoId) : null;
+        if (!$revision) {
+            leccion_instrumento_responder(['success' => false, 'message' => 'El paso del para qué no está disponible para este cambio.'], 404);
+        }
+
+        if ($accion === 'guardar') {
+            $pagina = $revision['documento']['paginas'][$revision['indice']];
+            $clave = $revision['campo'];
+            $entrada = json_decode((string) ($_POST['valores'] ?? ''), true);
+            if (($_POST['direccion'] ?? '') !== 'guardar' || ($_POST['pagina_key'] ?? '') !== $pagina['key']
+                || !is_array($entrada) || !array_key_exists($clave, $entrada) || !is_string($entrada[$clave])) {
+                leccion_instrumento_responder(['success' => false, 'message' => 'La pregunta cambió. Abre de nuevo el Wizard.'], 409);
+            }
+            $pagina['campos'] = array_values(array_filter($pagina['campos'], static fn($campo) => $campo['key'] === $clave));
+            [$limpios, $errores] = leccion_instrumento_validar_pagina($pagina, [$clave => $entrada[$clave]], $revision['valores'], true);
+            if ($errores) {
+                leccion_instrumento_responder(['success' => false, 'message' => 'Revisa el campo marcado.', 'errores' => $errores], 422);
+            }
+            $paraQue = mb_substr((string) $limpios[$clave], 0, 2000);
+            $conn->begin_transaction();
+            try {
+                $stmt = $conn->prepare("UPDATE usuario_wizard_procesos SET motivacion=?, updated_at=NOW()
+                    WHERE id=? AND usuario_id=? AND estado<>'archivado' AND BINARY COALESCE(motivacion, '')<>BINARY ?");
+                $stmt->bind_param('siis', $paraQue, $procesoId, $usuarioId, $paraQue);
+                $stmt->execute();
+                $actualizado = $stmt->affected_rows === 1;
+                $stmt->close();
+                if ($actualizado) {
+                    wizard_procesos_registrar($conn, $procesoId, $usuarioId, 'Se actualizó el para qué en el instrumento «' . $documento['titulo'] . '».');
+                }
+                $conn->commit();
+            } catch (Throwable $e) {
+                $conn->rollback();
+                throw $e;
+            }
+            $revision = leccion_instrumento_revision_para_que($conn, $instrumento, $usuarioId, $procesoId);
+            if (!$revision) leccion_instrumento_responder(['success' => false, 'message' => 'El paso del para qué no está disponible para este cambio.'], 409);
+        } elseif ($accion !== 'estado') {
+            leccion_instrumento_responder(['success' => false, 'message' => 'Acción no disponible en esta revisión.'], 400);
+        }
+
+        $respuesta = leccion_instrumento_estado_para_cliente($conn, $instrumento, $usuarioId, $revision);
+        $respuesta['revision_cambio'] = leccion_instrumento_mp_cliente($revision['proceso']);
+        leccion_instrumento_responder($respuesta);
+    }
+
     if ($accion === 'estado') {
         leccion_instrumento_responder(leccion_instrumento_estado_para_cliente($conn, $instrumento, $usuarioId));
     }

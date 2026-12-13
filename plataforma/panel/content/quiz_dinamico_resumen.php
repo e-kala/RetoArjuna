@@ -1,6 +1,9 @@
 <?php
 require_once __DIR__ . '/../../backend/quiz_dinamico.php';
 require_once __DIR__ . '/../../backend/wizard_procesos.php';
+// Mi proceso consulta columnas nuevas (pregunta_para_que_id, proceso_id): se
+// aseguran aquí por si nadie ha abierto todavía un Wizard tras el despliegue.
+quiz_dinamico_asegurar_esquema($conn);
 $usuarioPerfilId = (int) $_SESSION['usuario_perfil_id'];
 $misSesionesQuiz = quiz_dinamico_sesiones_usuario($conn, $usuarioPerfilId, 30);
 $sesionDetalleQuiz = (int) ($_GET['sesion'] ?? 0) ? quiz_dinamico_sesion_detalle($conn, (int) $_GET['sesion'], $usuarioPerfilId) : [];
@@ -14,12 +17,15 @@ $vistaMiProcesoPrincipal = !$sesionDetalleQuiz && empty($_GET['cambio']) && trim
   <div class="card border-0 shadow-sm p-4 mb-4">
     <div class="d-flex justify-content-between align-items-start mb-2">
       <h2 class="h5 mb-0"><?= htmlspecialchars($sesionDetalleQuiz['quiz_titulo']) ?></h2>
-      <a href="?action=mis_quizzes" class="btn btn-sm btn-outline-secondary">← Volver al listado</a>
+      <a href="?action=mis_quizzes#mpMisWizards" class="btn btn-sm btn-outline-secondary">← Mis Wizards</a>
     </div>
     <p class="text-muted small">
       <?= htmlspecialchars(date('d/m/Y H:i', strtotime($sesionDetalleQuiz['iniciada_at']))) ?>
       — <span class="badge <?= $sesionDetalleQuiz['estado'] === 'completada' ? 'bg-success' : 'bg-secondary' ?>"><?= htmlspecialchars($sesionDetalleQuiz['estado']) ?></span>
     </p>
+    <?php if (!empty($sesionDetalleQuiz['para_que_guardado']) && ($cambioSesion = quiz_dinamico_cambio_propio($conn, $usuarioPerfilId, (int) $sesionDetalleQuiz['proceso_id']))): ?>
+      <p class="small">Para qué vinculado a <a href="?action=mis_quizzes&amp;cambio=<?= (int) $cambioSesion['id'] ?>#mpParaQue"><?= htmlspecialchars($cambioSesion['cambio']) ?></a>.</p>
+    <?php endif; ?>
     <?php if(!empty($sesionDetalleQuiz['ia_resumen'])):?><div class="alert alert-primary"><strong>Resumen:</strong><br><?=nl2br(htmlspecialchars((string)$sesionDetalleQuiz['ia_resumen']))?></div><?php endif;?>
     <div class="list-group">
       <?php foreach ($sesionDetalleQuiz['respuestas'] as $r): ?>
@@ -37,7 +43,7 @@ $vistaMiProcesoPrincipal = !$sesionDetalleQuiz && empty($_GET['cambio']) && trim
 <?php else: ?>
 <?php include __DIR__ . '/_mi_proceso.php'; ?>
 <?php if ($vistaMiProcesoPrincipal): ?>
-<section class="mt-5 pt-4 border-top">
+<section class="mt-5 pt-4 border-top" id="mpMisWizards" style="scroll-margin-top:7rem">
   <h2 class="h5 fw-bold mb-3">Mis Wizards</h2>
 <?php if ($perfilWizard): ?>
   <div class="card border-0 shadow-sm p-4 mb-4">

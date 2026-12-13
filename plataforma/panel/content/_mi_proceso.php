@@ -26,6 +26,12 @@ $mpSatisfaccion = static function (string $area) use ($mpAreasValoradas): ?strin
 };
 $mpUrlArea = static fn(string $area) => $mpBase . '&area=' . rawurlencode($area);
 $mpUrlCambio = static fn(int $id, bool $desdeArea = false) => $mpBase . '&cambio=' . $id . ($desdeArea ? '&desde=area' : '');
+$mpFuenteParaQue = static function (array $proceso): ?array {
+    foreach ($proceso['fuentes'] as $fuente) {
+        if (!empty($fuente['aporto_para_que']) && !empty($fuente['completada_at'])) return $fuente;
+    }
+    return null;
+};
 $mpAcciones = static function (array $p): string {
     $n = count(array_filter($p['acciones'], static fn($a) => $a['estado'] !== 'descartada'));
     return $n . ($n === 1 ? ' acción contemplada' : ' acciones contempladas');
@@ -192,6 +198,10 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
 <?php elseif ($mpCambio):
   /* ------------------------------ DETALLE ------------------------------ */
   $p = $mpCambio;
+  require_once __DIR__ . '/../../backend/leccion_instrumento.php';
+  $mpUsuario = current_user();
+  $mpWizardsParaQue = $mpUsuario ? leccion_instrumento_enlaces_para_que($conn, $mpUsuario, (int) $p['id']) : [];
+  if ($mpUsuario) $mpWizardsParaQue = array_merge($mpWizardsParaQue, quiz_dinamico_enlaces_para_que($conn, $mpUsuario, (int) $p['id']));
   $historial = wizard_procesos_historial($conn, (int) $p['id'], $usuarioPerfilId);
   $agenda = array_slice(array_values(array_filter(wizard_procesos_acciones_programadas([$p]), static fn($a) => $a['fecha'] >= date('Y-m-d') && $a['estado'] !== 'realizada')), 0, 4);
   $nAcciones = count(array_filter($p['acciones'], static fn($a) => $a['estado'] !== 'descartada'));
@@ -260,6 +270,16 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
               <p class="small text-muted mb-0 mt-2">Aún no has nombrado el para qué de este cambio.</p>
             <?php endif; ?>
           </div>
+          <?php if ($fuenteParaQue = $mpFuenteParaQue($p)): ?>
+            <a class="small d-inline-block mt-2" href="<?= $mpBase ?>&amp;sesion=<?= (int) $fuenteParaQue['sesion_id'] ?>">Ver el Wizard de este para qué</a>
+          <?php endif; ?>
+          <?php if ($mpWizardsParaQue): ?>
+            <div class="d-flex flex-wrap gap-2 mt-3">
+              <?php foreach ($mpWizardsParaQue as $wizard): ?>
+                <a class="btn btn-sm btn-outline-primary" href="<?= $mpH($wizard['url']) ?>">Abrir Wizard: <?= $mpH($wizard['titulo']) ?></a>
+              <?php endforeach; ?>
+            </div>
+          <?php endif; ?>
           <form class="pf-mp-form mt-2" data-operacion="actualizar_para_que" data-mp-para-que-form hidden>
             <input type="hidden" name="proceso_id" value="<?= (int) $p['id'] ?>">
             <textarea class="form-control" name="motivacion" rows="3" maxlength="2000" aria-label="Para qué quiero este cambio"><?= $mpH($p['motivacion']) ?></textarea>
@@ -547,6 +567,7 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
       <p class="text-muted small mb-0">Abre un cambio para ver su detalle, o usa <i class="bi bi-sliders" aria-hidden="true"></i> para valorarlo rápido.</p>
     </div>
     <div class="d-flex gap-2 flex-wrap">
+      <?php if (!empty($misSesionesQuiz)): ?><a class="btn btn-outline-secondary" href="#mpMisWizards">Mis Wizards</a><?php endif; ?>
       <a class="btn btn-outline-secondary" href="<?= $mpBase ?>&amp;vista=calendario"><i class="bi bi-calendar3" aria-hidden="true"></i> Calendario</a>
       <button class="btn btn-primary" type="button" data-bs-toggle="collapse" data-bs-target="#mpNuevo" aria-expanded="false" aria-controls="mpNuevo">+ Añadir cambio</button>
     </div>
@@ -593,6 +614,9 @@ $mpCampoArea = static function (string $actual, string $idBase) use ($mpH): stri
               // (2026-12-12) la etiqueta amarilla solo marca que ya hay un «para qué».
               if (trim((string) $p['motivacion']) !== ''): ?><span class="badge text-bg-warning"><i class="bi bi-check2" aria-hidden="true"></i> Con para qué</span><?php endif; ?>
             </div>
+            <?php if ($fuenteParaQue = $mpFuenteParaQue($p)): ?>
+              <a class="small d-inline-block mt-2" href="<?= $mpBase ?>&amp;sesion=<?= (int) $fuenteParaQue['sesion_id'] ?>">Wizard completado: <?= $mpH($fuenteParaQue['wizard_titulo']) ?></a>
+            <?php endif; ?>
           </div>
           <div class="d-flex flex-shrink-0 align-items-center gap-1">
             <button class="pf-mp-icono" type="button" data-bs-toggle="collapse" data-bs-target="#mpRapido<?= $id ?>" aria-expanded="false" aria-controls="mpRapido<?= $id ?>" aria-label="Acciones rápidas para <?= $mpH($p['cambio']) ?>" title="Acciones rápidas"><i class="bi bi-sliders" aria-hidden="true"></i></button>

@@ -13,6 +13,14 @@ if (!is_logged_in()) {
 $sesionId = (int)($_POST['sesion_id'] ?? 0);
 $usuarioId = (int)$_SESSION['usuario_perfil_id'];
 try {
+    $stmt = $conn->prepare('SELECT quiz_id,proceso_id FROM quiz_dinamico_sesiones WHERE id=? AND usuario_id=?');
+    $stmt->bind_param('ii', $sesionId, $usuarioId);
+    $stmt->execute();
+    $sesion = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if (!empty($sesion['proceso_id']) && !quiz_dinamico_acceso_cambio($conn, (int) $sesion['quiz_id'], current_user())) {
+        throw new DomainException('Ya no tienes acceso a este Wizard.');
+    }
     $preguntaAnteriorId = quiz_dinamico_regresar_una_pregunta($conn, $sesionId, $usuarioId);
     echo json_encode(['success' => true, 'pregunta_id' => $preguntaAnteriorId]);
 } catch (Throwable $e) {

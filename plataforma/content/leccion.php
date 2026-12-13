@@ -667,8 +667,12 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
             // Instrumento interactivo: solo si está activo y el usuario tiene acceso
             // (o es vista previa/demo). Sin sesión se muestra el aviso de login.
             $instrumentoLeccion = leccion_instrumento_obtener_por_leccion($conn, (int) $leccionId);
+            $enlaceInstrumento = ($_GET['instrumento'] ?? '') === '1';
+            $revisionInstrumento = $enlaceInstrumento && isset($_GET['cambio']) ? (int) $_GET['cambio'] : null;
             if ($instrumentoLeccion && $instrumentoLeccion['activo'] && ($tieneAcceso || $esDemo)) {
                 include __DIR__ . '/_leccion_instrumento.php';
+            } elseif ($enlaceInstrumento) {
+                echo '<p id="pfInstrumento" class="alert alert-secondary mt-4">El Wizard de esta lección o sesión no está disponible.</p>';
             }
             ?>
 

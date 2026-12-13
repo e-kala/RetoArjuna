@@ -265,12 +265,14 @@ function wizard_procesos_usuario(mysqli $conn, int $usuarioId, bool $incluirArch
     $acciones = $conn->query("SELECT * FROM usuario_wizard_acciones WHERE proceso_id IN ($lista) ORDER BY FIELD(estado,'en_progreso','pendiente','en_consideracion','realizada','descartada'), updated_at DESC, id DESC")->fetch_all(MYSQLI_ASSOC);
     $porProceso = [];
     foreach ($acciones as $accion) $porProceso[(int)$accion['proceso_id']][] = $accion;
-    $fuentes = $conn->query("SELECT DISTINCT f.proceso_id,f.sesion_id,q.titulo AS wizard_titulo,s.iniciada_at
+    $fuentes = $conn->query("SELECT f.proceso_id,f.sesion_id,q.titulo AS wizard_titulo,s.iniciada_at,s.completada_at,
+        MAX(f.aporte='motivacion') AS aporto_para_que
       FROM usuario_wizard_fuentes f
       JOIN quiz_dinamico_sesiones s ON s.id=f.sesion_id
       JOIN quiz_dinamico q ON q.id=s.quiz_id
       WHERE f.proceso_id IN ($lista)
-      ORDER BY s.iniciada_at DESC")->fetch_all(MYSQLI_ASSOC);
+      GROUP BY f.proceso_id,f.sesion_id,q.titulo,s.iniciada_at,s.completada_at
+      ORDER BY COALESCE(s.completada_at,s.iniciada_at) DESC,f.sesion_id DESC")->fetch_all(MYSQLI_ASSOC);
     $fuentesPorProceso = [];
     foreach ($fuentes as $fuente) $fuentesPorProceso[(int)$fuente['proceso_id']][] = $fuente;
     foreach ($procesos as &$proceso) {
@@ -336,10 +338,15 @@ function wizard_procesos_importar_resultado(mysqli $conn, int $usuarioId, int $s
         $normalArea = wizard_procesos_normalizar($area);
         $normalCambio = wizard_procesos_normalizar($cambio);
         $procesoId = 0;
+        // La IA puede señalar un cambio ya registrado por su id (antes solo se
+        // comparaba el texto y, si la IA omitía el cambio existente, la sesión
+        // no dejaba ningún rastro en Mi proceso).
+        $idExistente = (int)($dato['proceso_id_existente'] ?? 0);
         foreach (wizard_procesos_usuario($conn, $usuarioId, true) as $existente) {
             if ($existente['estado'] === 'archivado') continue;
-            if (wizard_procesos_normalizar((string)$existente['area']) === $normalArea
-                && wizard_procesos_normalizar((string)$existente['cambio']) === $normalCambio) {
+            if (($idExistente > 0 && (int)$existente['id'] === $idExistente)
+                || (wizard_procesos_normalizar((string)$existente['area']) === $normalArea
+                && wizard_procesos_normalizar((string)$existente['cambio']) === $normalCambio)) {
                 $procesoId = (int)$existente['id'];
                 if ($motivacion !== '' && trim((string)$existente['motivacion']) === '') {
                     $up = $conn->prepare('UPDATE usuario_wizard_procesos SET motivacion=? WHERE id=? AND usuario_id=?');

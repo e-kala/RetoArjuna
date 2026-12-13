@@ -14,6 +14,7 @@
   var endpoint = raiz.dataset.endpoint;
   var csrf = raiz.dataset.csrf;
   var leccionId = raiz.dataset.leccionId;
+  var revisionCambio = raiz.dataset.revisionCambio;
   var base = raiz.dataset.base || '';
 
   var estado = null;      // última respuesta del servidor
@@ -34,6 +35,7 @@
     var cuerpo = new URLSearchParams();
     cuerpo.append('csrf_token', csrf);
     cuerpo.append('leccion_id', leccionId);
+    if (revisionCambio !== undefined) cuerpo.append('revision_cambio', revisionCambio);
     Object.keys(datos).forEach(function (k) { cuerpo.append(k, datos[k]); });
     return fetch(endpoint, {
       method: 'POST',
@@ -131,7 +133,8 @@
     }
 
     if (campo.mi_proceso_destino === 'para_que') {
-      var sinCambio = !(estado.cambio_activo && estado.cambio_activo.activo);
+      // En la revisión desde un cambio (revision_cambio) el cambio ya viene fijado.
+      var sinCambio = !estado.revision_cambio && !(estado.cambio_activo && estado.cambio_activo.activo);
       bloque.forEach(function (n) {
         if (n.matches && n.matches('textarea, input')) { n.disabled = sinCambio; if (sinCambio) n.placeholder = 'Primero elige o registra tu cambio.'; }
       });
@@ -341,7 +344,9 @@
     cont.textContent = '';
     valores = Object.assign({}, estado.valores || {});
 
-    cont.appendChild(el('div', { className: 'mb-3' }, [
+    if (estado.revision_cambio) {
+      cont.appendChild(el('p', { className: 'fw-semibold mb-3', text: 'Cambio: ' + estado.revision_cambio.cambio }));
+    } else cont.appendChild(el('div', { className: 'mb-3' }, [
       el('div', { className: 'small text-muted mb-1', text: 'Paso ' + estado.paso.actual + ' de ' + estado.paso.total }),
       el('div', { className: 'progress', style: 'height:6px' }, [
         el('div', { className: 'progress-bar', role: 'progressbar', style: 'width:' + Math.round(100 * estado.paso.actual / estado.paso.total) + '%' })
@@ -409,6 +414,12 @@
     }
     cont.appendChild(hoja);
 
+    if (estado.revision_cambio) {
+      cont.appendChild(el('button', {
+        type: 'button', className: 'btn btn-warning fw-semibold mt-3', text: 'Guardar para qué', dataset: { nav: 'guardar' }
+      }));
+      return;
+    }
     cont.appendChild(el('div', { className: 'd-flex justify-content-between gap-2 flex-wrap mt-3' }, [
       el('button', { type: 'button', className: 'btn btn-outline-secondary', text: '← Anterior', disabled: p.primera, dataset: { nav: 'anterior' } }),
       el('button', { type: 'button', className: 'btn btn-warning fw-semibold', text: p.ultima ? 'Terminar' : (detenido ? 'Continuar ▶' : 'Siguiente →'), dataset: { nav: 'avanzar' } })
@@ -528,6 +539,9 @@
         return;
       }
       avisarEstado('', false);
+      if (!location.hash && new URLSearchParams(location.search).get('instrumento') === '1') {
+        raiz.scrollIntoView({ block: 'start' });
+      }
       if (estado.sincronia && !sinc) iniciarSincronia(estado.sincronia);
     }).catch(function () {
       avisarEstado('No se pudo cargar. Revisa tu conexión e intenta de nuevo.', true);
@@ -614,6 +628,7 @@
   }
 
   function guardarDespues() {
+    if (revisionCambio !== undefined) return;
     clearTimeout(temporizador);
     temporizador = setTimeout(function () { guardar('guardar'); }, 800);
   }

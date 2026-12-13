@@ -970,10 +970,10 @@ function leccion_instrumento_guardar_estado(mysqli $conn, int $instrumentoId, in
 }
 
 /** Puede el usuario ver/usar el instrumento de esta lección (mismas reglas que la lección). */
-function leccion_instrumento_usuario_puede(mysqli $conn, int $leccionId, ?array $usuario): bool
+function leccion_instrumento_usuario_puede(mysqli $conn, int $leccionId, ?array $usuario, bool $permitirVistaAdmin = true): bool
 {
     if (!$usuario) return false;
-    if (($usuario['rol'] ?? '') === 'admin') return true;
+    if ($permitirVistaAdmin && ($usuario['rol'] ?? '') === 'admin') return true;
     $stmt = $conn->prepare('SELECT curso_id, evento_id, vista_previa, estado_publicacion FROM lecciones WHERE id = ?');
     $stmt->bind_param('i', $leccionId);
     $stmt->execute();
@@ -987,6 +987,61 @@ function leccion_instrumento_usuario_puede(mysqli $conn, int $leccionId, ?array 
     return usuario_esta_inscrito_evento((int) $usuario['id'], (int) $leccion['evento_id']);
 }
 
+function leccion_instrumento_url(int $leccionId, int $procesoId = 0): string
+{
+    $parametros = ['action' => 'leccion', 'id' => $leccionId, 'instrumento' => 1];
+    if ($procesoId > 0) $parametros['cambio'] = $procesoId;
+    return BASE_URL . '/index.php?' . http_build_query($parametros) . '#pfInstrumento';
+}
+
+/** Primera pregunta de para qué disponible en el documento y, si hay valores, en su rama. */
+function leccion_instrumento_paso_para_que(array $documento, ?array $valores = null): ?array
+{
+    foreach ($documento['paginas'] as $indice => $pagina) {
+        if ($valores !== null && !leccion_instrumento_cumple($pagina['condicion'], $valores)) continue;
+        foreach ($pagina['campos'] as $campo) {
+            if (($campo['mi_proceso_destino'] ?? '') !== 'para_que') continue;
+            if ($valores !== null && !leccion_instrumento_cumple($campo['condicion'], $valores)) continue;
+            return ['indice' => $indice, 'campo' => $campo['key']];
+        }
+    }
+    return null;
+}
+
+function leccion_instrumento_enlaces_para_que(mysqli $conn, array $usuario, int $procesoId): array
+{
+    leccion_instrumento_asegurar_esquema($conn);
+    $stmt = $conn->prepare("SELECT i.leccion_id, i.documento_json, l.titulo
+        FROM leccion_instrumentos i JOIN lecciones l ON l.id=i.leccion_id
+        LEFT JOIN leccion_instrumento_estado e ON e.instrumento_id=i.id AND e.usuario_id=?
+        WHERE i.activo=1 AND l.estado_publicacion='publicado' AND l.tipo_contenido<>'quiz'
+        ORDER BY IF(e.proceso_activo_id=? OR e.mi_proceso_proceso_id=?, 0, 1), l.titulo, l.id");
+    $stmt->bind_param('iii', $usuario['id'], $procesoId, $procesoId);
+    $stmt->execute();
+    $filas = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+    $enlaces = [];
+    foreach ($filas as $fila) {
+        $documento = json_decode($fila['documento_json'], true);
+        $leccionId = (int) $fila['leccion_id'];
+        if (!is_array($documento) || !leccion_instrumento_paso_para_que($documento)) continue;
+        if (!leccion_instrumento_usuario_puede($conn, $leccionId, $usuario, false)) continue;
+        $enlaces[] = ['titulo' => $documento['titulo'] ?: $fila['titulo'], 'url' => leccion_instrumento_url($leccionId, $procesoId)];
+    }
+    return $enlaces;
+}
+
+/** En la revisión se fija el cambio solicitado sin cambiar la selección ni el avance guardados. */
+function leccion_instrumento_revision_para_que(mysqli $conn, array $instrumento, int $usuarioId, int $procesoId): ?array
+{
+    $mp = leccion_instrumento_mp_contexto($conn, $instrumento, $usuarioId, ['proceso_activo_id' => $procesoId]);
+    if ((int) ($mp['activo']['id'] ?? 0) !== $procesoId) return null;
+    $valores = leccion_instrumento_valores_usuario($conn, $instrumento['id'], $usuarioId);
+    [$documento, $valores] = leccion_instrumento_aplicar_mp($instrumento['documento'], $valores, $mp);
+    $paso = leccion_instrumento_paso_para_que($documento, $valores);
+    return $paso ? $paso + ['documento' => $documento, 'valores' => $valores, 'proceso' => $mp['activo']] : null;
+}
+
 /* ---------------------------------------------------------------------------
  * Vista del estudiante
  * ------------------------------------------------------------------------- */
@@ -995,18 +1050,23 @@ function leccion_instrumento_usuario_puede(mysqli $conn, int $leccionId, ?array 
  * Estado completo para el cliente: página actual (con textos ya resueltos),
  * valores guardados, progreso y resumen para Mi proceso.
  */
-function leccion_instrumento_estado_para_cliente(mysqli $conn, array $instrumento, int $usuarioId): array
+function leccion_instrumento_estado_para_cliente(mysqli $conn, array $instrumento, int $usuarioId, ?array $revision = null): array
 {
-    $valores = leccion_instrumento_valores_usuario($conn, $instrumento['id'], $usuarioId);
-    $estado = leccion_instrumento_estado_usuario($conn, $instrumento['id'], $usuarioId);
-    $mp = leccion_instrumento_mp_contexto($conn, $instrumento, $usuarioId, $estado);
-    [$documento, $valores] = leccion_instrumento_aplicar_mp($instrumento['documento'], $valores, $mp);
+    $estado = $revision ? null : leccion_instrumento_estado_usuario($conn, $instrumento['id'], $usuarioId);
+    $mp = $revision ? null : leccion_instrumento_mp_contexto($conn, $instrumento, $usuarioId, $estado);
+    if ($revision) {
+        $documento = $revision['documento'];
+        $valores = $revision['valores'];
+    } else {
+        $valores = leccion_instrumento_valores_usuario($conn, $instrumento['id'], $usuarioId);
+        [$documento, $valores] = leccion_instrumento_aplicar_mp($instrumento['documento'], $valores, $mp);
+    }
     $visibles = leccion_instrumento_paginas_visibles($documento, $valores);
     if (!$visibles) {
         return ['success' => false, 'message' => 'Este instrumento no tiene páginas disponibles.'];
     }
 
-    $completado = $estado && $estado['completado_at'] !== null;
+    $completado = !$revision && $estado && $estado['completado_at'] !== null;
     $indiceActual = $visibles[0];
     if ($estado) {
         foreach ($documento['paginas'] as $indice => $pagina) {
@@ -1019,6 +1079,10 @@ function leccion_instrumento_estado_para_cliente(mysqli $conn, array $instrument
             }
         }
     }
+    if ($revision) {
+        $indiceActual = $revision['indice'];
+        $visibles = [$indiceActual];
+    }
     $posicion = array_search($indiceActual, $visibles, true);
 
     $respuesta = [
@@ -1027,13 +1091,13 @@ function leccion_instrumento_estado_para_cliente(mysqli $conn, array $instrument
         'estilo' => $documento['estilo'] ?? 'simple',
         'encabezado' => $documento['encabezado'] ?? '',
         'pie' => $documento['pie'] ?? '',
-        'sincronia' => leccion_instrumento_sincronia_cliente($documento),
+        'sincronia' => $revision ? null : leccion_instrumento_sincronia_cliente($documento),
         'completado' => $completado,
         'paso' => ['actual' => $posicion + 1, 'total' => count($visibles)],
         'pagina' => null,
         'valores' => [],
         'mi_proceso' => null,
-        'cambio_activo' => $mp['usa'] ? [
+        'cambio_activo' => !$revision && $mp['usa'] ? [
             'activo' => $mp['activo'] ? leccion_instrumento_mp_cliente($mp['activo']) : null,
             'acciones' => $mp['activo'] ? array_values(array_map(static fn($a) => [
                 'id' => (int) $a['id'], 'descripcion' => (string) $a['descripcion'], 'fecha' => wizard_procesos_fecha_accion($a),
@@ -1053,18 +1117,19 @@ function leccion_instrumento_estado_para_cliente(mysqli $conn, array $instrument
     $pagina = $documento['paginas'][$indiceActual];
     $campos = [];
     foreach ($pagina['campos'] as $campo) {
+        if ($revision && $campo['key'] !== $revision['campo']) continue;
         $campos[] = [
             'key' => $campo['key'],
             'tipo' => $campo['tipo'],
             'etiqueta' => leccion_instrumento_resolver_texto($campo['etiqueta'], $documento, $valores),
             'ayuda' => leccion_instrumento_resolver_texto($campo['ayuda'], $documento, $valores),
             'requerido' => $campo['requerido'],
-            'ocultar_etiqueta' => !empty($campo['ocultar_etiqueta']),
+            'ocultar_etiqueta' => !$revision && !empty($campo['ocultar_etiqueta']),
             'opciones' => $campo['opciones'],
             'min' => $campo['min'],
             'max' => $campo['max'],
             'inicio' => (int) ($campo['inicio'] ?? 1),
-            'condicion' => $campo['condicion'],
+            'condicion' => $revision ? null : $campo['condicion'],
             'mi_proceso_destino' => $campo['mi_proceso_destino'] ?? '',
         ];
         $respuesta['valores'][$campo['key']] = $valores[$campo['key']] ?? ($campo['tipo'] === 'lista_textos' ? [] : '');

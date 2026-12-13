@@ -403,6 +403,7 @@ function wizard_ia_procesar_sesion(mysqli $conn, int $sesionId, int $usuarioId):
             'procesos_cambio' => ['type' => 'array', 'items' => [
                 'type' => 'object',
                 'properties' => [
+                    'proceso_id_existente' => ['type' => 'integer'],
                     'area' => ['type' => 'string'],
                     'cambio' => ['type' => 'string'],
                     'motivacion' => ['type' => 'string'],
@@ -417,7 +418,7 @@ function wizard_ia_procesar_sesion(mysqli $conn, int $sesionId, int $usuarioId):
                         'additionalProperties' => false,
                     ]],
                 ],
-                'required' => ['area','cambio','motivacion','response_ids','acciones'],
+                'required' => ['proceso_id_existente','area','cambio','motivacion','response_ids','acciones'],
                 'additionalProperties' => false,
             ]],
         ],
@@ -427,9 +428,9 @@ function wizard_ia_procesar_sesion(mysqli $conn, int $sesionId, int $usuarioId):
     $payload = [
         'model' => (string) OPENAI_MODEL,
         'store' => false,
-        'max_output_tokens' => 1600,
+        'max_output_tokens' => 4000, // 1600 podía truncar el JSON (resumen + reformulaciones + procesos)
         'input' => [
-            ['role' => 'system', 'content' => 'Eres un asistente de reflexión educativa de Academia Arjuna. Respeta siempre reglas_globales_de_todos_los_wizards, que llega en el mensaje del usuario y aplica sin excepción a toda sesión de cualquier Wizard. Responde en español claro y cálido. Conserva siempre el significado y la voz del usuario: reformula solo para dar claridad, nunca inventes datos, logros ni motivaciones. No diagnostiques, no des tratamiento médico o psicológico y no presentes inferencias como hechos. Actualiza el perfil acumulado usando únicamente la evidencia entregada. Genera de 2 a 4 preguntas breves, personalizadas y accionables para futuros ejercicios. Extrae procesos de cambio solo cuando las respuestas indiquen con claridad un área y un cambio específico. Cada proceso y acción debe citar exclusivamente IDs de respuestas que lo sustenten. Si falta evidencia, devuelve procesos_cambio vacío. No dupliques un proceso ya registrado: en ese caso aporta únicamente acciones nuevas respaldadas.'],
+            ['role' => 'system', 'content' => 'Eres un asistente de reflexión educativa de Academia Arjuna. Respeta siempre reglas_globales_de_todos_los_wizards, que llega en el mensaje del usuario y aplica sin excepción a toda sesión de cualquier Wizard. Responde en español claro y cálido. Conserva siempre el significado y la voz del usuario: reformula solo para dar claridad, nunca inventes datos, logros ni motivaciones. No diagnostiques, no des tratamiento médico o psicológico y no presentes inferencias como hechos. Actualiza el perfil acumulado usando únicamente la evidencia entregada. Genera de 2 a 4 preguntas breves, personalizadas y accionables para futuros ejercicios. Extrae procesos de cambio cuando las respuestas indiquen un área y un cambio específico: si la persona nombró un cambio concreto, devuelve siempre al menos un proceso, aunque ya esté registrado. Cada proceso y acción debe citar exclusivamente IDs de respuestas que lo sustenten. Si de verdad no hay ningún cambio nombrado, devuelve procesos_cambio vacío. Si el cambio coincide con uno de procesos_de_cambio_ya_registrados, no lo omitas: devuélvelo con su proceso_id en proceso_id_existente (y su mismo área y cambio) junto con las acciones nuevas respaldadas; para un cambio nuevo usa proceso_id_existente = 0.'],
             ['role' => 'user', 'content' => json_encode($entrada, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)],
         ],
         'text' => ['format' => ['type' => 'json_schema', 'name' => 'wizard_resultado', 'strict' => true, 'schema' => $schema]],

@@ -20,7 +20,8 @@ if ($esPreview && !$esAdmin) {
     exit;
 }
 
-$stmt = $conn->prepare("SELECT id, ia_activa, pregunta_inicial_id FROM quiz_dinamico WHERE id = ? AND (estado = 'publicado' OR ?=1)");
+quiz_dinamico_asegurar_esquema($conn);
+$stmt = $conn->prepare("SELECT id, ia_activa, pregunta_inicial_id,pregunta_para_que_id FROM quiz_dinamico WHERE id = ? AND (estado = 'publicado' OR ?=1)");
 $previewValor = $esPreview ? 1 : 0;
 $stmt->bind_param('ii', $quizId, $previewValor);
 $stmt->execute();
@@ -35,10 +36,41 @@ if (empty($wizard['pregunta_inicial_id'])) {
     exit;
 }
 $consentimientoIa = ($_POST['consentimiento_ia'] ?? '') === '1';
+// «Editar mis respuestas»: parte de una sesión terminada; si ya se había
+// autorizado la IA en ella, no se vuelve a pedir.
+$sesionBase = null;
+$baseId = (int) ($_POST['base_sesion_id'] ?? 0);
+if ($baseId > 0) {
+    $sesionBase = quiz_dinamico_sesion_base_valida($conn, $baseId, $usuarioId, $quizId, $esPreview);
+    if (!$sesionBase) {
+        echo json_encode(['success' => false, 'message' => 'No encontramos esas respuestas para editarlas.']);
+        exit;
+    }
+    if (!empty($sesionBase['consentimiento_ia_at'])) $consentimientoIa = true;
+}
 if ((int) $wizard['ia_activa'] === 1 && !$consentimientoIa) {
     echo json_encode(['success' => false, 'message' => 'Necesitamos tu autorización para procesar este ejercicio con IA.']);
     exit;
 }
 
-$sesionId = quiz_dinamico_iniciar_sesion($conn, $usuarioId, $quizId, $consentimientoIa, $esPreview);
-echo json_encode(['success' => true, 'sesion_id' => $sesionId]);
+$procesoId = null;
+$activa = null;
+if (!$esPreview && !empty($wizard['pregunta_para_que_id'])) {
+    if (!quiz_dinamico_acceso_cambio($conn, $quizId, current_user())) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'Necesitas acceso a la lección o sesión de este Wizard.']);
+        exit;
+    }
+    $procesoId = filter_input(INPUT_POST, 'cambio_id', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if (!$procesoId || !quiz_dinamico_cambio_propio($conn, $usuarioId, $procesoId)) {
+        http_response_code(422);
+        echo json_encode(['success' => false, 'message' => 'Selecciona un cambio de tu Mi proceso antes de empezar.']);
+        exit;
+    }
+    $activa = quiz_dinamico_sesion_activa($conn, $quizId, $usuarioId, false, $procesoId);
+}
+// Editar siempre crea una sesión nueva: la página retoma la sesión en curso
+// más reciente, así que la edición queda por encima de un borrador a medias.
+if ($sesionBase) $activa = null;
+$sesionId = $activa['id'] ?? quiz_dinamico_iniciar_sesion($conn, $usuarioId, $quizId, $consentimientoIa, $esPreview, $procesoId, $sesionBase ? (int) $sesionBase['id'] : null);
+echo json_encode(['success' => true, 'sesion_id' => (int) $sesionId, 'cambio_id' => $procesoId]);

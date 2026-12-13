@@ -125,6 +125,11 @@ function quiz_dinamico_asegurar_esquema(mysqli $conn): void
     }
 
     $columnasNuevas = [
+        ['quiz_dinamico', 'pregunta_para_que_id', 'ALTER TABLE quiz_dinamico ADD COLUMN IF NOT EXISTS pregunta_para_que_id INT UNSIGNED DEFAULT NULL'],
+        ['quiz_dinamico_sesiones', 'proceso_id', 'ALTER TABLE quiz_dinamico_sesiones ADD COLUMN IF NOT EXISTS proceso_id INT UNSIGNED DEFAULT NULL'],
+        ['quiz_dinamico_sesiones', 'pregunta_para_que_id', 'ALTER TABLE quiz_dinamico_sesiones ADD COLUMN IF NOT EXISTS pregunta_para_que_id INT UNSIGNED DEFAULT NULL'],
+        // «Editar mis respuestas»: sesión terminada de la que se precargan las respuestas.
+        ['quiz_dinamico_sesiones', 'sesion_base_id', 'ALTER TABLE quiz_dinamico_sesiones ADD COLUMN IF NOT EXISTS sesion_base_id INT UNSIGNED DEFAULT NULL'],
         ['quiz_dinamico', 'ia_activa', "ALTER TABLE quiz_dinamico ADD COLUMN ia_activa TINYINT(1) NOT NULL DEFAULT 0 AFTER estado"],
         ['quiz_dinamico', 'ia_objetivo', "ALTER TABLE quiz_dinamico ADD COLUMN ia_objetivo TEXT DEFAULT NULL AFTER ia_activa"],
         ['quiz_dinamico', 'ia_reglas', "ALTER TABLE quiz_dinamico ADD COLUMN ia_reglas MEDIUMTEXT DEFAULT NULL AFTER ia_objetivo"],
@@ -191,6 +196,67 @@ function quiz_dinamico_de_contenido(mysqli $conn, string $tipo, int $contenidoId
     $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
     return $rows;
+}
+
+/** Los Wizards vinculados a un cambio conservan el acceso del contenido donde se publicaron. */
+function quiz_dinamico_acceso_cambio(mysqli $conn, int $quizId, array $usuario): bool
+{
+    require_once __DIR__ . '/leccion_instrumento.php';
+    $stmt = $conn->prepare("SELECT qc.tipo_contenido, qc.contenido_id FROM quiz_dinamico_contenidos qc
+        JOIN quiz_dinamico q ON q.id=qc.quiz_id AND q.estado='publicado' WHERE qc.quiz_id=?");
+    $stmt->bind_param('i', $quizId);
+    $stmt->execute();
+    $contenidos = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+    foreach ($contenidos as $contenido) {
+        $id = (int) $contenido['contenido_id'];
+        $acceso = match ($contenido['tipo_contenido']) {
+            'leccion' => leccion_instrumento_usuario_puede($conn, $id, $usuario, false),
+            'curso' => usuario_tiene_acceso_curso((int) $usuario['id'], $id),
+            'evento' => usuario_esta_inscrito_evento((int) $usuario['id'], $id),
+            default => false,
+        };
+        if ($acceso) return true;
+    }
+    return false;
+}
+
+function quiz_dinamico_cambio_propio(mysqli $conn, int $usuarioId, int $procesoId, bool $bloquear = false): ?array
+{
+    $sql = "SELECT id,cambio,area,motivacion FROM usuario_wizard_procesos WHERE id=? AND usuario_id=? AND estado<>'archivado'";
+    $stmt = $conn->prepare($sql . ($bloquear ? ' FOR UPDATE' : ''));
+    $stmt->bind_param('ii', $procesoId, $usuarioId);
+    $stmt->execute();
+    $cambio = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return $cambio;
+}
+
+/** Un borrador vinculado solo se reanuda para el mismo cambio. */
+function quiz_dinamico_sesion_activa(mysqli $conn, int $quizId, int $usuarioId, bool $preview, ?int $procesoId = null): ?array
+{
+    $esPreview = (int) $preview;
+    $stmt = $conn->prepare("SELECT s.id,s.pregunta_actual_id,s.proceso_id FROM quiz_dinamico_sesiones s
+        JOIN quiz_dinamico_preguntas p ON p.id=s.pregunta_actual_id AND p.quiz_id=s.quiz_id
+        WHERE s.usuario_id=? AND s.quiz_id=? AND s.estado='en_progreso' AND s.es_preview=?
+          AND s.proceso_id <=> ? ORDER BY s.id DESC LIMIT 1");
+    $stmt->bind_param('iiii', $usuarioId, $quizId, $esPreview, $procesoId);
+    $stmt->execute();
+    $sesion = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return $sesion;
+}
+
+function quiz_dinamico_enlaces_para_que(mysqli $conn, array $usuario, int $procesoId): array
+{
+    $enlaces = [];
+    $filas = $conn->query("SELECT id,titulo FROM quiz_dinamico WHERE estado='publicado' AND pregunta_para_que_id IS NOT NULL ORDER BY titulo");
+    foreach ($filas as $quiz) {
+        $id = (int) $quiz['id'];
+        if (!quiz_dinamico_acceso_cambio($conn, $id, $usuario)) continue;
+        $enlaces[] = ['titulo' => $quiz['titulo'], 'url' => BASE_URL . '/index.php?action=quiz_dinamico&id=' . $id . '&cambio=' . $procesoId];
+    }
+    return $enlaces;
 }
 
 function quiz_dinamico_preguntas(mysqli $conn, int $quizId): array
@@ -392,9 +458,9 @@ function quiz_dinamico_limpiar_previews(mysqli $conn, int $quizId, ?int $usuario
     $stmt->bind_param($tipos, ...$previews); $stmt->execute(); $stmt->close();
 }
 
-function quiz_dinamico_iniciar_sesion(mysqli $conn, int $usuarioId, int $quizId, bool $consentimientoIa = false, bool $esPreview = false): int
+function quiz_dinamico_iniciar_sesion(mysqli $conn, int $usuarioId, int $quizId, bool $consentimientoIa = false, bool $esPreview = false, ?int $procesoId = null, ?int $sesionBaseId = null): int
 {
-    $stmt = $conn->prepare('SELECT pregunta_inicial_id, ia_activa FROM quiz_dinamico WHERE id = ?');
+    $stmt = $conn->prepare('SELECT pregunta_inicial_id, ia_activa, pregunta_para_que_id FROM quiz_dinamico WHERE id = ?');
     $stmt->bind_param('i', $quizId);
     $stmt->execute();
     $configuracion = $stmt->get_result()->fetch_assoc() ?: [];
@@ -415,11 +481,18 @@ function quiz_dinamico_iniciar_sesion(mysqli $conn, int $usuarioId, int $quizId,
     $iaEstado = $iaActiva ? 'pendiente' : 'no_aplica';
     $consentimientoSql = ($iaActiva && $consentimientoIa) ? date('Y-m-d H:i:s') : null;
     $previewValor = $esPreview ? 1 : 0;
-    $stmt = $conn->prepare("INSERT INTO quiz_dinamico_sesiones (usuario_id, quiz_id, pregunta_actual_id, estado, es_preview, iniciada_at, consentimiento_ia_at, ia_estado) VALUES (?, ?, ?, 'en_progreso', ?, NOW(), ?, ?)");
-    $stmt->bind_param('iiiiss', $usuarioId, $quizId, $preguntaInicial, $previewValor, $consentimientoSql, $iaEstado);
+    $preguntaParaQue = $procesoId ? $configuracion['pregunta_para_que_id'] : null;
+    $stmt = $conn->prepare("INSERT INTO quiz_dinamico_sesiones (usuario_id, quiz_id, pregunta_actual_id, estado, es_preview, iniciada_at, consentimiento_ia_at, ia_estado, proceso_id, pregunta_para_que_id) VALUES (?, ?, ?, 'en_progreso', ?, NOW(), ?, ?, ?, ?)");
+    $stmt->bind_param('iiiissii', $usuarioId, $quizId, $preguntaInicial, $previewValor, $consentimientoSql, $iaEstado, $procesoId, $preguntaParaQue);
     $stmt->execute();
     $sesionId = $stmt->insert_id;
     $stmt->close();
+    if ($sesionBaseId) {
+        $stmt = $conn->prepare('UPDATE quiz_dinamico_sesiones SET sesion_base_id=? WHERE id=?');
+        $stmt->bind_param('ii', $sesionBaseId, $sesionId);
+        $stmt->execute();
+        $stmt->close();
+    }
     return $sesionId;
 }
 
@@ -432,6 +505,107 @@ function quiz_dinamico_responder(mysqli $conn, int $sesionId, int $preguntaId, ?
 {
     $siguienteId = quiz_dinamico_siguiente_predefinida($conn, $preguntaId, $opcionId);
     return quiz_dinamico_guardar_respuesta_y_avanzar($conn, $sesionId, $preguntaId, $opcionId, $texto, $siguienteId, $opcionIds);
+}
+
+/** Sesión terminada del mismo usuario y Wizard que puede servir de base para «Editar mis respuestas». */
+function quiz_dinamico_sesion_base_valida(mysqli $conn, int $sesionBaseId, int $usuarioId, int $quizId, bool $esPreview): ?array
+{
+    $preview = (int) $esPreview;
+    $stmt = $conn->prepare("SELECT id,consentimiento_ia_at,proceso_id FROM quiz_dinamico_sesiones
+        WHERE id=? AND usuario_id=? AND quiz_id=? AND estado='completada' AND es_preview=?");
+    $stmt->bind_param('iiii', $sesionBaseId, $usuarioId, $quizId, $preview);
+    $stmt->execute();
+    $sesion = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return $sesion ?: null;
+}
+
+/**
+ * Respuesta anterior a la misma pregunta en la sesión base. Las preguntas que
+ * la IA materializa tienen id nuevo en cada sesión: se emparejan por su
+ * pregunta de origen y, si no tienen, por el mismo enunciado. Las opciones se
+ * emparejan por texto por la misma razón.
+ * @return array{texto: ?string, opciones: int[]}|null
+ */
+function quiz_dinamico_respuesta_base(mysqli $conn, int $sesionBaseId, array $pregunta, array $opciones): ?array
+{
+    $origen = (int) ($pregunta['pregunta_origen_id'] ?: $pregunta['id']);
+    $stmt = $conn->prepare("SELECT r.texto_respuesta,r.opciones_json,o.texto AS opcion_texto
+        FROM quiz_dinamico_respuestas r
+        JOIN quiz_dinamico_preguntas p ON p.id=r.pregunta_id
+        LEFT JOIN quiz_dinamico_opciones o ON o.id=r.opcion_id
+        WHERE r.sesion_id=? AND (COALESCE(p.pregunta_origen_id,p.id)=? OR p.enunciado=?)
+        ORDER BY (COALESCE(p.pregunta_origen_id,p.id)=?) DESC, r.id DESC LIMIT 1");
+    $enunciado = (string) $pregunta['enunciado'];
+    $stmt->bind_param('iisi', $sesionBaseId, $origen, $enunciado, $origen);
+    $stmt->execute();
+    $fila = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if (!$fila) return null;
+    $textosElegidos = [];
+    if ($fila['opcion_texto'] !== null) $textosElegidos[] = (string) $fila['opcion_texto'];
+    foreach ((array) json_decode((string) $fila['opciones_json'], true) as $op) {
+        if (is_array($op) && isset($op['texto'])) $textosElegidos[] = (string) $op['texto'];
+    }
+    $ids = [];
+    foreach ($opciones as $op) {
+        if (in_array((string) $op['texto'], $textosElegidos, true)) $ids[] = (int) $op['id'];
+    }
+    return ['texto' => $fila['texto_respuesta'], 'opciones' => $ids];
+}
+
+/** El para qué se vuelca al completar, junto con su fuente y en la misma transacción. */
+function quiz_dinamico_responder_cambio(mysqli $conn, int $sesionId, int $usuarioId, int $preguntaId, ?int $opcionId, ?string $texto, array $opcionIds): ?int
+{
+    wizard_procesos_asegurar_esquema($conn);
+    $conn->begin_transaction();
+    try {
+        $stmt = $conn->prepare("SELECT s.proceso_id,s.pregunta_para_que_id,s.pregunta_actual_id,q.titulo
+            FROM quiz_dinamico_sesiones s JOIN quiz_dinamico q ON q.id=s.quiz_id
+            WHERE s.id=? AND s.usuario_id=? AND s.estado='en_progreso' AND s.es_preview=0 FOR UPDATE");
+        $stmt->bind_param('ii', $sesionId, $usuarioId);
+        $stmt->execute();
+        $sesion = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        if (!$sesion || (int) $sesion['pregunta_actual_id'] !== $preguntaId) {
+            throw new DomainException('Esta sesión ya no coincide con la pregunta actual.');
+        }
+        $procesoId = (int) $sesion['proceso_id'];
+        $cambio = quiz_dinamico_cambio_propio($conn, $usuarioId, $procesoId, true);
+        if (!$cambio) throw new DomainException('Este cambio ya no está disponible en Mi proceso.');
+        $preguntaParaQue = (int) $sesion['pregunta_para_que_id'];
+        if ($preguntaId === $preguntaParaQue && mb_strlen((string) $texto) > 2000) {
+            throw new DomainException('Escribe un para qué de hasta 2000 caracteres.');
+        }
+        $siguiente = quiz_dinamico_responder($conn, $sesionId, $preguntaId, $opcionId, $texto, $opcionIds);
+        if ($siguiente === null) {
+            $stmt = $conn->prepare('SELECT id,texto_respuesta FROM quiz_dinamico_respuestas WHERE sesion_id=? AND pregunta_id=? ORDER BY id DESC LIMIT 1');
+            $stmt->bind_param('ii', $sesionId, $preguntaParaQue);
+            $stmt->execute();
+            $respuesta = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+            $paraQue = trim((string) ($respuesta['texto_respuesta'] ?? ''));
+            if ($paraQue !== '') {
+                if ($paraQue !== (string) $cambio['motivacion']) {
+                    $stmt = $conn->prepare('UPDATE usuario_wizard_procesos SET motivacion=?,updated_at=NOW() WHERE id=? AND usuario_id=?');
+                    $stmt->bind_param('sii', $paraQue, $procesoId, $usuarioId);
+                    $stmt->execute();
+                    $stmt->close();
+                    wizard_procesos_registrar($conn, $procesoId, $usuarioId, 'Se actualizó el para qué en el Wizard «' . $sesion['titulo'] . '».');
+                }
+                $origen = hash('sha256', 'wizard-para-que:' . $sesionId . ':' . $procesoId);
+                $stmt = $conn->prepare("INSERT INTO usuario_wizard_fuentes(proceso_id,sesion_id,respuesta_id,aporte,origen_clave) VALUES (?,?,?,'motivacion',?)");
+                $stmt->bind_param('iiis', $procesoId, $sesionId, $respuesta['id'], $origen);
+                $stmt->execute();
+                $stmt->close();
+            }
+        }
+        $conn->commit();
+        return $siguiente;
+    } catch (Throwable $e) {
+        $conn->rollback();
+        throw $e;
+    }
 }
 
 /** Deshace el último paso de una sesión activa y devuelve la pregunta anterior. */
@@ -503,7 +677,10 @@ function quiz_dinamico_sesiones_usuario(mysqli $conn, int $usuarioId, int $limit
 
 function quiz_dinamico_sesion_detalle(mysqli $conn, int $sesionId, int $usuarioId): array
 {
-    $stmt = $conn->prepare('SELECT s.*, q.titulo AS quiz_titulo FROM quiz_dinamico_sesiones s JOIN quiz_dinamico q ON q.id = s.quiz_id WHERE s.id = ? AND s.usuario_id = ?');
+    $stmt = $conn->prepare("SELECT s.*, q.titulo AS quiz_titulo,
+        EXISTS (SELECT 1 FROM usuario_wizard_fuentes f WHERE f.sesion_id=s.id
+            AND f.proceso_id=s.proceso_id AND f.aporte='motivacion') AS para_que_guardado
+        FROM quiz_dinamico_sesiones s JOIN quiz_dinamico q ON q.id=s.quiz_id WHERE s.id=? AND s.usuario_id=?");
     $stmt->bind_param('ii', $sesionId, $usuarioId);
     $stmt->execute();
     $sesion = $stmt->get_result()->fetch_assoc();

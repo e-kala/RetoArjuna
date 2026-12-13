@@ -42,25 +42,47 @@ if (!$usuario) {
 }
 
 $usuarioId = (int) $usuario['id'];
+$requiereCambio = !$esVistaPrevia && !empty($quiz['pregunta_para_que_id']);
+$cambioId = $requiereCambio ? (int) ($_GET['cambio'] ?? 0) : 0;
+$cambioWizard = null;
+$opcionesCambio = [];
+if ($requiereCambio) {
+    if (!quiz_dinamico_acceso_cambio($conn, $quizId, $usuario)) {
+        echo '<p class="container mt-5 py-5">Necesitas acceso a la lección o sesión de este Wizard.</p>';
+        return;
+    }
+    if (isset($_GET['cambio'])) {
+        $cambioWizard = quiz_dinamico_cambio_propio($conn, $usuarioId, $cambioId);
+        if (!$cambioWizard) {
+            echo '<p class="container mt-5 py-5">Este cambio no está disponible en tu Mi proceso.</p>';
+            return;
+        }
+    } else {
+        $opcionesCambio = array_filter(wizard_procesos_usuario($conn, $usuarioId), static fn($p) => $p['estado'] === 'activo');
+    }
+}
 
-// Sesión en progreso más reciente de este usuario para este quiz (si hay
-// varias pestañas abiertas, se reusa la más reciente en vez de crear otra).
-$stmt = $conn->prepare("SELECT s.id, s.pregunta_actual_id FROM quiz_dinamico_sesiones s JOIN quiz_dinamico_preguntas p ON p.id=s.pregunta_actual_id AND p.quiz_id=s.quiz_id WHERE s.usuario_id = ? AND s.quiz_id = ? AND s.estado = 'en_progreso' AND s.es_preview=? ORDER BY s.id DESC LIMIT 1");
-$stmt->bind_param('iii', $usuarioId, $quizId, $previewValor);
-$stmt->execute();
-$sesionActiva = $stmt->get_result()->fetch_assoc();
-$stmt->close();
+$sesionActiva = (!$requiereCambio || $cambioWizard)
+    ? quiz_dinamico_sesion_activa($conn, $quizId, $usuarioId, $esVistaPrevia, $cambioId ?: null) : null;
 
 $sesionIdParam = (int) ($_GET['sesion'] ?? 0);
 $sesionCompletadaId = 0;
 if ($sesionIdParam) {
     $detalle = quiz_dinamico_sesion_detalle($conn, $sesionIdParam, $usuarioId);
-    if ($detalle && $detalle['estado'] === 'completada' && (int)($detalle['es_preview']??0) === $previewValor) {
+    if ($detalle && (int) $detalle['quiz_id'] === $quizId && $detalle['estado'] === 'completada'
+        && (int) ($detalle['es_preview'] ?? 0) === $previewValor
+        && (!$cambioId || (int) $detalle['proceso_id'] === $cambioId)) {
         $sesionCompletadaId = $sesionIdParam;
     }
 }
 ?>
 <div class="container" style="margin-top: 143px; margin-bottom: 60px; max-width:720px;">
+  <?php if ($cambioWizard && !$sesionCompletadaId): ?>
+    <p class="small mb-2"><strong>Cambio seleccionado:</strong> <?= htmlspecialchars($cambioWizard['cambio']) ?></p>
+    <?php if (!$embebido): ?>
+      <a class="btn btn-link btn-sm px-0 mb-2" href="<?= htmlspecialchars(BASE_URL) ?>/panel/dashboard.php?action=mis_quizzes&amp;cambio=<?= $cambioId ?>">← Volver a mi cambio</a>
+    <?php endif; ?>
+  <?php endif; ?>
   <?php if ($esVistaPrevia): ?>
     <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2">
       <span><strong>Vista previa de administrador.</strong> Puedes probar este Wizard sin publicarlo; esta sesión no aparecerá en historiales ni modificará tu perfil.</span>
@@ -68,8 +90,46 @@ if ($sesionIdParam) {
     </div>
   <?php endif; ?>
   <?php if ($sesionCompletadaId): ?>
-    <?php $detalle = quiz_dinamico_sesion_detalle($conn, $sesionCompletadaId, $usuarioId); ?>
     <h1 class="h4 mb-3">¡Terminaste "<?= htmlspecialchars($quiz['titulo']) ?>"!</h1>
+    <?php if (!empty($detalle['para_que_guardado'])): ?>
+      <?php $cambioGuardado = $cambioWizard ?? quiz_dinamico_cambio_propio($conn, $usuarioId, (int) $detalle['proceso_id']); ?>
+      <?php if ($cambioGuardado): ?>
+        <div class="alert alert-success d-flex flex-wrap align-items-center justify-content-between gap-2">
+          <span>Tu para qué quedó guardado en <strong><?= htmlspecialchars($cambioGuardado['cambio']) ?></strong>.</span>
+          <a class="btn btn-sm btn-success" href="<?= htmlspecialchars(BASE_URL) ?>/panel/dashboard.php?action=mis_quizzes&amp;cambio=<?= (int) $cambioGuardado['id'] ?>#mpParaQue">Ver mi para qué</a>
+        </div>
+      <?php endif; ?>
+    <?php endif; ?>
+    <?php
+    // Qué cambios de Mi proceso salieron (o se actualizaron) con esta sesión.
+    // Antes no se mostraba y, si la IA no extraía ninguno, la persona no sabía
+    // por qué no aparecía nada en Mi proceso.
+    $cambiosSesion = [];
+    if (!$esVistaPrevia) {
+        require_once __DIR__ . '/../backend/wizard_procesos.php';
+        wizard_procesos_asegurar_esquema($conn);
+        $stmt = $conn->prepare("SELECT DISTINCT p.id,p.area,p.cambio FROM usuario_wizard_fuentes f JOIN usuario_wizard_procesos p ON p.id=f.proceso_id WHERE f.sesion_id=? AND p.usuario_id=? AND p.estado<>'archivado'");
+        $stmt->bind_param('ii', $sesionCompletadaId, $usuarioId);
+        $stmt->execute();
+        $cambiosSesion = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+    }
+    $mpDestino = $embebido ? ' target="_blank" rel="noopener"' : '';
+    ?>
+    <?php if ($cambiosSesion): ?>
+      <div class="alert alert-success">
+        <div class="fw-semibold mb-1"><i class="bi bi-signpost-split" aria-hidden="true"></i> Quedó en tu Mi proceso:</div>
+        <ul class="mb-0">
+          <?php foreach ($cambiosSesion as $cs): ?>
+            <li><a href="<?= htmlspecialchars(BASE_URL) ?>/panel/dashboard.php?action=mis_quizzes&amp;cambio=<?= (int) $cs['id'] ?>"<?= $mpDestino ?>><?= htmlspecialchars($cs['cambio']) ?></a> <span class="text-muted small">· <?= htmlspecialchars($cs['area']) ?></span></li>
+          <?php endforeach; ?>
+        </ul>
+      </div>
+    <?php elseif (!$esVistaPrevia && ($detalle['ia_estado'] ?? '') === 'completada' && empty($detalle['para_que_guardado'])): ?>
+      <div class="alert alert-light border small">
+        En tus respuestas no identificamos un cambio concreto para guardar en Mi proceso. Puedes <a href="<?= htmlspecialchars(BASE_URL) ?>/panel/dashboard.php?action=mis_quizzes"<?= $mpDestino ?>>añadirlo tú en Mi proceso</a> o usar «Editar mis respuestas» para precisarlo.
+      </div>
+    <?php endif; ?>
     <?php if (($detalle['ia_estado'] ?? '') === 'completada' && !empty($detalle['ia_resumen'])): ?>
       <div class="card border-primary-subtle bg-primary-subtle p-3 mb-4">
         <div class="small text-uppercase fw-semibold text-primary mb-1">Resumen personal</div>
@@ -104,8 +164,14 @@ if ($sesionIdParam) {
         <ul class="mb-0"><?php foreach ($preguntasIa as $preguntaIa): ?><li class="mb-1"><?=htmlspecialchars((string)$preguntaIa)?></li><?php endforeach;?></ul>
       </div>
     <?php endif; ?>
-    <a href="?action=quiz_dinamico&id=<?= $quizId ?><?= $esVistaPrevia?'&preview=1':'' ?>" id="btnHacerDeNuevo" class="btn btn-outline-primary"><?= $esVistaPrevia?'Probar de nuevo':'Hacerlo de nuevo' ?></a>
-    <?php if (!$esVistaPrevia): ?><a href="<?= htmlspecialchars(BASE_URL) ?>/panel/dashboard.php?action=mis_quizzes" class="btn btn-outline-secondary ms-2"<?= $embebido ? ' target="_blank" rel="noopener"' : '' ?>>Ver mi historial</a><?php endif; ?>
+    <div class="d-flex flex-wrap gap-2">
+      <?php if ($detalle['respuestas']): ?>
+        <button type="button" class="btn btn-primary" id="btnEditarRespuestas" data-sesion-id="<?= (int) $sesionCompletadaId ?>" style="background:#f7931e;border-color:#f7931e;"><i class="bi bi-pencil" aria-hidden="true"></i> Editar mis respuestas</button>
+      <?php endif; ?>
+      <a href="?action=quiz_dinamico&id=<?= $quizId ?><?= $esVistaPrevia?'&preview=1':'' ?><?= $cambioId ? '&amp;cambio=' . $cambioId : '' ?>" id="btnHacerDeNuevo" class="btn btn-outline-primary"><?= $esVistaPrevia?'Probar de nuevo':'Hacerlo de nuevo (en blanco)' ?></a>
+      <?php if (!$esVistaPrevia): ?><a href="<?= htmlspecialchars(BASE_URL) ?>/panel/dashboard.php?action=mis_quizzes&amp;sesion=<?= $sesionCompletadaId ?>" class="btn btn-outline-secondary"<?= $embebido ? ' target="_blank" rel="noopener"' : '' ?>>Ver esta sesión en Mis Wizards</a><?php endif; ?>
+    </div>
+    <p class="small text-muted mt-2 mb-0">«Editar mis respuestas» abre el Wizard con lo que ya contestaste para que cambies solo lo que quieras. Tus respuestas anteriores se conservan en tu historial.</p>
 
   <?php elseif (!$sesionActiva): ?>
     <h1 class="h4 mb-2"><?= htmlspecialchars($quiz['titulo']) ?></h1>
@@ -117,7 +183,24 @@ if ($sesionIdParam) {
         <div class="form-text">No es un chat ni una evaluación médica. La IA usará tus respuestas para adaptar las siguientes preguntas de este ejercicio.</div>
       </div>
     <?php endif; ?>
-    <button class="btn btn-primary" id="btnComenzarQuiz" style="background:#f7931e;border-color:#f7931e;"><?= $esVistaPrevia?'Iniciar vista previa':'Comenzar' ?></button>
+    <?php if ($requiereCambio && !$cambioWizard && $opcionesCambio): ?>
+      <div class="mb-3">
+        <label class="form-label fw-semibold" for="quizCambioId">¿Con qué cambio quieres trabajar?</label>
+        <select class="form-select" id="quizCambioId">
+          <option value="">Selecciona uno de tus cambios activos</option>
+          <?php foreach ($opcionesCambio as $opcion): ?>
+            <option value="<?= (int) $opcion['id'] ?>"><?= htmlspecialchars($opcion['cambio'] . ' · ' . $opcion['area']) ?></option>
+          <?php endforeach; ?>
+        </select>
+        <div class="form-text">Al completar el Wizard, tu para qué final se guardará en ese cambio.</div>
+      </div>
+    <?php elseif ($requiereCambio && !$cambioWizard): ?>
+      <p>Necesitas un cambio activo para comenzar.</p>
+      <a class="btn btn-outline-primary" href="<?= htmlspecialchars(BASE_URL) ?>/panel/dashboard.php?action=mis_quizzes">Abrir Mi proceso</a>
+    <?php endif; ?>
+    <?php if (!$requiereCambio || $cambioWizard || $opcionesCambio): ?>
+      <button class="btn btn-primary" id="btnComenzarQuiz" style="background:#f7931e;border-color:#f7931e;"><?= $esVistaPrevia?'Iniciar vista previa':'Comenzar' ?></button>
+    <?php endif; ?>
 
   <?php else: ?>
     <div id="pfQuizEnCurso" data-sesion-id="<?= (int) $sesionActiva['id'] ?>" data-pregunta-id="<?= (int) $sesionActiva['pregunta_actual_id'] ?>"></div>
@@ -137,6 +220,8 @@ if ($sesionIdParam) {
   let narracionCargadaPara = null;
   const ES_PREVIEW = <?= $esVistaPrevia?'true':'false' ?>;
   const ES_EMBEBIDO = <?= $embebido ? 'true' : 'false' ?>;
+  const REQUIERE_CAMBIO = <?= $requiereCambio ? 'true' : 'false' ?>;
+  const CAMBIO_ID = <?= $cambioId ?>;
   const btnComenzar = document.getElementById('btnComenzarQuiz');
   const contenedorEnCurso = document.getElementById('pfQuizEnCurso');
 
@@ -153,20 +238,31 @@ if ($sesionIdParam) {
   }
 
   async function iniciar(){
+    const selector = document.getElementById('quizCambioId');
+    const cambio = CAMBIO_ID || Number(selector?.value);
+    if (REQUIERE_CAMBIO && !cambio) {
+      selector?.focus();
+      alert('Selecciona un cambio antes de comenzar.');
+      return;
+    }
+    btnComenzar.disabled = true;
     try {
       const res = await fetch('backend/quiz_dinamico_iniciar.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ quiz_id: QUIZ_ID, preview: ES_PREVIEW ? '1' : '0', consentimiento_ia: document.getElementById('consentimientoIa')?.checked ? '1' : '0', csrf_token: CSRF_TOKEN }),
+        body: new URLSearchParams({ quiz_id: QUIZ_ID, cambio_id: cambio || '', preview: ES_PREVIEW ? '1' : '0', consentimiento_ia: document.getElementById('consentimientoIa')?.checked ? '1' : '0', csrf_token: CSRF_TOKEN }),
       });
       const datos = await res.json();
       if (!datos.success) { alert(datos.message || 'No se pudo iniciar el Wizard.'); return; }
-      if (ES_EMBEBIDO) {
+      if (REQUIERE_CAMBIO) {
+        irA('?action=quiz_dinamico&id=' + QUIZ_ID + '&cambio=' + datos.cambio_id);
+      } else if (ES_EMBEBIDO) {
         document.dispatchEvent(new CustomEvent('pf:wizard-recargar', { detail: { url: null } }));
       } else {
         location.reload();
       }
     } catch (e) { alert('Error de red al iniciar el Wizard.'); }
+    finally { btnComenzar.disabled = false; }
   }
   if (btnComenzar) btnComenzar.onclick = iniciar;
 
@@ -174,7 +270,7 @@ if ($sesionIdParam) {
     try {
       const res = await fetch('backend/quiz_dinamico_pregunta.php?sesion_id=' + sesionId + '&pregunta_id=' + preguntaId);
       const datos = await res.json();
-      if (!datos.success) { contenedorEnCurso.innerHTML = '<p class="text-danger">' + (datos.message || 'No se pudo cargar la pregunta.') + '</p>'; return; }
+      if (!datos.success) { contenedorEnCurso.innerHTML = '<p class="text-danger">' + escapeHtml(datos.message || 'No se pudo cargar la pregunta.') + '</p>'; return; }
       if (Object.prototype.hasOwnProperty.call(datos, 'completado')) { continuarConRespuesta(sesionId, datos); return; }
       progresoBloque = { bloque: datos.bloque ?? null, total: datos.total_bloques ?? null };
       pintarPregunta(sesionId, datos.pregunta, datos.puede_regresar === true);
@@ -183,9 +279,35 @@ if ($sesionIdParam) {
 
   function continuarConRespuesta(sesionId, datos){
     if (datos.completado) {
-      irA('?action=quiz_dinamico&id=' + QUIZ_ID + '&sesion=' + sesionId + (ES_PREVIEW ? '&preview=1' : ''));
+      irA(urlResultado(sesionId));
     } else {
       cargarPregunta(sesionId, datos.siguiente_pregunta_id);
+    }
+  }
+
+  function urlResultado(sesionId) {
+    return '?action=quiz_dinamico&id=' + QUIZ_ID + '&sesion=' + sesionId
+      + (ES_PREVIEW ? '&preview=1' : '') + (CAMBIO_ID ? '&cambio=' + CAMBIO_ID : '');
+  }
+
+  // «Editar mis respuestas» (y el para qué de un cambio): deja escrita o
+  // marcada la respuesta anterior para que solo se cambie lo necesario.
+  function precargarRespuesta(pregunta){
+    const ids = (pregunta.opciones_iniciales || []).map(String);
+    const campo = document.getElementById('respuestaTexto');
+    if (campo && pregunta.valor_inicial != null) campo.value = pregunta.valor_inicial;
+    const lista = document.getElementById('respuestaLista');
+    if (lista && ids.length) lista.value = ids[0];
+    contenedorEnCurso.querySelectorAll('.respuesta-check').forEach(ch => { if (ids.includes(ch.value)) ch.checked = true; });
+    contenedorEnCurso.querySelectorAll('.btn-opcion-quiz').forEach(b => {
+      if (ids.includes(b.dataset.opcionId)) {
+        b.classList.add('active');
+        b.insertAdjacentHTML('beforeend', ' <span class="badge text-bg-light border ms-1">Tu respuesta anterior</span>');
+      }
+    });
+    if (pregunta.editando) {
+      const tarjeta = contenedorEnCurso.querySelectorAll('.card')[1];
+      tarjeta?.insertAdjacentHTML('afterbegin', '<div class="alert alert-info small py-2 mb-3"><i class="bi bi-pencil" aria-hidden="true"></i> Estás editando: tu respuesta anterior ya está puesta. Cámbiala si quieres o toca «Continuar».</div>');
     }
   }
 
@@ -212,10 +334,10 @@ if ($sesionIdParam) {
     html += '<h2 class="h5 mb-3">' + escapeHtml(pregunta.enunciado) + '</h2>';
     if (pregunta.ayuda) html += '<p class="text-muted">' + escapeHtml(pregunta.ayuda) + '</p>';
     if (pregunta.tipo === 'texto_libre') {
-      html += '<textarea class="form-control mb-3" id="respuestaTexto" rows="4"></textarea>';
+      html += '<textarea class="form-control mb-3" id="respuestaTexto" rows="4"' + (pregunta.valor_inicial != null ? ' maxlength="2000"' : '') + '></textarea>';
       html += '<button class="btn btn-primary" id="btnResponder" style="background:#f7931e;border-color:#f7931e;">Continuar</button>';
     } else if (pregunta.tipo === 'texto_corto') {
-      html += '<input class="form-control mb-3" id="respuestaTexto" type="text" autocomplete="off">';
+      html += '<input class="form-control mb-3" id="respuestaTexto" type="text" autocomplete="off"' + (pregunta.valor_inicial != null ? ' maxlength="2000"' : '') + '>';
       html += '<button class="btn btn-primary" id="btnResponder" style="background:#f7931e;border-color:#f7931e;">Continuar</button>';
     } else if (pregunta.tipo === 'numero') {
       html += '<input class="form-control mb-3" id="respuestaTexto" type="number" step="any" inputmode="decimal">';
@@ -248,6 +370,7 @@ if ($sesionIdParam) {
       html += '<div class="mt-2"><button type="button" class="btn btn-outline-primary" id="btnRespuestaVoz"><i class="bi bi-mic"></i> Responder hablando</button></div>';
     }
     contenedorEnCurso.innerHTML = html;
+    precargarRespuesta(pregunta);
 
     const btnPlay = document.getElementById('btnWzPlay');
     const estadoNarracion = document.getElementById('wzEstadoNarracion');
@@ -286,7 +409,7 @@ if ($sesionIdParam) {
       // index.php caía en index.php?action=mis_quizzes (no existe) y mostraba un
       // código de error (E-261212-98C5). Dentro de una lección solo se cierra el panel.
       if (ES_EMBEBIDO) { document.getElementById('pfWizardCerrar')?.click(); return; }
-      location.href = <?= json_encode(BASE_URL . '/panel/dashboard.php?action=mis_quizzes&wizard=guardado', JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+      location.href = <?= json_encode(BASE_URL . '/panel/dashboard.php?action=mis_quizzes&wizard=guardado', JSON_HEX_TAG | JSON_HEX_AMP) ?> + (CAMBIO_ID ? '&cambio=' + CAMBIO_ID : '');
     });
     document.getElementById('btnWzPreguntar')?.addEventListener('click', () => document.getElementById('btnRespuestaVoz')?.click());
 
@@ -375,8 +498,8 @@ if ($sesionIdParam) {
       const datos = await res.json();
       if (!datos.success) { alert(datos.message || 'No se pudo registrar tu respuesta.'); contenedorEnCurso.querySelectorAll('button, textarea, input, select').forEach(el => el.disabled = false); aviso.remove(); return; }
       if (datos.completado) {
-        aviso.textContent = 'Preparando tu resumen…';
-        irA('?action=quiz_dinamico&id=' + QUIZ_ID + '&sesion=' + sesionId + (ES_PREVIEW ? '&preview=1' : ''));
+        aviso.textContent = REQUIERE_CAMBIO ? 'Guardando tu para qué…' : 'Preparando tu resumen…';
+        irA(urlResultado(sesionId));
       } else {
         cargarPregunta(sesionId, datos.siguiente_pregunta_id);
       }
@@ -399,6 +522,19 @@ if ($sesionIdParam) {
       irA(this.getAttribute('href'));
     });
   }
+  document.getElementById('btnEditarRespuestas')?.addEventListener('click', async function(){
+    this.disabled = true;
+    try {
+      const res = await fetch('backend/quiz_dinamico_iniciar.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ quiz_id: QUIZ_ID, base_sesion_id: this.dataset.sesionId, cambio_id: CAMBIO_ID || '', preview: ES_PREVIEW ? '1' : '0', csrf_token: CSRF_TOKEN }),
+      });
+      const datos = await res.json();
+      if (!datos.success) { alert(datos.message || 'No se pudo abrir la edición.'); this.disabled = false; return; }
+      irA('?action=quiz_dinamico&id=' + QUIZ_ID + (ES_PREVIEW ? '&preview=1' : '') + (CAMBIO_ID ? '&cambio=' + CAMBIO_ID : ''));
+    } catch (e) { alert('Error de red al abrir la edición. Intenta de nuevo.'); this.disabled = false; }
+  });
   document.getElementById('btnReintentarIa')?.addEventListener('click', async function(){
     this.disabled = true;
     this.textContent = 'Generando…';

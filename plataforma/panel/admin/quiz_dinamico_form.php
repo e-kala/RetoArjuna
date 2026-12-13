@@ -14,7 +14,28 @@ $tiposConOpciones=['opcion_unica','opcion_multiple','lista'];
 $tiposRamaPorOpcion=['opcion_unica','lista'];
 
 $error='';
-if($_SERVER['REQUEST_METHOD']==='POST'){
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'vincular_para_que') {
+    $pregunta = (int) ($_POST['pregunta_para_que_id'] ?? 0) ?: null;
+    $elegible = !$pregunta;
+    if ($pregunta && $id && empty($quiz['ia_activa'])) {
+        $stmt = $conn->prepare("SELECT 1 FROM quiz_dinamico_preguntas WHERE id=? AND quiz_id=?
+            AND sesion_id IS NULL AND tipo IN ('texto_corto','texto_libre')");
+        $stmt->bind_param('ii', $pregunta, $id);
+        $stmt->execute();
+        $elegible = (bool) $stmt->get_result()->fetch_row();
+        $stmt->close();
+    }
+    if (!$id || !$elegible) {
+        $error = 'El para qué necesita una pregunta de texto de este Wizard y un recorrido con la IA desactivada.';
+    } else {
+        $stmt = $conn->prepare('UPDATE quiz_dinamico SET pregunta_para_que_id=? WHERE id=?');
+        $stmt->bind_param('ii', $pregunta, $id);
+        $stmt->execute();
+        $stmt->close();
+        header('Location: quiz_dinamico_form.php?id=' . $id . '#vinculoParaQue');
+        exit;
+    }
+} elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $esAutosave=($_POST['accion_autosave']??'')==='1';
     $titulo=trim($_POST['titulo']??'');
     $descripcion=trim($_POST['descripcion']??'');
@@ -24,7 +45,9 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     $iaReglas=trim((string)($_POST['ia_reglas']??''));
     $iaMaxPreguntas=max(1,min(20,(int)($_POST['ia_max_preguntas']??6)));
 
-    if($titulo===''){
+    if ($iaActiva && !empty($quiz['pregunta_para_que_id'])) {
+        $error = 'Quita primero la vinculación con Mi proceso para activar la IA en este Wizard.';
+    } elseif($titulo===''){
         $error='El título es obligatorio.';
     } else {
         $conn->begin_transaction();
@@ -138,8 +161,13 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                 $sUpdOp->close();
 
                 $preguntaInicialId=($preguntaInicialTemp!==''&&isset($mapaIdReal[$preguntaInicialTemp]))?$mapaIdReal[$preguntaInicialTemp]:null;
-                $s=$conn->prepare('UPDATE quiz_dinamico SET pregunta_inicial_id=? WHERE id=?');
-                $s->bind_param('ii',$preguntaInicialId,$id);
+                $preguntaParaQueTemp = (string) ($quiz['pregunta_para_que_id'] ?? '');
+                $preguntaParaQueId = $mapaIdReal[$preguntaParaQueTemp] ?? null;
+                if ($preguntaParaQueTemp !== '' && (!$preguntaParaQueId || !in_array($tipoPorTemp[$preguntaParaQueTemp], ['texto_corto','texto_libre'], true))) {
+                    throw new RuntimeException('Quita primero la vinculación con Mi proceso si quieres eliminar o cambiar el tipo de esa pregunta.');
+                }
+                $s=$conn->prepare('UPDATE quiz_dinamico SET pregunta_inicial_id=?,pregunta_para_que_id=? WHERE id=?');
+                $s->bind_param('iii',$preguntaInicialId,$preguntaParaQueId,$id);
                 $s->execute(); $s->close();
 
                 $preguntasGuardadas=quiz_dinamico_preguntas($conn,$id);
@@ -271,6 +299,25 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
 
 <div class="col-12 d-flex flex-wrap align-items-center gap-2"><button class="btn btn-success">Guardar Wizard</button><a id="btnProbarWizard" class="btn btn-outline-primary <?=$id?'':'d-none'?>" target="_blank" rel="noopener" href="../../index.php?action=quiz_dinamico&id=<?=$id?>&preview=1"><i class="bi bi-eye me-1"></i>Probar antes de publicar</a><span id="wizardAutosaveEstado" class="small" aria-live="polite"></span></div>
 </form>
+
+<?php if ($id && $preguntas): ?>
+<form method="post" class="card p-3 mt-4" id="vinculoParaQue">
+  <?= csrf_field() ?>
+  <input type="hidden" name="id" value="<?= $id ?>">
+  <input type="hidden" name="accion" value="vincular_para_que">
+  <label class="form-label fw-semibold" for="preguntaParaQue">Pregunta final para guardar el para qué en Mi proceso</label>
+  <select class="form-select" id="preguntaParaQue" name="pregunta_para_que_id">
+    <option value="">Sin vincular</option>
+    <?php foreach ($preguntas as $pregunta): ?>
+      <?php if (in_array($pregunta['tipo'], ['texto_corto','texto_libre'], true)): ?>
+        <option value="<?= (int) $pregunta['id'] ?>" <?= (int) ($quiz['pregunta_para_que_id'] ?? 0) === (int) $pregunta['id'] ? 'selected' : '' ?>><?= htmlspecialchars($pregunta['enunciado']) ?></option>
+      <?php endif; ?>
+    <?php endforeach; ?>
+  </select>
+  <p class="form-text">Para Wizards sin IA. El estudiante elige un cambio y su respuesta se guarda al terminar el recorrido.</p>
+  <div><button type="submit" class="btn btn-outline-primary">Guardar vinculación</button></div>
+</form>
+<?php endif; ?>
 
 <?php if(!$bloqueado):?>
 <template id="tplPregunta">

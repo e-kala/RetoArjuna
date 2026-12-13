@@ -9,6 +9,7 @@ $tituloInstrumento = (string) ($instrumentoLeccion['documento']['titulo'] ?? 'In
 ?>
 <section class="card mt-4 pf-instrumento" id="pfInstrumento"
   data-leccion-id="<?= (int) $leccionId ?>"
+  <?php if ($revisionInstrumento !== null): ?>data-revision-cambio="<?= $revisionInstrumento ?>"<?php endif; ?>
   data-endpoint="<?= htmlspecialchars(BASE_URL . '/backend/leccion_instrumento_api.php', ENT_QUOTES) ?>"
   data-csrf="<?= htmlspecialchars(csrf_token(), ENT_QUOTES) ?>"
   data-base="<?= htmlspecialchars(BASE_URL, ENT_QUOTES) ?>"
@@ -16,14 +17,22 @@ $tituloInstrumento = (string) ($instrumentoLeccion['documento']['titulo'] ?? 'In
   <div class="card-body">
     <h2 class="h5 mb-1"><i class="bi bi-compass"></i> <?= htmlspecialchars($tituloInstrumento) ?></h2>
     <?php if (!$usuario): ?>
-      <p class="text-muted mb-0">Inicia sesión para completar este instrumento. Tu avance se guarda mientras lo haces.</p>
+      <p class="text-muted mb-0"><a href="<?= htmlspecialchars(BASE_URL . '/index.php?action=ingreso&volver=' . rawurlencode(leccion_instrumento_url($leccionId, $revisionInstrumento ?? 0)), ENT_QUOTES) ?>">Inicia sesión</a> para completar este instrumento.</p>
     <?php else: ?>
-      <p class="small text-muted mb-3">Tu avance se guarda solo. Puedes cerrar la página y volver después.</p>
+      <?php if ($revisionInstrumento !== null): ?>
+        <div class="d-flex flex-wrap gap-3 small mb-3">
+          <a href="<?= htmlspecialchars(BASE_URL . '/panel/dashboard.php?action=mis_quizzes&cambio=' . $revisionInstrumento, ENT_QUOTES) ?>">← Volver al cambio</a>
+          <a href="<?= htmlspecialchars(leccion_instrumento_url($leccionId), ENT_QUOTES) ?>">Abrir el Wizard completo</a>
+        </div>
+      <?php else: ?>
+        <p class="small text-muted mb-3">Tu avance se guarda solo. Puedes cerrar la página y volver después.</p>
+      <?php endif; ?>
       <div id="pfInstrContenido" aria-live="polite"><p class="text-muted mb-0">Cargando…</p></div>
     <?php endif; ?>
   </div>
 </section>
 <style>
+  #pfInstrumento { scroll-margin-top: 8rem; }
   .pf-instrumento { --instr-amarillo: #ffc400; --instr-negro: #050505; --instr-crema: #f6f4ef; --instr-texto: #222; --instr-gris: #66615b; --instr-verde: #4a7c59; --instr-verde-fondo: #eeebe4; }
 
   /* Panel superpuesto sobre la imagen: 9 anclas. En móvil se apila debajo. */
@@ -121,4 +130,4 @@ $tituloInstrumento = (string) ($instrumentoLeccion['documento']['titulo'] ?? 'In
   }
 </style>
 <link rel="stylesheet" href="<?= htmlspecialchars(BASE_URL, ENT_QUOTES) ?>/assets/leccion_instrumento_html.css?v=2">
-<script src="<?= htmlspecialchars(BASE_URL, ENT_QUOTES) ?>/assets/leccion_instrumento.js?v=12"></script>
+<script src="<?= htmlspecialchars(BASE_URL, ENT_QUOTES) ?>/assets/leccion_instrumento.js?v=14"></script>

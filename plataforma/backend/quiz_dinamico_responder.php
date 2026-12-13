@@ -19,7 +19,9 @@ $opcionIds = is_array($opcionIds) ? array_values(array_unique(array_filter(array
 $texto = isset($_POST['texto_respuesta']) ? trim((string) $_POST['texto_respuesta']) : null;
 $usuarioId = (int) $_SESSION['usuario_perfil_id'];
 
-$stmt = $conn->prepare("SELECT s.id,s.pregunta_actual_id,p.tipo FROM quiz_dinamico_sesiones s JOIN quiz_dinamico_preguntas p ON p.id=s.pregunta_actual_id WHERE s.id = ? AND s.usuario_id = ? AND s.estado = 'en_progreso'");
+$stmt = $conn->prepare("SELECT s.id,s.quiz_id,s.es_preview,s.proceso_id,s.pregunta_actual_id,p.tipo,q.pregunta_para_que_id
+    FROM quiz_dinamico_sesiones s JOIN quiz_dinamico_preguntas p ON p.id=s.pregunta_actual_id
+    JOIN quiz_dinamico q ON q.id=s.quiz_id WHERE s.id=? AND s.usuario_id=? AND s.estado='en_progreso'");
 $stmt->bind_param('ii', $sesionId, $usuarioId);
 $stmt->execute();
 $sesion = $stmt->get_result()->fetch_assoc();
@@ -62,6 +64,20 @@ if (in_array($tipo, ['opcion_unica','lista'], true)) {
 }
 
 $textoNormalizado = $texto !== '' ? $texto : null;
+if (empty($sesion['es_preview']) && (!empty($sesion['proceso_id']) || !empty($sesion['pregunta_para_que_id']))) {
+    if (!quiz_dinamico_acceso_cambio($conn, (int) $sesion['quiz_id'], current_user())) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'Ya no tienes acceso a este Wizard.']);
+        exit;
+    }
+    try {
+        $siguienteId = quiz_dinamico_responder_cambio($conn, $sesionId, $usuarioId, $preguntaId, $opcionId, $textoNormalizado, $opcionIds);
+        echo json_encode(['success' => true, 'siguiente_pregunta_id' => $siguienteId, 'completado' => $siguienteId === null, 'ia_estado' => 'no_aplica']);
+    } catch (DomainException $e) {
+        echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+    }
+    exit;
+}
 $pasoIa = wizard_ia_preparar_paso($conn, $sesionId, $usuarioId, $preguntaId, $opcionId, $textoNormalizado, '', $opcionIds);
 if (($pasoIa['estado'] ?? '') === 'error') {
     echo json_encode(['success' => false, 'message' => $pasoIa['mensaje'] ?? 'No se pudo interpretar la respuesta.']);

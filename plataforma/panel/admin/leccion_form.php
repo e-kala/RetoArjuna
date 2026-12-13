@@ -456,6 +456,9 @@ include __DIR__ . '/_header.php';
       <summary><strong>🧩 Instrumento interactivo</strong><span>Recorrido por páginas con preguntas, listas, condiciones e imagen de fondo</span></summary>
       <div class="p-3">
         <p class="small text-muted mb-3"><?= $esSesion ? 'El participante' : 'El estudiante' ?> responde paso a paso dentro de la <?= $nombreElemento ?> y su avance se guarda solo. Las condiciones solo pueden apuntar a preguntas anteriores, y las variables {{nombre}} solo pueden usarse en páginas posteriores a la que las define.</p>
+        <?php if ($instrumentoActivoInicial && $leccion['estado_publicacion'] === 'publicado' && $leccion['tipo_contenido'] !== 'quiz'): ?>
+          <a class="btn btn-sm btn-outline-secondary mb-3" href="<?= htmlspecialchars(leccion_instrumento_url($id), ENT_QUOTES) ?>">Liga directa al Wizard</a>
+        <?php endif; ?>
         <div id="instrumentoBuilder" data-endpoint-imagen="../../backend/leccion_instrumento_imagen.php" data-endpoint-narracion="../../backend/leccion_instrumento_narracion.php" data-csrf="<?= htmlspecialchars(csrf_token(), ENT_QUOTES) ?>" data-imagen-base="../../" data-activo="<?= $instrumentoActivoInicial ? '1' : '0' ?>"></div>
         <div id="instrumentoEstado" class="small text-muted mt-2"></div>
         <input type="hidden" name="instrumento_json" id="instrumentoJson" value="<?= htmlspecialchars($instrumentoJsonInicial, ENT_QUOTES) ?>">

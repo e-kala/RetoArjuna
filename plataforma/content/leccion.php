@@ -667,7 +667,7 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
             require_once __DIR__ . '/../backend/leccion_recursos.php';
             if ($tieneAcceso || $esDemo):
               foreach (leccion_recursos_de((int) $leccionId) as $claveRecurso => $recursoLeccion): ?>
-              <section class="card border-0 shadow-sm mt-4" style="background:#fff8e6">
+              <section class="card border-0 shadow-sm mt-4 mb-3" style="background:#fff8e6">
                 <div class="card-body d-flex flex-column flex-md-row align-items-md-center gap-3">
                   <div class="flex-grow-1">
                     <div class="small text-uppercase fw-bold" style="color:#b26b00;letter-spacing:.04em"><i class="bi bi-compass" aria-hidden="true"></i> Recurso interactivo</div>

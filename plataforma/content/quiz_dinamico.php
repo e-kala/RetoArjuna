@@ -281,7 +281,12 @@ if ($sesionIdParam) {
     document.getElementById('btnWzSalir')?.addEventListener('click', () => {
       audioNarracion.pause();
       if (vozActiva) vozActiva.cerrar();
-      irA('?action=mis_quizzes');
+      // Las respuestas ya se guardaron una por una al tocar «Continuar»;
+      // salir solo navega. Antes era irA('?action=mis_quizzes'), relativo: desde
+      // index.php caía en index.php?action=mis_quizzes (no existe) y mostraba un
+      // código de error (E-261212-98C5). Dentro de una lección solo se cierra el panel.
+      if (ES_EMBEBIDO) { document.getElementById('pfWizardCerrar')?.click(); return; }
+      location.href = <?= json_encode(BASE_URL . '/panel/dashboard.php?action=mis_quizzes&wizard=guardado', JSON_HEX_TAG | JSON_HEX_AMP) ?>;
     });
     document.getElementById('btnWzPreguntar')?.addEventListener('click', () => document.getElementById('btnRespuestaVoz')?.click());
 

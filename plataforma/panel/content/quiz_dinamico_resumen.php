@@ -7,6 +7,9 @@ $sesionDetalleQuiz = (int) ($_GET['sesion'] ?? 0) ? quiz_dinamico_sesion_detalle
 $perfilWizard = quiz_dinamico_perfil_usuario($conn, $usuarioPerfilId);
 $vistaMiProcesoPrincipal = !$sesionDetalleQuiz && empty($_GET['cambio']) && trim((string) ($_GET['area'] ?? '')) === '';
 ?>
+<?php if (($_GET['wizard'] ?? '') === 'guardado'): ?>
+  <div class="alert alert-success alert-dismissible fade show" role="alert"><i class="bi bi-check-circle" aria-hidden="true"></i> Tu avance en el Wizard quedó guardado. Cuando vuelvas a abrirlo, sigues en la pregunta donde te quedaste.<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button></div>
+<?php endif; ?>
 <?php if ($sesionDetalleQuiz): ?>
   <div class="card border-0 shadow-sm p-4 mb-4">
     <div class="d-flex justify-content-between align-items-start mb-2">

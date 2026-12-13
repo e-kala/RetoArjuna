@@ -818,8 +818,11 @@ window.PfEditor = (function () {
     if (contexto !== 'admin') cap.biblioteca = false;
     const endpointBiblioteca = opciones.endpointBiblioteca || 'biblioteca_imagenes_api.php';
 
-    if (contexto !== 'admin' && (cap.audio || cap.adjuntos || cap.tamanoAlineacion)) {
-      throw new Error('PfEditor.crear: audio/adjuntos/tamanoAlineacion son exclusivos de contexto "admin" (no sanitizados/soportados en el foro).');
+    // Títulos, tamaño, alineación, subrayado y tachado (tamanoAlineacion) ya
+    // se permiten en el foro desde 2026-12-13: foro_sanitizar_html_editor()
+    // conserva esos estilos con una lista cerrada de propiedades y valores.
+    if (contexto !== 'admin' && (cap.audio || cap.adjuntos)) {
+      throw new Error('PfEditor.crear: audio/adjuntos son exclusivos de contexto "admin" (no sanitizados/soportados en el foro).');
     }
 
     instalarAvisoErrorGlobal();

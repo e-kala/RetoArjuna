@@ -155,7 +155,11 @@ function foro_sanitizar_html_editor(string $html): string
     // embed de YouTube, nunca cualquier otro origen. Si el src no matchea,
     // se quita el atributo (queda un iframe en blanco, inofensivo) en vez
     // de borrar el tag completo — mismo criterio que ya usa <a>/<img> aquí.
-    $tagsPermitidos = ['p', 'br', 'strong', 'b', 'em', 'i', 'u', 'h3', 'h4', 'ul', 'ol', 'li', 'blockquote', 'code', 'pre', 'a', 'img', 'span', 'iframe'];
+    $tagsPermitidos = ['p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'del', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'blockquote', 'code', 'pre', 'a', 'img', 'span', 'div', 'iframe'];
+    // Desde 2026-12-13 el editor del foro tiene tamaños, fuentes, color,
+    // alineación, subrayado y tachado: el atributo style se conserva en estas
+    // etiquetas, pero solo con las propiedades/valores de foro_sanitizar_estilo().
+    $tagsConEstilo = ['p', 'div', 'span', 'h2', 'h3', 'h4', 'li', 'blockquote', 'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'del'];
     $tagsAEliminar = ['script', 'style', 'template', 'svg', 'math', 'object', 'embed', 'form', 'input', 'button'];
     $esquemasEnlace = ['http', 'https', 'mailto'];
     $esquemasImagen = ['http', 'https'];
@@ -186,7 +190,7 @@ function foro_sanitizar_html_editor(string $html): string
         return '';
     }
 
-    $limpiarNodo = function (DOMNode $nodo, int $profundidad) use (&$limpiarNodo, $tagsPermitidos, $tagsAEliminar, $esquemasEnlace, $esquemasImagen, $patronIframeYoutube, $profundidadMaxima): void {
+    $limpiarNodo = function (DOMNode $nodo, int $profundidad) use (&$limpiarNodo, $dom, $tagsPermitidos, $tagsConEstilo, $tagsAEliminar, $esquemasEnlace, $esquemasImagen, $patronIframeYoutube, $profundidadMaxima): void {
         // Copia de la lista de hijos: se modifica el árbol mientras se recorre.
         foreach (iterator_to_array($nodo->childNodes) as $hijo) {
             if ($hijo->nodeType === XML_TEXT_NODE) {
@@ -207,6 +211,24 @@ function foro_sanitizar_html_editor(string $html): string
             }
 
             $limpiarNodo($hijo, $profundidad + 1);
+
+            // execCommand('foreColor') del editor genera <font color>: se
+            // convierte en <span style> con los mismos valores ya validados.
+            if ($tag === 'font') {
+                $estilo = [];
+                if ($hijo->hasAttribute('color')) $estilo[] = 'color:' . $hijo->getAttribute('color');
+                if ($hijo->hasAttribute('face')) $estilo[] = 'font-family:' . $hijo->getAttribute('face');
+                $tamanos = ['1' => '10px', '2' => '13px', '3' => '16px', '4' => '18px', '5' => '24px', '6' => '32px', '7' => '48px'];
+                if (isset($tamanos[trim($hijo->getAttribute('size'))])) $estilo[] = 'font-size:' . $tamanos[trim($hijo->getAttribute('size'))];
+                $span = $dom->createElement('span');
+                $estiloLimpio = foro_sanitizar_estilo(implode(';', $estilo));
+                if ($estiloLimpio !== '') $span->setAttribute('style', $estiloLimpio);
+                while ($hijo->firstChild) {
+                    $span->appendChild($hijo->firstChild);
+                }
+                $nodo->replaceChild($span, $hijo);
+                continue;
+            }
 
             if (!in_array($tag, $tagsPermitidos, true)) {
                 // Tag no reconocido: se desenvuelve (se conservan los hijos,
@@ -230,6 +252,12 @@ function foro_sanitizar_html_editor(string $html): string
                     $mantener = (bool) preg_match($patronIframeYoutube, $atributo->nodeValue);
                 } elseif ($tag === 'iframe' && in_array($nombre, ['frameborder', 'allowfullscreen'], true)) {
                     $mantener = true; // cosméticos, sin riesgo — no dependen del valor
+                } elseif ($nombre === 'style' && in_array($tag, $tagsConEstilo, true)) {
+                    $estiloLimpio = foro_sanitizar_estilo($atributo->nodeValue);
+                    if ($estiloLimpio !== '') {
+                        $hijo->setAttribute('style', $estiloLimpio);
+                        $mantener = true;
+                    }
                 }
                 if (!$mantener) {
                     $hijo->removeAttribute($atributo->nodeName);
@@ -249,6 +277,42 @@ function foro_sanitizar_html_editor(string $html): string
         $salida .= $dom->saveHTML($hijo);
     }
     return trim($salida);
+}
+
+/**
+ * Deja de un atributo style solo las propiedades tipográficas que ofrece el
+ * editor del foro, cada una con un patrón de valor cerrado. Cualquier otra
+ * cosa (url(), expression, position, comentarios, escapes…) se descarta.
+ */
+function foro_sanitizar_estilo(string $estilo): string
+{
+    if ($estilo === '' || mb_strlen($estilo) > 600 || preg_match('~[\\<>{}]|/\*|url\s*\(|expression|@import|javascript:~i', $estilo)) {
+        return '';
+    }
+    $color = '~^(#[0-9a-f]{3,8}|rgba?\(\s*[0-9.%]+\s*,\s*[0-9.%]+\s*,\s*[0-9.%]+\s*(,\s*[0-9.]+\s*)?\)|[a-z]{3,20})$~i';
+    $patrones = [
+        'font-size' => '~^\d{1,2}(\.\d{1,2})?(px|pt|em|rem|%)$~i',
+        'font-family' => '~^[a-z0-9 ,"\'_-]{1,160}$~i',
+        'color' => $color,
+        'background-color' => $color,
+        'text-align' => '~^(left|center|right|justify|start|end)$~i',
+        'font-weight' => '~^(normal|bold|bolder|lighter|[1-9]00)$~i',
+        'font-style' => '~^(normal|italic|oblique)$~i',
+        'text-decoration' => '~^(none|(underline|line-through|overline)( (underline|line-through|overline))*)$~i',
+        'text-decoration-line' => '~^(none|(underline|line-through|overline)( (underline|line-through|overline))*)$~i',
+    ];
+    $limpias = [];
+    foreach (explode(';', $estilo) as $declaracion) {
+        $partes = explode(':', $declaracion, 2);
+        if (count($partes) !== 2) continue;
+        $propiedad = strtolower(trim($partes[0]));
+        $valor = trim(preg_replace('~\s*!important$~i', '', trim($partes[1])));
+        if (!isset($patrones[$propiedad]) || !preg_match($patrones[$propiedad], $valor)) continue;
+        // Tamaños absurdos (texto ilegible o gigante) se descartan.
+        if ($propiedad === 'font-size' && preg_match('~^([\d.]+)px$~i', $valor, $m) && ((float) $m[1] < 8 || (float) $m[1] > 72)) continue;
+        $limpias[$propiedad] = $propiedad . ': ' . $valor;
+    }
+    return implode('; ', $limpias);
 }
 
 /**

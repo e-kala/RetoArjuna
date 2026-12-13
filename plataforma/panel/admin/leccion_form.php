@@ -489,7 +489,7 @@ include __DIR__ . '/_header.php';
      protegido (blot personalizado: sube el archivo y deja un bloque no
      editable con data-audio-id, que content/leccion.php convierte en el
      reproductor real al mostrarse). -->
-<script src="../../assets/pf_editor.js?v=30"></script>
+<script src="../../assets/pf_editor.js?v=31"></script>
 <?php if ($esSesion): ?>
 <script>
 // Duración automática (fin − inicio; si el fin es menor, termina al día siguiente).

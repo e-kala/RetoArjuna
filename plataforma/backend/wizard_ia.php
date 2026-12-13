@@ -90,9 +90,14 @@ function wizard_ia_solicitar_estructura(array $entrada, array $schema, string $n
     $curlError = curl_error($ch);
     curl_close($ch);
     if ($cuerpo === false || $status < 200 || $status >= 300) {
-        throw new RuntimeException($curlError ?: 'La API respondió HTTP ' . $status);
+        // El mensaje de error de OpenAI (p. ej. límite de uso) ayuda a diagnosticar.
+        $detalleApi = is_string($cuerpo) ? (string) (json_decode($cuerpo, true)['error']['message'] ?? '') : '';
+        throw new RuntimeException($curlError ?: 'La API respondió HTTP ' . $status . ($detalleApi !== '' ? ': ' . mb_strimwidth($detalleApi, 0, 200, '…') : ''));
     }
     $respuestaApi = json_decode((string) $cuerpo, true, 512, JSON_THROW_ON_ERROR);
+    if (($respuestaApi['status'] ?? '') === 'incomplete') {
+        throw new RuntimeException('Respuesta incompleta de la API: ' . (string) ($respuestaApi['incomplete_details']['reason'] ?? 'sin motivo'));
+    }
     return json_decode(wizard_ia_extraer_texto($respuestaApi), true, 512, JSON_THROW_ON_ERROR);
 }
 

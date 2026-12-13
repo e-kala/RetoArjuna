@@ -244,11 +244,20 @@ try {
         $_SESSION['mp_ideas'][] = $ahora;
         $conAcciones = wizard_procesos_usuario($conn, $usuarioId);
         foreach ($conAcciones as $c) if ((int)$c['id'] === (int)$proceso['id']) { $proceso = $c; break; }
-        try {
-            $respuesta['ideas'] = wizard_procesos_sugerir_acciones($conn, $proceso);
-        } catch (RuntimeException $e) {
-            error_log('[MiProceso ideas] ' . $e->getMessage());
-            throw new RuntimeException('Arjuna no pudo generar ideas en este momento. Intenta de nuevo en un momento.');
+        // Un fallo pasajero de la API (límite, 5xx, tiempo de espera) se
+        // reintenta una vez antes de avisar; el motivo real queda en
+        // logs/errores.log (antes solo iba al log de PHP del hosting).
+        $respuesta['ideas'] = null;
+        for ($intento = 1; $intento <= 2 && $respuesta['ideas'] === null; $intento++) {
+            try {
+                $respuesta['ideas'] = wizard_procesos_sugerir_acciones($conn, $proceso);
+            } catch (Throwable $e) {
+                $archivoLog = defined('RA_ERROR_LOG_FILE') ? RA_ERROR_LOG_FILE : __DIR__ . '/../../logs/errores.log';
+                @file_put_contents($archivoLog, '[' . date('Y-m-d H:i:s') . '] MiProceso ideas (intento ' . $intento . ', proceso ' . (int) $proceso['id'] . '): '
+                    . get_class($e) . ': ' . mb_strimwidth($e->getMessage(), 0, 400, '…') . "\n", FILE_APPEND | LOCK_EX);
+                if ($intento === 2) throw new RuntimeException('Arjuna no pudo generar ideas en este momento. Intenta de nuevo en un momento.');
+                usleep(800000);
+            }
         }
         $respuesta['message'] = '';
     } elseif ($operacion === 'crear_acciones') {

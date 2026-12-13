@@ -528,7 +528,7 @@ function wizard_procesos_sugerir_acciones(mysqli $conn, array $proceso): array
         . '«tipo» es «evento» solo si es un encuentro o reunión con fecha; si no, «tarea». '
         . '«categoria» es una palabra en minúsculas (p. ej. comunicación, invitación, organización, práctica, estudio, cuidado). '
         . 'Responde en español de México, con un tono cálido y respetuoso; no inventes nombres de personas.';
-    $r = wizard_ia_solicitar_estructura($entrada, $schema, 'ideas_acciones', $instrucciones, 700);
+    $r = wizard_ia_solicitar_estructura($entrada, $schema, 'ideas_acciones', $instrucciones, 1200);
     $ideas = [];
     foreach ((array) ($r['ideas'] ?? []) as $idea) {
         $texto = mb_strimwidth(trim((string) ($idea['descripcion'] ?? '')), 0, 300, '…');

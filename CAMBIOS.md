@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 08:10 | Mi proceso «Pedir ideas a Arjuna»: si la IA falla de forma pasajera reintenta sola una vez y deja el motivo real en logs/errores.log (antes solo decía «Arjuna no pudo generar ideas») (a8be4c4) | ✅ | ✅ |
 | 07:42 | Wizard: al terminar, los cambios y acciones sí llegan a Mi proceso (la IA ya no omite un cambio que ya existía) y «¡Terminaste!» muestra qué quedó guardado; nuevo «Editar mis respuestas» (precarga lo contestado) junto a «Hacerlo de nuevo (en blanco)»; trabajo de Codex: Wizard/instrumento con «para qué» ligado a un cambio, ligas «Wizard completado» y «Mis Wizards» (434c2f3) | ✅ | ✅ |
 | 05:38 | Wizard: «Salir y guardar» ya no manda a una página inexistente con código de error (E-261212-98C5/WCBA/B0D9); ahora va a Mi proceso con aviso «Tu avance quedó guardado», y dentro de una lección solo cierra el panel (3fcb831) | ✅ | ✅ |
 

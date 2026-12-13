@@ -661,6 +661,24 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
               </section>
             <?php endif; ?>
 
+            <?php
+            // Recursos interactivos de esta sesión (backend/leccion_recursos.php):
+            // se abren en su propia página, que revalida el acceso.
+            require_once __DIR__ . '/../backend/leccion_recursos.php';
+            if ($tieneAcceso || $esDemo):
+              foreach (leccion_recursos_de((int) $leccionId) as $claveRecurso => $recursoLeccion): ?>
+              <section class="card border-0 shadow-sm mt-4" style="background:#fff8e6">
+                <div class="card-body d-flex flex-column flex-md-row align-items-md-center gap-3">
+                  <div class="flex-grow-1">
+                    <div class="small text-uppercase fw-bold" style="color:#b26b00;letter-spacing:.04em"><i class="bi bi-compass" aria-hidden="true"></i> Recurso interactivo</div>
+                    <h2 class="h5 fw-bold mb-1 mt-1"><?= htmlspecialchars($recursoLeccion['titulo']) ?></h2>
+                    <p class="text-muted small mb-0"><?= htmlspecialchars($recursoLeccion['descripcion']) ?></p>
+                  </div>
+                  <a class="btn fw-bold flex-shrink-0" style="background:#f7931e;color:#fff" href="<?= htmlspecialchars(leccion_recurso_url($claveRecurso)) ?>">Abrir recurso <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+                </div>
+              </section>
+            <?php endforeach; endif; ?>
+
             <?php $pfTipoQuiz = 'leccion'; $pfContenidoQuizId = $leccionId; $pfQuizModal = true; include __DIR__ . '/_quiz_dinamico_contexto.php'; ?>
 
             <?php

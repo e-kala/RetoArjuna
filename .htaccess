@@ -10,6 +10,9 @@ RewriteRule ^\.git - [F,L]
 RewriteRule ^plataforma/uploads/lecciones_adjuntos/ - [F,L]
 RewriteRule ^plataforma/uploads/productos_digital/ - [F,L]
 RewriteRule ^plataforma/uploads/pdf_temporales/ - [F,L]
+# Recursos interactivos de lecciones: solo por backend/leccion_recurso.php,
+# que revalida el acceso a la sesión (ver backend/leccion_recursos.php).
+RewriteRule ^plataforma/recursos_lecciones/ - [F,L]
 </IfModule>
 
 # Caché del navegador para archivos estáticos (PageSpeed: «efficient cache

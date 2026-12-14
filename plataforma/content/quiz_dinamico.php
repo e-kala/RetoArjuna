@@ -314,7 +314,7 @@ if ($sesionIdParam) {
       const datos = await res.json();
       if (!datos.success) { contenedorEnCurso.innerHTML = '<p class="text-danger">' + escapeHtml(datos.message || 'No se pudo cargar la pregunta.') + '</p>'; return; }
       if (Object.prototype.hasOwnProperty.call(datos, 'completado')) { continuarConRespuesta(sesionId, datos); return; }
-      progresoBloque = { bloque: datos.bloque ?? null, total: datos.total_bloques ?? null };
+      progresoBloque = { bloque: datos.bloque ?? null, total: datos.total_bloques ?? null, extra: datos.pregunta_extra === true };
       pintarPregunta(sesionId, datos.pregunta, datos.puede_regresar === true);
     } catch (e) { contenedorEnCurso.innerHTML = '<p class="text-danger">Error de red.</p>'; }
   }
@@ -376,7 +376,9 @@ if ($sesionIdParam) {
   function pintarPregunta(sesionId, pregunta, puedeRegresar){
     audioNarracion.pause();
     const tieneTexto = pregunta.tipo === 'texto_libre' || pregunta.tipo === 'texto_corto';
-    const bloqueTxt = progresoBloque.bloque && progresoBloque.total ? 'Bloque ' + progresoBloque.bloque + ' de ' + progresoBloque.total : '';
+    const bloqueTxt = progresoBloque.bloque && progresoBloque.total
+      ? 'Bloque ' + Math.min(progresoBloque.bloque, progresoBloque.total) + ' de ' + progresoBloque.total + (progresoBloque.extra ? ' · pregunta extra' : '')
+      : '';
     let html = '<div class="card border-0 shadow-sm p-3 mb-3 pf-wz-cabecera">' +
       '<div class="fw-semibold mb-2">Asistente Arjuna para ' + escapeHtml(QUIZ_TITULO) + '</div>' +
       '<div class="d-flex align-items-center gap-3">' +

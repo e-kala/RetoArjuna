@@ -84,17 +84,41 @@ $stmt->execute();
 $puedeRegresar = (int)$stmt->get_result()->fetch_row()[0] > 0;
 $stmt->close();
 
-$stmt = $conn->prepare('SELECT COUNT(*) FROM quiz_dinamico_preguntas WHERE quiz_id = ? AND sesion_id IS NULL');
+// «Bloque N de T»: T = preguntas base del Wizard. Antes N era el campo
+// `orden`, pero las preguntas que agrega Arjuna toman MAX(orden)+1 de TODO el
+// Wizard (de todas las sesiones), así que salía «Bloque 9 de 8» y crecía con
+// el uso. Ahora N es la posición de la pregunta base: la que Arjuna adapta de
+// una base usa la de esa base; una pregunta nueva de Arjuna se queda en el
+// bloque donde va la persona y se marca como pregunta extra.
+$stmt = $conn->prepare('SELECT id FROM quiz_dinamico_preguntas WHERE quiz_id = ? AND sesion_id IS NULL ORDER BY orden, id');
 $stmt->bind_param('i', $sesion['quiz_id']);
 $stmt->execute();
-$totalBloques = (int)$stmt->get_result()->fetch_row()[0];
+$posicionBase = [];
+foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $i => $filaBase) $posicionBase[(int) $filaBase['id']] = $i + 1;
 $stmt->close();
+$totalBloques = count($posicionBase);
+$origenPregunta = (int) ($pregunta['pregunta_origen_id'] ?: ($pregunta['sesion_id'] === null ? $pregunta['id'] : 0));
+$bloque = $posicionBase[$origenPregunta] ?? 0;
+$preguntaExtra = $bloque === 0;
+if ($preguntaExtra) {
+    $stmt = $conn->prepare('SELECT DISTINCT COALESCE(p.pregunta_origen_id, IF(p.sesion_id IS NULL, p.id, NULL)) AS base
+        FROM quiz_dinamico_respuestas r JOIN quiz_dinamico_preguntas p ON p.id = r.pregunta_id WHERE r.sesion_id = ?');
+    $stmt->bind_param('i', $sesionId);
+    $stmt->execute();
+    foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $filaResp) {
+        $bloque = max($bloque, $posicionBase[(int) $filaResp['base']] ?? 0);
+    }
+    $stmt->close();
+    $bloque = max(1, $bloque);
+}
+$bloque = min($bloque, max(1, $totalBloques));
 
 echo json_encode([
     'success' => true,
     'puede_regresar' => $puedeRegresar,
     'total_bloques' => $totalBloques,
-    'bloque' => (int) $pregunta['orden'],
+    'bloque' => $bloque,
+    'pregunta_extra' => $preguntaExtra,
     'pregunta' => [
         'id' => (int) $pregunta['id'],
         'tipo' => $pregunta['tipo'],

@@ -25,9 +25,9 @@ $usuarioForo = current_user();
   <!-- Botón "Descargar" bajo cada imagen de un tema/respuesta ya publicado
        — independiente de $usaEditorEnriquecido (se necesita incluso para
        un visitante sin sesión que solo lee el foro). -->
-  <script src="../assets/pf_imagenes_descargables.js?v=3"></script>
+  <script src="../assets/pf_imagenes_descargables.js?v=4"></script>
   <?php if (!empty($usaEditorEnriquecido)): ?>
-    <script src="../assets/pf_editor.js?v=31"></script>
+    <script src="../assets/pf_editor.js?v=32"></script>
   <?php endif; ?>
 </head>
 <body class="pf-body pf-forum-body<?= es_app_android() ? ' pf-app-shell' : '' ?>">

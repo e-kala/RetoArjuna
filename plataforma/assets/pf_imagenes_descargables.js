@@ -99,6 +99,13 @@
     envoltura.className = 'pf-img-menu-wrap';
     img.parentNode.insertBefore(envoltura, img);
     envoltura.appendChild(img);
+    // Imagen con ancho en % (recorte del editor, ajusteImagen de pf_editor.js):
+    // la envoltura toma ese ancho y la imagen la llena; si no, width:fit-content
+    // de la envoltura hace que el % se resuelva mal y la imagen se encoge.
+    if (/%$/.test(img.style.width || '')) {
+      envoltura.style.width = img.style.width;
+      img.style.width = '100%';
+    }
     var boton = document.createElement('button');
     boton.type = 'button';
     boton.className = 'pf-img-menu-btn';

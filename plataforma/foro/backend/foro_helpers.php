@@ -252,6 +252,13 @@ function foro_sanitizar_html_editor(string $html): string
                     $mantener = (bool) preg_match($patronIframeYoutube, $atributo->nodeValue);
                 } elseif ($tag === 'iframe' && in_array($nombre, ['frameborder', 'allowfullscreen'], true)) {
                     $mantener = true; // cosméticos, sin riesgo — no dependen del valor
+                } elseif ($tag === 'img' && $nombre === 'style') {
+                    // Recorte/ancho de imagen del editor (capacidad ajusteImagen).
+                    $estiloLimpio = foro_sanitizar_estilo_imagen($atributo->nodeValue);
+                    if ($estiloLimpio !== '') {
+                        $hijo->setAttribute('style', $estiloLimpio);
+                        $mantener = true;
+                    }
                 } elseif ($nombre === 'style' && in_array($tag, $tagsConEstilo, true)) {
                     $estiloLimpio = foro_sanitizar_estilo($atributo->nodeValue);
                     if ($estiloLimpio !== '') {
@@ -310,6 +317,35 @@ function foro_sanitizar_estilo(string $estilo): string
         if (!isset($patrones[$propiedad]) || !preg_match($patrones[$propiedad], $valor)) continue;
         // Tamaños absurdos (texto ilegible o gigante) se descartan.
         if ($propiedad === 'font-size' && preg_match('~^([\d.]+)px$~i', $valor, $m) && ((float) $m[1] < 8 || (float) $m[1] > 72)) continue;
+        $limpias[$propiedad] = $propiedad . ': ' . $valor;
+    }
+    return implode('; ', $limpias);
+}
+
+/**
+ * Estilos permitidos en <img> del foro: el recorte del editor (alto fijo con
+ * object-fit/object-position) y el ancho. Lista cerrada, igual que
+ * foro_sanitizar_estilo(); cualquier otra propiedad se descarta.
+ */
+function foro_sanitizar_estilo_imagen(string $estilo): string
+{
+    if ($estilo === '' || mb_strlen($estilo) > 300 || preg_match('~[\\<>{}]|/\*|url\s*\(|expression|@import|javascript:~i', $estilo)) {
+        return '';
+    }
+    $patrones = [
+        'height' => '~^(\d{2,4})px$~',
+        'width' => '~^(100|75|50|33)%$~',
+        'object-fit' => '~^(cover|contain)$~',
+        'object-position' => '~^(center|left|right)( (center|top|bottom))?$~',
+    ];
+    $limpias = [];
+    foreach (explode(';', $estilo) as $declaracion) {
+        $partes = explode(':', $declaracion, 2);
+        if (count($partes) !== 2) continue;
+        $propiedad = strtolower(trim($partes[0]));
+        $valor = strtolower(trim(preg_replace('~\s*!important$~i', '', trim($partes[1]))));
+        if (!isset($patrones[$propiedad]) || !preg_match($patrones[$propiedad], $valor, $m)) continue;
+        if ($propiedad === 'height' && ((int) $m[1] < 40 || (int) $m[1] > 1200)) continue;
         $limpias[$propiedad] = $propiedad . ': ' . $valor;
     }
     return implode('; ', $limpias);

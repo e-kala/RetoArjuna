@@ -565,7 +565,7 @@ const editorRespuesta = PfEditor.crear({
   contexto: 'foro',
   placeholder: 'Escribe tu respuesta. Usa @usuario para mencionar a alguien.',
   csrfToken: CSRF_TOKEN,
-  capacidades: { video: true, codeBlock: true, tamanoAlineacion: true, familiasFuente: true, colorTexto: true },
+  capacidades: { video: true, codeBlock: true, tamanoAlineacion: true, familiasFuente: true, colorTexto: true, ajusteImagen: true },
 });
 const quillRespuesta = editorRespuesta.quill;
 // «Escribir mi respuesta» y el regreso tras iniciar sesión (#responder): bajar al editor y enfocarlo.
@@ -732,7 +732,7 @@ document.getElementById('btn-editar-tema').addEventListener('click', function ()
         contexto: 'foro',
         csrfToken: CSRF_TOKEN,
         contenidoInicialHtml: document.getElementById('fuente-editar-tema').innerHTML,
-        capacidades: { video: true, codeBlock: true, tamanoAlineacion: true, familiasFuente: true, colorTexto: true },
+        capacidades: { video: true, codeBlock: true, tamanoAlineacion: true, familiasFuente: true, colorTexto: true, ajusteImagen: true },
       });
       borradorEditarTema = PfEditor.conectarBorradorLocal(editorEditarTema, 'pf_borrador_editar_tema_' + TEMA_ID, {
         campoTitulo: document.getElementById('editar-tema-titulo'),
@@ -822,7 +822,7 @@ document.querySelectorAll('.btn-editar-respuesta').forEach(function (btn) {
           contexto: 'foro',
           csrfToken: CSRF_TOKEN,
           contenidoInicialHtml: document.getElementById('fuente-editar-respuesta-' + id).innerHTML,
-          capacidades: { video: true, codeBlock: true, tamanoAlineacion: true, familiasFuente: true, colorTexto: true },
+          capacidades: { video: true, codeBlock: true, tamanoAlineacion: true, familiasFuente: true, colorTexto: true, ajusteImagen: true },
         });
         borradoresRespuestasEditar[id] = PfEditor.conectarBorradorLocal(editoresRespuestasEditar[id], 'pf_borrador_editar_respuesta_' + id, { confirmarRestaurar: true });
       } catch (e) {

@@ -810,7 +810,7 @@ include __DIR__ . '/_header.php';
      curso/evento. Reusa procesar_subida_imagen() (uploads.php) para las
      imágenes que se insertan dentro del contenido — mismo subdir
      "contenido" para todas, sin importar si es curso o evento. -->
-<script src="../../assets/pf_editor.js?v=31"></script>
+<script src="../../assets/pf_editor.js?v=32"></script>
 <script>
   const contenidosSugeribles = {curso: <?=json_encode($cursosSugeribles)?>, evento: <?=json_encode($eventosSugeribles)?>};
   const sugeridoInicial = <?=json_encode($sugerenciaActual)?>;
@@ -822,7 +822,7 @@ include __DIR__ . '/_header.php';
     placeholder: 'Descripción completa — puedes usar encabezados, listas, imágenes, etc.',
     csrfToken: <?= json_encode(csrf_token()) ?>,
     contenidoInicialHtml: <?= json_encode((string) $item['descripcion']) ?>,
-    capacidades: { colapsables: true, tamanoAlineacion: true, undoRedo: true },
+    capacidades: { colapsables: true, tamanoAlineacion: true, undoRedo: true, ajusteImagen: true },
   });
   const quillDescripcion = editor.quill;
   <?php if ($tipo === 'evento'): ?>
@@ -832,7 +832,7 @@ include __DIR__ . '/_header.php';
     placeholder: 'Desarrolla aquí el contenido completo del evento.',
     csrfToken: <?= json_encode(csrf_token()) ?>,
     contenidoInicialHtml: <?= json_encode((string) ($evento['contenido'] ?? '')) ?>,
-    capacidades: { video: true, colapsables: true, tamanoAlineacion: true, undoRedo: true },
+    capacidades: { video: true, colapsables: true, tamanoAlineacion: true, undoRedo: true, ajusteImagen: true },
   });
   <?php else: ?>
   const editorContenidoEvento = null;

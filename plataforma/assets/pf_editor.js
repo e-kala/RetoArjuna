@@ -107,6 +107,12 @@ window.PfEditor = (function () {
       .pf-editor-superficie:empty::before { content: attr(data-placeholder); color:#999; pointer-events:none; }
       .pf-editor-superficie p { margin:0 0 10px; }
       .pf-editor-superficie img { max-width:100%; border-radius:6px; display:block; margin:6px 0; }
+      .pf-editor-superficie img[data-pf-img-sel] { outline:3px solid #f7931e; outline-offset:2px; }
+      .pf-editor-img-fila { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:6px 8px; background:#fff7e8; border-bottom:1px solid #f1d6a8; font-size:13px; color:#5a3b00; }
+      .pf-editor-img-fila label { display:flex; align-items:center; gap:4px; margin:0; }
+      .pf-editor-img-fila input[type=number] { width:76px; height:30px; border:1px solid #ccc; border-radius:4px; padding:0 6px; font-size:13px; }
+      .pf-editor-img-fila .pf-editor-img-quitar { border:1px solid #d9b46f; background:#fff; border-radius:4px; height:30px; padding:0 8px; font-size:12.5px; cursor:pointer; }
+      .pf-editor-img-fila .pf-editor-img-cerrar { margin-left:auto; border:none; background:transparent; font-size:16px; cursor:pointer; color:#5a3b00; }
       .pf-editor-subiendo { display:inline-block; padding:4px 10px; margin:4px 0; border-radius:6px; background:#fff7e0; color:#7a5200; font-size:.9em; }
       .pf-editor-superficie iframe { max-width:100%; width:100%; aspect-ratio:16/9; border:none; border-radius:6px; margin:6px 0; }
       .pf-editor-superficie blockquote { margin:0 0 10px; padding:4px 14px; border-left:3px solid #ccc; color:#555; }
@@ -599,10 +605,12 @@ window.PfEditor = (function () {
   // local, vista previa) para no guardarlo en la base de datos ni mostrarlo
   // en la página ya publicada.
   function htmlSinControlesDeEditor(html) {
-    if (html.indexOf('pf-colapsable-embed-eliminar') === -1 && html.indexOf('pf-editor-drag-handle') === -1) return html;
+    if (html.indexOf('pf-colapsable-embed-eliminar') === -1 && html.indexOf('pf-editor-drag-handle') === -1 && html.indexOf('data-pf-img-sel') === -1) return html;
     const plantilla = document.createElement('template');
     plantilla.innerHTML = html;
     plantilla.content.querySelectorAll('.pf-colapsable-embed-eliminar, .pf-editor-drag-handle').forEach(function (n) { n.remove(); });
+    // Marca temporal de «imagen seleccionada» (ajusteImagen): nunca se guarda.
+    plantilla.content.querySelectorAll('[data-pf-img-sel]').forEach(function (n) { n.removeAttribute('data-pf-img-sel'); });
     return plantilla.innerHTML;
   }
 
@@ -802,7 +810,7 @@ window.PfEditor = (function () {
    *   endpointImagen (default según contexto)
    *   endpointAudio / endpointAdjunto (requeridos si esas capacidades están activas)
    *   contenidoInicialHtml (se asigna como HTML inicial de la superficie)
-   *   capacidades: { video, colapsables, audio, adjuntos, tamanoAlineacion, familiasFuente, colorTexto, copiarFormato, undoRedo, codeBlock }
+   *   capacidades: { video, colapsables, audio, adjuntos, tamanoAlineacion, familiasFuente, colorTexto, copiarFormato, undoRedo, codeBlock, ajusteImagen }
    */
   function crear(opciones) {
     if (!opciones || !opciones.contenedor) throw new Error('PfEditor.crear: falta "contenedor".');
@@ -811,6 +819,9 @@ window.PfEditor = (function () {
     const cap = Object.assign({
       video: false, colapsables: false, audio: false, adjuntos: false,
       tamanoAlineacion: false, familiasFuente: false, colorTexto: false, copiarFormato: false, undoRedo: false, codeBlock: false,
+      // Recortar/ajustar una imagen (alto fijo + qué parte se ve + ancho).
+      // No en landings (tienen su propia barra) ni en correos.
+      ajusteImagen: false,
       // «Elegir imagen ya subida»: activo por defecto en el admin (lo
       // desactiva quien ya tiene su propio selector, ej. landing_form.php).
       biblioteca: contexto === 'admin',
@@ -2024,6 +2035,102 @@ window.PfEditor = (function () {
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && enPantallaCompleta) alternarPantallaCompleta();
     });
+
+    // --- Ajustar imagen: al tocar una imagen aparece una fila bajo la barra
+    // para recortarla (alto fijo + qué parte se ve, con object-fit:cover,
+    // igual que el «Alto px / Recorte» del editor de landings) y su ancho.
+    // Los estilos que usa los conserva foro_sanitizar_estilo_imagen().
+    if (cap.ajusteImagen) {
+      const fila = document.createElement('div');
+      fila.className = 'pf-editor-img-fila';
+      fila.style.display = 'none';
+      fila.innerHTML =
+        '<strong>Imagen:</strong>' +
+        '<label>Alto <select class="pf-editor-select" data-img="alto" title="Recorta la imagen a esta altura">' +
+          '<option value="">Original</option><option value="120">Muy delgada</option><option value="180">Delgada</option>' +
+          '<option value="260">Media</option><option value="360">Alta</option><option value="otro">Otro…</option></select></label>' +
+        '<input type="number" min="40" max="1200" step="10" data-img="altoPx" placeholder="px" title="Alto en píxeles (40 a 1200)" style="display:none">' +
+        '<label>Mostrar <select class="pf-editor-select" data-img="enfoque" title="Qué parte de la imagen se ve al recortarla">' +
+          '<option value="center">Centro</option><option value="top">Parte de arriba</option><option value="bottom">Parte de abajo</option></select></label>' +
+        '<label>Ancho <select class="pf-editor-select" data-img="ancho">' +
+          '<option value="">Completo</option><option value="75%">3/4</option><option value="50%">Mitad</option><option value="33%">1/3</option></select></label>' +
+        '<button type="button" class="pf-editor-img-quitar" data-img="quitar">Quitar ajustes</button>' +
+        '<button type="button" class="pf-editor-img-cerrar" data-img="cerrar" title="Listo" aria-label="Cerrar ajustes de imagen">✓</button>';
+      wrap.insertBefore(fila, raiz);
+      const campo = function (n) { return fila.querySelector('[data-img="' + n + '"]'); };
+      let imgSel = null;
+      const PRESETS = ['120', '180', '260', '360'];
+
+      function deseleccionar() {
+        if (imgSel) imgSel.removeAttribute('data-pf-img-sel');
+        imgSel = null;
+        fila.style.display = 'none';
+      }
+      function pintarValores() {
+        const alto = parseInt(imgSel.style.height, 10);
+        const altoTxt = alto ? String(alto) : '';
+        campo('alto').value = !altoTxt ? '' : (PRESETS.indexOf(altoTxt) !== -1 ? altoTxt : 'otro');
+        campo('altoPx').value = altoTxt;
+        campo('altoPx').style.display = campo('alto').value === 'otro' ? '' : 'none';
+        const pos = imgSel.style.objectPosition || '';
+        campo('enfoque').value = /top/.test(pos) ? 'top' : (/bottom/.test(pos) ? 'bottom' : 'center');
+        const ancho = imgSel.style.width;
+        campo('ancho').value = ['75%', '50%', '33%'].indexOf(ancho) !== -1 ? ancho : '';
+      }
+      function seleccionar(img) {
+        if (imgSel && imgSel !== img) imgSel.removeAttribute('data-pf-img-sel');
+        imgSel = img;
+        img.setAttribute('data-pf-img-sel', '1');
+        pintarValores();
+        fila.style.display = '';
+      }
+      function aplicar() {
+        if (!imgSel) return;
+        historial.registrarCheckpoint();
+        let alto = campo('alto').value === 'otro' ? parseInt(campo('altoPx').value, 10) : parseInt(campo('alto').value, 10);
+        if (alto) alto = Math.max(40, Math.min(1200, alto));
+        const ancho = campo('ancho').value;
+        if (alto) {
+          imgSel.style.height = alto + 'px';
+          imgSel.style.objectFit = 'cover';
+          imgSel.style.objectPosition = 'center ' + campo('enfoque').value;
+          imgSel.style.width = ancho || '100%';
+        } else {
+          imgSel.style.removeProperty('height');
+          imgSel.style.removeProperty('object-fit');
+          imgSel.style.removeProperty('object-position');
+          if (ancho) imgSel.style.width = ancho; else imgSel.style.removeProperty('width');
+        }
+        if (!imgSel.getAttribute('style')) imgSel.removeAttribute('style');
+        historial.registrarCheckpoint();
+        dispararTextChange();
+      }
+      raiz.addEventListener('click', function (e) {
+        const img = e.target.closest && e.target.closest('img');
+        if (img && raiz.contains(img)) seleccionar(img); else deseleccionar();
+      });
+      raiz.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') deseleccionar();
+        else if (imgSel && !imgSel.isConnected) deseleccionar();
+      });
+      campo('alto').addEventListener('change', function () {
+        campo('altoPx').style.display = this.value === 'otro' ? '' : 'none';
+        if (this.value === 'otro') { if (!campo('altoPx').value) campo('altoPx').value = '220'; campo('altoPx').focus(); }
+        aplicar();
+      });
+      campo('altoPx').addEventListener('change', aplicar);
+      campo('enfoque').addEventListener('change', function () {
+        if (!campo('alto').value) { campo('alto').value = '180'; }
+        aplicar();
+      });
+      campo('ancho').addEventListener('change', aplicar);
+      campo('quitar').addEventListener('click', function () {
+        campo('alto').value = ''; campo('ancho').value = ''; campo('enfoque').value = 'center';
+        campo('altoPx').style.display = 'none';
+        aplicar();
+      });
+      campo('cerrar').addEventListener('click', deseleccionar);
+    }
 
     const grupoFinal = agregarGrupo();
     agregarBoton(grupoFinal, '⌫', 'Limpiar formato', function () { comando('removeFormat'); });

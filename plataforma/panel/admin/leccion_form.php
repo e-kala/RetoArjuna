@@ -489,7 +489,7 @@ include __DIR__ . '/_header.php';
      protegido (blot personalizado: sube el archivo y deja un bloque no
      editable con data-audio-id, que content/leccion.php convierte en el
      reproductor real al mostrarse). -->
-<script src="../../assets/pf_editor.js?v=31"></script>
+<script src="../../assets/pf_editor.js?v=32"></script>
 <?php if ($esSesion): ?>
 <script>
 // Duración automática (fin − inicio; si el fin es menor, termina al día siguiente).
@@ -545,7 +545,7 @@ include __DIR__ . '/_header.php';
     endpointAudio: '../../backend/leccion_audio_embed_subir.php',
     endpointAdjunto: '../../backend/leccion_archivo_subir.php',
     contenidoInicialHtml: <?= json_encode((string) $leccion['contenido_texto']) ?>,
-    capacidades: { video: true, audio: true, adjuntos: true, colapsables: true, tamanoAlineacion: true, undoRedo: true },
+    capacidades: { video: true, audio: true, adjuntos: true, colapsables: true, tamanoAlineacion: true, undoRedo: true, ajusteImagen: true },
   });
   const quillContenidoTexto = editor.quill;
 

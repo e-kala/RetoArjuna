@@ -148,7 +148,7 @@ const editorNuevoTema = PfEditor.crear({
   contexto: 'foro',
   placeholder: 'Escribe tu mensaje. Usa @usuario para mencionar a alguien.',
   csrfToken: <?= json_encode(csrf_token()) ?>,
-  capacidades: { video: true, codeBlock: true, tamanoAlineacion: true, familiasFuente: true, colorTexto: true },
+  capacidades: { video: true, codeBlock: true, tamanoAlineacion: true, familiasFuente: true, colorTexto: true, ajusteImagen: true },
 });
 const quillNuevoTema = editorNuevoTema.quill;
 const borradorNuevoTema = PfEditor.conectarBorradorLocal(

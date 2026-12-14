@@ -11,6 +11,37 @@ if (!is_logged_in()) {
     exit;
 }
 
+/**
+ * Última respuesta del Wizard: contesta de inmediato y arma el resumen con IA
+ * (e importa a Mi proceso) DESPUÉS de cerrar la conexión. Antes se esperaba a
+ * la IA para contestar; si tardaba más de lo que aguanta la conexión, la
+ * pantalla se quedaba en «Guardando tu respuesta…» aunque todo se guardara.
+ * La pantalla de «¡Terminaste!» muestra «Arjuna está preparando tu resumen…»
+ * y consulta backend/quiz_dinamico_estado.php hasta que termina.
+ */
+function quiz_dinamico_responder_y_procesar(mysqli $conn, array $respuesta, int $sesionId, int $usuarioId): void
+{
+    $respuesta['ia_estado'] = 'en_segundo_plano';
+    $cuerpo = json_encode($respuesta);
+    ignore_user_abort(true);
+    @set_time_limit(300);
+    // Liberar el candado de la sesión PHP: si no, la pantalla de resultado
+    // (misma sesión) esperaría a que la IA termine.
+    if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+    while (ob_get_level() > 0) ob_end_clean();
+    header('Content-Length: ' . strlen($cuerpo));
+    header('Connection: close');
+    echo $cuerpo;
+    flush();
+    if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+    elseif (function_exists('litespeed_finish_request')) litespeed_finish_request();
+    try {
+        wizard_ia_procesar_sesion($conn, $sesionId, $usuarioId);
+    } catch (Throwable $e) {
+        error_log('Wizard: resumen en segundo plano falló (sesión ' . $sesionId . '): ' . $e->getMessage());
+    }
+}
+
 $sesionId = (int) ($_POST['sesion_id'] ?? 0);
 $preguntaId = (int) ($_POST['pregunta_id'] ?? 0);
 $opcionId = isset($_POST['opcion_id']) && $_POST['opcion_id'] !== '' ? (int) $_POST['opcion_id'] : null;
@@ -88,7 +119,8 @@ if (($pasoIa['estado'] ?? '') === 'pendiente') {
     // interno, pero ya no interrumpe el recorrido con un paso de confirmación.
     $resultado = wizard_ia_confirmar_paso($conn, $sesionId, $usuarioId, false);
     if (($resultado['success'] ?? false) && ($resultado['completado'] ?? false)) {
-        $resultado['ia_estado'] = wizard_ia_procesar_sesion($conn, $sesionId, $usuarioId);
+        quiz_dinamico_responder_y_procesar($conn, $resultado, $sesionId, $usuarioId);
+        exit;
     }
     echo json_encode($resultado);
     exit;
@@ -97,5 +129,8 @@ if (($pasoIa['estado'] ?? '') === 'pendiente') {
 // IA no aplicable, no configurada, con límite alcanzado o temporalmente
 // indisponible: guardar la respuesta y continuar por la ruta de respaldo.
 $siguienteId = quiz_dinamico_responder($conn, $sesionId, $preguntaId, $opcionId, $textoNormalizado, $opcionIds);
-$iaEstado = $siguienteId === null ? wizard_ia_procesar_sesion($conn, $sesionId, $usuarioId) : 'no_aplica';
-echo json_encode(['success' => true, 'siguiente_pregunta_id' => $siguienteId, 'completado' => $siguienteId === null, 'ia_estado' => $iaEstado]);
+if ($siguienteId === null) {
+    quiz_dinamico_responder_y_procesar($conn, ['success' => true, 'siguiente_pregunta_id' => null, 'completado' => true], $sesionId, $usuarioId);
+    exit;
+}
+echo json_encode(['success' => true, 'siguiente_pregunta_id' => $siguienteId, 'completado' => false, 'ia_estado' => 'no_aplica']);

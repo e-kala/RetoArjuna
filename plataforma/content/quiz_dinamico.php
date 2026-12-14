@@ -115,7 +115,18 @@ if ($sesionIdParam) {
         $stmt->close();
     }
     $mpDestino = $embebido ? ' target="_blank" rel="noopener"' : '';
+    // El resumen y la importación a Mi proceso se arman en segundo plano
+    // (backend/quiz_dinamico_responder.php): mientras, se avisa y se consulta
+    // backend/quiz_dinamico_estado.php hasta que termine.
+    $iaEnCurso = (int) ($quiz['ia_activa'] ?? 0) === 1 && !empty($detalle['consentimiento_ia_at'])
+        && !in_array(($detalle['ia_estado'] ?? ''), ['completada', 'error', 'no_configurada'], true);
     ?>
+    <?php if ($iaEnCurso): ?>
+      <div class="alert alert-warning d-flex align-items-start gap-2" id="pfWzIaEnCurso" data-sesion-id="<?= (int) $sesionCompletadaId ?>">
+        <div class="spinner-border spinner-border-sm mt-1 flex-shrink-0" aria-hidden="true"></div>
+        <div><strong>Tus respuestas ya quedaron guardadas.</strong> <span id="pfWzIaEnCursoTxt">Arjuna está preparando tu resumen y los cambios para tu Mi proceso; esto toma unos segundos…</span></div>
+      </div>
+    <?php endif; ?>
     <?php if ($cambiosSesion): ?>
       <div class="alert alert-success">
         <div class="fw-semibold mb-1"><i class="bi bi-signpost-split" aria-hidden="true"></i> Quedó en tu Mi proceso:</div>
@@ -223,6 +234,37 @@ if ($sesionIdParam) {
   const REQUIERE_CAMBIO = <?= $requiereCambio ? 'true' : 'false' ?>;
   const CAMBIO_ID = <?= $cambioId ?>;
   const btnComenzar = document.getElementById('btnComenzarQuiz');
+
+  // «Salir y guardar» regresa a donde se abrió el Wizard en página completa
+  // (lección, curso, evento o Mi proceso). Se recuerda en sessionStorage porque
+  // al iniciar/avanzar la página se recarga y el referrer pasa a ser el propio
+  // Wizard. Abierto directo (sin origen reconocido) conserva la salida general.
+  const CLAVE_VOLVER = 'pfWizardVolver:' + QUIZ_ID;
+  function origenReconocido(url) {
+    if (!url) return null;
+    let u;
+    try { u = new URL(url); } catch (e) { return null; }
+    if (u.origin !== location.origin) return null;
+    const accion = u.searchParams.get('action') || '';
+    if (/\/index\.php$|\/plataforma\/?$/.test(u.pathname) && ['leccion', 'curso', 'evento'].includes(accion)) return u;
+    if (/\/panel\/dashboard\.php$/.test(u.pathname) && accion === 'mis_quizzes') return u;
+    return null;
+  }
+  if (!ES_EMBEBIDO) {
+    try {
+      const ref = origenReconocido(document.referrer);
+      const esElMismoWizard = /[?&]action=quiz_dinamico(&|$)/.test(document.referrer || '');
+      if (ref) {
+        if (ref.searchParams.get('action') === 'leccion') ref.hash = 'pfWizardTarjeta';
+        sessionStorage.setItem(CLAVE_VOLVER, ref.href);
+      } else if (!esElMismoWizard) {
+        sessionStorage.removeItem(CLAVE_VOLVER);
+      }
+    } catch (e) { /* sin sessionStorage: salida general */ }
+  }
+  function urlVolver() {
+    try { return origenReconocido(sessionStorage.getItem(CLAVE_VOLVER))?.href || null; } catch (e) { return null; }
+  }
   const contenedorEnCurso = document.getElementById('pfQuizEnCurso');
 
   // Dentro del modal de leccion.php (ES_EMBEBIDO) nunca se navega la ventana
@@ -283,6 +325,26 @@ if ($sesionIdParam) {
     } else {
       cargarPregunta(sesionId, datos.siguiente_pregunta_id);
     }
+  }
+
+  async function consultarEstado(sesionId) {
+    try {
+      const res = await fetch('backend/quiz_dinamico_estado.php?sesion_id=' + encodeURIComponent(sesionId), { cache: 'no-store' });
+      const datos = await res.json();
+      return datos.success ? datos : null;
+    } catch (e) { return null; }
+  }
+
+  // Si la respuesta tardó o se cortó, el estado real dice qué sigue:
+  // devuelve true si pudo continuar (resultado o siguiente pregunta).
+  async function continuarSegunEstado(sesionId, preguntaId) {
+    const est = await consultarEstado(sesionId);
+    if (!est) return false;
+    if (est.estado === 'completada') { irA(urlResultado(sesionId)); return true; }
+    if (est.estado === 'en_progreso' && est.pregunta_actual_id && est.pregunta_actual_id !== Number(preguntaId)) {
+      cargarPregunta(sesionId, est.pregunta_actual_id); return true;
+    }
+    return false;
   }
 
   function urlResultado(sesionId) {
@@ -408,7 +470,19 @@ if ($sesionIdParam) {
       // salir solo navega. Antes era irA('?action=mis_quizzes'), relativo: desde
       // index.php caía en index.php?action=mis_quizzes (no existe) y mostraba un
       // código de error (E-261212-98C5). Dentro de una lección solo se cierra el panel.
-      if (ES_EMBEBIDO) { document.getElementById('pfWizardCerrar')?.click(); return; }
+      if (ES_EMBEBIDO) {
+        document.getElementById('pfWizardCerrar')?.click();
+        const tarjeta = document.getElementById('pfWizardTarjeta');
+        if (tarjeta) {
+          if (!document.getElementById('pfWizardGuardado')) {
+            tarjeta.insertAdjacentHTML('afterbegin', '<div class="alert alert-success small py-2 mb-2" id="pfWizardGuardado" role="status"><i class="bi bi-check2-circle" aria-hidden="true"></i> Tu avance en el Wizard quedó guardado. Toca «Comenzar →» cuando quieras continuar donde te quedaste.</div>');
+          }
+          tarjeta.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        return;
+      }
+      const volver = urlVolver();
+      if (volver) { location.href = volver; return; }
       location.href = <?= json_encode(BASE_URL . '/panel/dashboard.php?action=mis_quizzes&wizard=guardado', JSON_HEX_TAG | JSON_HEX_AMP) ?> + (CAMBIO_ID ? '&cambio=' + CAMBIO_ID : '');
     });
     document.getElementById('btnWzPreguntar')?.addEventListener('click', () => document.getElementById('btnRespuestaVoz')?.click());
@@ -489,27 +563,75 @@ if ($sesionIdParam) {
     aviso.className = 'small text-muted mt-3 mb-0';
     aviso.textContent = 'Guardando tu respuesta…';
     contenedorEnCurso.appendChild(aviso);
+    // Si el servidor tarda, se consulta el estado real cada pocos segundos:
+    // si la respuesta ya quedó guardada, se continúa sin esperar más.
+    let resuelto = false;
+    let vigilante = null;
+    const reabrir = () => { contenedorEnCurso.querySelectorAll('button, textarea, input, select').forEach(el => el.disabled = false); aviso.remove(); };
+    const tardanza = setTimeout(() => {
+      if (resuelto) return;
+      aviso.textContent = 'Está tardando un poco más de lo normal… seguimos guardando tu respuesta.';
+      vigilante = setInterval(async () => {
+        if (resuelto) return;
+        if (await continuarSegunEstado(sesionId, preguntaId)) { resuelto = true; clearInterval(vigilante); }
+      }, 4000);
+    }, 15000);
+    const terminar = () => { resuelto = true; clearTimeout(tardanza); if (vigilante) clearInterval(vigilante); };
     try {
       const res = await fetch('backend/quiz_dinamico_responder.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ sesion_id: sesionId, pregunta_id: preguntaId, opcion_id: opcionId || '', opcion_ids: JSON.stringify(opcionIds), texto_respuesta: texto || '', csrf_token: CSRF_TOKEN }),
       });
-      const datos = await res.json();
-      if (!datos.success) { alert(datos.message || 'No se pudo registrar tu respuesta.'); contenedorEnCurso.querySelectorAll('button, textarea, input, select').forEach(el => el.disabled = false); aviso.remove(); return; }
+      let datos = null;
+      try { datos = await res.json(); } catch (e) { datos = null; }
+      if (resuelto) return;
+      terminar();
+      if (!datos) {
+        // Respuesta cortada o página de error del servidor: ¿se guardó?
+        if (await continuarSegunEstado(sesionId, preguntaId)) return;
+        alert('No pudimos confirmar tu respuesta. Revisa tu conexión e intenta de nuevo.'); reabrir(); return;
+      }
+      if (!datos.success) { alert(datos.message || 'No se pudo registrar tu respuesta.'); reabrir(); return; }
       if (datos.completado) {
         aviso.textContent = REQUIERE_CAMBIO ? 'Guardando tu para qué…' : 'Preparando tu resumen…';
         irA(urlResultado(sesionId));
       } else {
         cargarPregunta(sesionId, datos.siguiente_pregunta_id);
       }
-    } catch (e) { alert('Error de red al enviar tu respuesta.'); contenedorEnCurso.querySelectorAll('button, textarea, input, select').forEach(el => el.disabled = false); aviso.remove(); }
+    } catch (e) {
+      if (resuelto) return;
+      terminar();
+      if (await continuarSegunEstado(sesionId, preguntaId)) return;
+      alert('Error de red al enviar tu respuesta.'); reabrir();
+    }
   }
 
   function escapeHtml(s){
     const d = document.createElement('div');
     d.textContent = s || '';
     return d.innerHTML;
+  }
+
+  const avisoIa = document.getElementById('pfWzIaEnCurso');
+  if (avisoIa) {
+    const sesionIa = avisoIa.dataset.sesionId;
+    const inicioIa = Date.now();
+    const revisarIa = async () => {
+      const est = await consultarEstado(sesionIa);
+      if (est && ['completada', 'error', 'no_configurada'].includes(est.ia_estado)) { irA(urlResultado(sesionIa)); return; }
+      if (Date.now() - inicioIa > 150000) {
+        // Más de 2½ minutos: se ofrece generarlo a mano (wizard_ia_reintentar.php).
+        avisoIa.classList.replace('alert-warning', 'alert-light');
+        avisoIa.classList.add('border');
+        avisoIa.innerHTML = '<div class="flex-grow-1"><strong>Tus respuestas ya quedaron guardadas.</strong> El resumen con IA está tardando más de lo normal.</div>'
+          + '<button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0" id="btnReintentarIa" data-sesion-id="' + Number(sesionIa) + '">Generar resumen</button>';
+        enlazarReintento();
+        return;
+      }
+      setTimeout(revisarIa, 4000);
+    };
+    setTimeout(revisarIa, 3000);
   }
 
   if (contenedorEnCurso) {
@@ -535,14 +657,15 @@ if ($sesionIdParam) {
       irA('?action=quiz_dinamico&id=' + QUIZ_ID + (ES_PREVIEW ? '&preview=1' : '') + (CAMBIO_ID ? '&cambio=' + CAMBIO_ID : ''));
     } catch (e) { alert('Error de red al abrir la edición. Intenta de nuevo.'); this.disabled = false; }
   });
-  document.getElementById('btnReintentarIa')?.addEventListener('click', async function(){
+  function enlazarReintento(){ document.getElementById('btnReintentarIa')?.addEventListener('click', async function(){
     this.disabled = true;
     this.textContent = 'Generando…';
     try {
       const res = await fetch('backend/wizard_ia_reintentar.php', {method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({sesion_id:this.dataset.sesionId,csrf_token:CSRF_TOKEN})});
       const datos = await res.json();
-      if (datos.success) location.reload(); else { alert(datos.message || 'El resumen sigue pendiente.'); this.disabled=false; this.textContent='Generar resumen'; }
+      if (datos.success) irA(urlResultado(this.dataset.sesionId)); else { alert(datos.message || 'El resumen sigue pendiente.'); this.disabled=false; this.textContent='Generar resumen'; }
     } catch(e) { alert('No fue posible conectar con la IA.'); this.disabled=false; this.textContent='Generar resumen'; }
-  });
+  }); }
+  enlazarReintento();
 })();
 </script>

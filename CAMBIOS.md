@@ -3,6 +3,12 @@
 Un renglón por cambio, del más reciente al más antiguo. Hora del centro de México.
 Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ subido · — no subido).
 
+## 2026-12-15
+
+| Hora | Cambio | Pruebas | Producción |
+|---|---|---|---|
+| 12:45 | Mi proceso con el diseño del wireframe Dic26 v1: pestañas Mis cambios / Mis Wizards / Experiencias, tutorial en ventanita, buscador, menú de acciones dentro de cada tarjeta, detalle como ventana con bloques desplegables y tarjetas tipo evidencia; junto con trabajo de Codex del 14/12: historial del para qué, borrador del para qué en el instrumento, `/plataforma/` sin aviso de error, portada con botón de llamada (ee9f7c4) | ✅ | ✅ |
+
 ## 2026-12-13
 
 | Hora | Cambio | Pruebas | Producción |

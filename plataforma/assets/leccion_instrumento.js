@@ -574,7 +574,7 @@
   // y se ejecuta al terminar (así un "Siguiente" no se pierde por un autoguardado).
   var ocupado = false;
   var pendiente = null;
-  function guardar(direccion) {
+  function guardar(direccion, paraQueConfirmado) {
     if (!estado || estado.completado) return Promise.resolve();
     if (ocupado) { pendiente = direccion; return Promise.resolve(); }
     ocupado = true;
@@ -585,11 +585,17 @@
       accion: 'guardar',
       direccion: direccion,
       pagina_key: pagina,
-      valores: JSON.stringify(valoresEnviar)
+      valores: JSON.stringify(valoresEnviar),
+      proceso_en_edicion: estado.cambio_activo?.activo?.id || '',
+      para_que_confirmado: paraQueConfirmado || ''
     }).then(function (r) {
       ocupado = false;
       var siguiente = pendiente;
       pendiente = null;
+      if (typeof r.cuerpo?.confirmar_para_que === 'string') {
+        ofrecerConfirmacion(r.cuerpo.confirmar_para_que, direccion);
+        return;
+      }
       if (siguiente && (!r.cuerpo || !r.cuerpo.errores) && !(r.cuerpo && r.cuerpo.recargar)) {
         // Conserva lo que se escribió mientras se guardaba (no se redibuja con valores viejos).
         if (direccion === 'guardar') aplicarEstadoAutoguardado(r, valoresEnviar); else aplicarEstado(r);
@@ -625,6 +631,31 @@
       ocupado = false;
       avisarEstado('No se pudo guardar. Revisa tu conexión; tus respuestas siguen en pantalla.', true);
     });
+  }
+
+  function ofrecerConfirmacion(paraQue, direccion) {
+    clearTimeout(temporizador);
+    temporizador = null;
+    cont.querySelector('[data-confirmar-para-que]')?.remove();
+    var confirmar = el('button', { type: 'button', className: 'btn btn-primary', text: 'Confirmar para qué' });
+    var cancelar = el('button', { type: 'button', className: 'btn btn-outline-secondary', text: 'Cancelar' });
+    var card = el('div', { className: 'card border-primary-subtle p-3 mt-3', dataset: { confirmarParaQue: '1' } }, [
+      el('h3', { className: 'h5', text: '¿Confirmas este para qué como vigente?' }),
+      el('p', { style: 'white-space:pre-wrap;overflow-wrap:anywhere', text: paraQue }),
+      el('div', { className: 'd-flex flex-wrap gap-2' }, [confirmar, cancelar])
+    ]);
+    var botones = Array.from(cont.querySelectorAll('button:not(:disabled)'));
+    botones.forEach(function (boton) { boton.disabled = true; });
+    function cerrar() {
+      botones.forEach(function (boton) { boton.disabled = false; });
+      card.remove();
+      avisarEstado('', false);
+    }
+    confirmar.onclick = function () { cerrar(); guardar(direccion, paraQue); };
+    cancelar.onclick = cerrar;
+    cont.appendChild(card);
+    avisarEstado('', false);
+    confirmar.focus();
   }
 
   function guardarDespues() {

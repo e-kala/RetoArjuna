@@ -84,6 +84,10 @@ function leccion_instrumento_asegurar_esquema(mysqli $conn): void
     if (!$existe && !$conn->query('ALTER TABLE leccion_instrumento_estado ADD COLUMN accion_elegida_id INT UNSIGNED DEFAULT NULL')) {
         throw new RuntimeException('No se pudo preparar el instrumento: ' . $conn->error);
     }
+    $existe = $conn->query("SHOW COLUMNS FROM leccion_instrumento_estado LIKE 'borrador_para_que'")->fetch_row();
+    if (!$existe && !$conn->query('ALTER TABLE leccion_instrumento_estado ADD COLUMN borrador_para_que TEXT DEFAULT NULL, ADD COLUMN borrador_para_que_proceso_id INT UNSIGNED DEFAULT NULL')) {
+        throw new RuntimeException('No se pudo preparar el borrador del para qué: ' . $conn->error);
+    }
     $preparado = true;
 }
 
@@ -699,7 +703,9 @@ function leccion_instrumento_mp_contexto(mysqli $conn, array $instrumento, int $
             if ((int) $a['id'] === (int) ($estado['accion_elegida_id'] ?? 0)) { $activo['_accion_elegida'] = $a; break; }
         }
     }
-    return ['usa' => true, 'activo' => $activo, 'procesos' => $procesos];
+    $borrador = $activo && (int) ($estado['borrador_para_que_proceso_id'] ?? 0) === (int) $activo['id']
+        ? ($estado['borrador_para_que'] ?? null) : null;
+    return ['usa' => true, 'activo' => $activo, 'procesos' => $procesos, 'borrador_para_que' => $borrador];
 }
 
 /**
@@ -715,7 +721,7 @@ function leccion_instrumento_aplicar_mp(array $documento, array $valores, array 
         foreach ($documento['paginas'] as $pagina) {
             foreach ($pagina['campos'] as $campo) {
                 if (($campo['mi_proceso_destino'] ?? '') === 'para_que') {
-                    $valores[$campo['key']] = (string) ($contexto['activo']['motivacion'] ?? '');
+                    $valores[$campo['key']] = (string) ($contexto['borrador_para_que'] ?? $contexto['activo']['motivacion'] ?? '');
                 }
             }
         }
@@ -951,7 +957,8 @@ function leccion_instrumento_valores_usuario(mysqli $conn, int $instrumentoId, i
 
 function leccion_instrumento_estado_usuario(mysqli $conn, int $instrumentoId, int $usuarioId): ?array
 {
-    $stmt = $conn->prepare('SELECT pagina_key, completado_at, mi_proceso_at, mi_proceso_proceso_id, proceso_activo_id, accion_elegida_id FROM leccion_instrumento_estado WHERE instrumento_id = ? AND usuario_id = ?');
+    $stmt = $conn->prepare('SELECT pagina_key, completado_at, mi_proceso_at, mi_proceso_proceso_id, proceso_activo_id, accion_elegida_id,
+        borrador_para_que,borrador_para_que_proceso_id FROM leccion_instrumento_estado WHERE instrumento_id=? AND usuario_id=?');
     $stmt->bind_param('ii', $instrumentoId, $usuarioId);
     $stmt->execute();
     $fila = $stmt->get_result()->fetch_assoc();
@@ -1328,7 +1335,7 @@ function leccion_instrumento_reiniciar(mysqli $conn, array $instrumento, int $us
         $primera = $instrumento['documento']['paginas'][$visibles[0] ?? 0]['key'];
         $stmt = $conn->prepare('INSERT INTO leccion_instrumento_estado (instrumento_id, usuario_id, pagina_key, completado_at)
             VALUES (?, ?, ?, NULL)
-            ON DUPLICATE KEY UPDATE pagina_key = VALUES(pagina_key), completado_at = NULL, mi_proceso_at = NULL, mi_proceso_proceso_id = NULL, proceso_activo_id = NULL, accion_elegida_id = NULL');
+            ON DUPLICATE KEY UPDATE pagina_key = VALUES(pagina_key), completado_at = NULL, mi_proceso_at = NULL, mi_proceso_proceso_id = NULL, proceso_activo_id = NULL, accion_elegida_id = NULL, borrador_para_que = NULL, borrador_para_que_proceso_id = NULL');
         $stmt->bind_param('iis', $instrumento['id'], $usuarioId, $primera);
         $stmt->execute();
         $stmt->close();

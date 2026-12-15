@@ -70,7 +70,7 @@ try {
     if ($operacion === 'crear_proceso') {
         $area = $leerArea();
         $cambio = $texto('cambio', 500);
-        $motivacion = $texto('motivacion', 2000);
+        $motivacion = '';
         if ($area === '' || $cambio === '') throw new RuntimeException('Escribe el área y el cambio específico.');
         $origen = 'Registrado en Mi Proceso';
         $stmt = $conn->prepare("INSERT INTO usuario_wizard_procesos(usuario_id,area,cambio,motivacion,estado,confirmado_at,origen) VALUES(?,?,?,?,'activo',NOW(),?)");
@@ -82,7 +82,6 @@ try {
         $anterior = $procesoPropio((int)($_POST['proceso_id'] ?? 0));
         $area = $leerArea();
         $cambio = $texto('cambio', 500);
-        $motivacion = $texto('motivacion', 2000);
         $contexto = $texto('contexto', 2000);
         // El estado de participación ya no está en «Editar cambio» (vive en el
         // encabezado del detalle y en acciones rápidas): si no llega, se conserva.
@@ -91,24 +90,19 @@ try {
         $avance = $leerOpcion('avance', 'avance');
         $conveniencia = $leerOpcion('conveniencia', 'conveniencia');
         if ($area === '' || $cambio === '') throw new RuntimeException('El área y el cambio son necesarios.');
-        $stmt = $conn->prepare('UPDATE usuario_wizard_procesos SET area=?,cambio=?,motivacion=?,contexto=?,estado=?,avance=?,conveniencia=?,confirmado_at=COALESCE(confirmado_at,NOW()),updated_at=NOW() WHERE id=? AND usuario_id=?');
-        $stmt->bind_param('sssssssii', $area, $cambio, $motivacion, $contexto, $estado, $avance, $conveniencia, $anterior['id'], $usuarioId);
+        $stmt = $conn->prepare('UPDATE usuario_wizard_procesos SET area=?,cambio=?,contexto=?,estado=?,avance=?,conveniencia=?,confirmado_at=COALESCE(confirmado_at,NOW()),updated_at=NOW() WHERE id=? AND usuario_id=?');
+        $stmt->bind_param('ssssssii', $area, $cambio, $contexto, $estado, $avance, $conveniencia, $anterior['id'], $usuarioId);
         $stmt->execute(); $stmt->close();
         $cambios = [];
         if ($anterior['cambio'] !== $cambio) $cambios[] = 'el texto del cambio';
         if ($anterior['area'] !== $area) $cambios[] = 'el área («' . $area . '»)';
-        if ((string)$anterior['motivacion'] !== $motivacion) $cambios[] = 'el para qué';
         if ((string)$anterior['contexto'] !== $contexto) $cambios[] = 'el contexto';
         if ($anterior['estado'] !== $estado) $cambios[] = 'el estado del proceso (' . wizard_procesos_etiqueta('estado_todos', $estado) . ')';
         if ($anterior['avance'] !== $avance) $cambios[] = 'el avance (' . wizard_procesos_etiqueta('avance', $avance) . ')';
         if ($anterior['conveniencia'] !== $conveniencia) $cambios[] = 'la conveniencia (' . wizard_procesos_etiqueta('conveniencia', $conveniencia) . ')';
         if ($cambios) wizard_procesos_registrar($conn, (int)$anterior['id'], $usuarioId, 'Se actualizó ' . implode(', ', $cambios) . '.');
     } elseif ($operacion === 'actualizar_para_que') {
-        $anterior = $procesoPropio((int)($_POST['proceso_id'] ?? 0));
-        $motivacion = $texto('motivacion', 2000);
-        $stmt = $conn->prepare('UPDATE usuario_wizard_procesos SET motivacion=?,updated_at=NOW() WHERE id=? AND usuario_id=?');
-        $stmt->bind_param('sii', $motivacion, $anterior['id'], $usuarioId); $stmt->execute(); $stmt->close();
-        if ((string)$anterior['motivacion'] !== $motivacion) wizard_procesos_registrar($conn, (int)$anterior['id'], $usuarioId, 'Se actualizó el para qué.');
+        throw new RuntimeException('Abre el Wizard desde el detalle del cambio para confirmar el para qué.');
     } elseif ($operacion === 'valor_rapido') {
         $anterior = $procesoPropio((int)($_POST['proceso_id'] ?? 0));
         $campo = (string)($_POST['campo'] ?? '');

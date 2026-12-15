@@ -102,8 +102,14 @@ if (empty($sesion['es_preview']) && (!empty($sesion['proceso_id']) || !empty($se
         exit;
     }
     try {
-        $siguienteId = quiz_dinamico_responder_cambio($conn, $sesionId, $usuarioId, $preguntaId, $opcionId, $textoNormalizado, $opcionIds);
-        echo json_encode(['success' => true, 'siguiente_pregunta_id' => $siguienteId, 'completado' => $siguienteId === null, 'ia_estado' => 'no_aplica']);
+        $confirmado = is_string($_POST['para_que_confirmado'] ?? null) ? $_POST['para_que_confirmado'] : null;
+        $resultado = quiz_dinamico_responder_cambio($conn, $sesionId, $usuarioId, $preguntaId, $opcionId, $textoNormalizado, $opcionIds, $confirmado);
+        if (isset($resultado['confirmar_para_que']) && $confirmado === null) {
+            http_response_code(409);
+            echo json_encode(['success' => false, 'message' => 'Vuelve a abrir el Wizard para confirmar tu para qué. Tus respuestas anteriores siguen guardadas.']);
+            exit;
+        }
+        echo json_encode(['success' => true] + $resultado);
     } catch (DomainException $e) {
         echo json_encode(['success' => false, 'message' => $e->getMessage()]);
     }

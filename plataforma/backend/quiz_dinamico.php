@@ -555,7 +555,7 @@ function quiz_dinamico_respuesta_base(mysqli $conn, int $sesionBaseId, array $pr
 }
 
 /** El para qué se vuelca al completar, junto con su fuente y en la misma transacción. */
-function quiz_dinamico_responder_cambio(mysqli $conn, int $sesionId, int $usuarioId, int $preguntaId, ?int $opcionId, ?string $texto, array $opcionIds): ?int
+function quiz_dinamico_responder_cambio(mysqli $conn, int $sesionId, int $usuarioId, int $preguntaId, ?int $opcionId, ?string $texto, array $opcionIds, ?string $confirmado = null): array
 {
     wizard_procesos_asegurar_esquema($conn);
     $conn->begin_transaction();
@@ -577,21 +577,31 @@ function quiz_dinamico_responder_cambio(mysqli $conn, int $sesionId, int $usuari
         if ($preguntaId === $preguntaParaQue && mb_strlen((string) $texto) > 2000) {
             throw new DomainException('Escribe un para qué de hasta 2000 caracteres.');
         }
-        $siguiente = quiz_dinamico_responder($conn, $sesionId, $preguntaId, $opcionId, $texto, $opcionIds);
+        $siguiente = quiz_dinamico_siguiente_predefinida($conn, $preguntaId, $opcionId);
+        $respuesta = null;
+        $paraQue = '';
         if ($siguiente === null) {
             $stmt = $conn->prepare('SELECT id,texto_respuesta FROM quiz_dinamico_respuestas WHERE sesion_id=? AND pregunta_id=? ORDER BY id DESC LIMIT 1');
             $stmt->bind_param('ii', $sesionId, $preguntaParaQue);
             $stmt->execute();
             $respuesta = $stmt->get_result()->fetch_assoc();
             $stmt->close();
-            $paraQue = trim((string) ($respuesta['texto_respuesta'] ?? ''));
+            $paraQue = trim((string) ($preguntaId === $preguntaParaQue ? $texto : ($respuesta['texto_respuesta'] ?? '')));
+            if ($paraQue !== '' && $paraQue !== $confirmado) {
+                $conn->commit();
+                return ['confirmar_para_que' => $paraQue];
+            }
+        }
+        quiz_dinamico_guardar_respuesta_y_avanzar($conn, $sesionId, $preguntaId, $opcionId, $texto, $siguiente, $opcionIds);
+        if ($siguiente === null) {
             if ($paraQue !== '') {
-                if ($paraQue !== (string) $cambio['motivacion']) {
-                    $stmt = $conn->prepare('UPDATE usuario_wizard_procesos SET motivacion=?,updated_at=NOW() WHERE id=? AND usuario_id=?');
-                    $stmt->bind_param('sii', $paraQue, $procesoId, $usuarioId);
+                wizard_procesos_confirmar_para_que($conn, $procesoId, $usuarioId, $paraQue, $sesion['titulo'], $sesionId, null);
+                if ($preguntaId === $preguntaParaQue) {
+                    $stmt = $conn->prepare('SELECT id FROM quiz_dinamico_respuestas WHERE sesion_id=? AND pregunta_id=? ORDER BY id DESC LIMIT 1');
+                    $stmt->bind_param('ii', $sesionId, $preguntaParaQue);
                     $stmt->execute();
+                    $respuesta = $stmt->get_result()->fetch_assoc();
                     $stmt->close();
-                    wizard_procesos_registrar($conn, $procesoId, $usuarioId, 'Se actualizó el para qué en el Wizard «' . $sesion['titulo'] . '».');
                 }
                 $origen = hash('sha256', 'wizard-para-que:' . $sesionId . ':' . $procesoId);
                 $stmt = $conn->prepare("INSERT INTO usuario_wizard_fuentes(proceso_id,sesion_id,respuesta_id,aporte,origen_clave) VALUES (?,?,?,'motivacion',?)");
@@ -601,7 +611,7 @@ function quiz_dinamico_responder_cambio(mysqli $conn, int $sesionId, int $usuari
             }
         }
         $conn->commit();
-        return $siguiente;
+        return ['siguiente_pregunta_id' => $siguiente, 'completado' => $siguiente === null, 'ia_estado' => 'no_aplica'];
     } catch (Throwable $e) {
         $conn->rollback();
         throw $e;
@@ -664,7 +674,7 @@ function quiz_dinamico_regresar_una_pregunta(mysqli $conn, int $sesionId, int $u
 function quiz_dinamico_sesiones_usuario(mysqli $conn, int $usuarioId, int $limite = 10): array
 {
     $stmt = $conn->prepare(
-        "SELECT s.id, s.estado, s.ia_estado, s.iniciada_at, s.completada_at, q.titulo AS quiz_titulo
+        "SELECT s.id,s.quiz_id,s.proceso_id,s.estado,s.ia_estado,s.iniciada_at,s.completada_at,q.estado AS quiz_estado,q.titulo AS quiz_titulo
          FROM quiz_dinamico_sesiones s JOIN quiz_dinamico q ON q.id = s.quiz_id
          WHERE s.usuario_id = ? AND s.es_preview=0 ORDER BY s.iniciada_at DESC LIMIT ?"
     );
@@ -677,7 +687,7 @@ function quiz_dinamico_sesiones_usuario(mysqli $conn, int $usuarioId, int $limit
 
 function quiz_dinamico_sesion_detalle(mysqli $conn, int $sesionId, int $usuarioId): array
 {
-    $stmt = $conn->prepare("SELECT s.*, q.titulo AS quiz_titulo,
+    $stmt = $conn->prepare("SELECT s.*, q.titulo AS quiz_titulo,q.pregunta_para_que_id IS NOT NULL AS usa_cambio,
         EXISTS (SELECT 1 FROM usuario_wizard_fuentes f WHERE f.sesion_id=s.id
             AND f.proceso_id=s.proceso_id AND f.aporte='motivacion') AS para_que_guardado
         FROM quiz_dinamico_sesiones s JOIN quiz_dinamico q ON q.id=s.quiz_id WHERE s.id=? AND s.usuario_id=?");

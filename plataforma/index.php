@@ -26,9 +26,9 @@ if (($_GET['action'] ?? '') === 'quiz_dinamico' && es_peticion_ajax()) {
 // La portada vieja de la plataforma (index.php sin action, o con una action
 // que no existe) ya no se muestra: quien llega aquí viene de algún enlace o
 // respaldo roto. Se registra con un código (logs/errores.log) y se manda a
-// Mi Espacio (con sesión) o a la página principal (sin sesión), donde
-// content/footer.php muestra el aviso con el código para copiarlo.
-function pf_salir_de_inicio_viejo(): void
+// Mi espacio (con sesión) o a la página principal (sin sesión).
+// El acceso al inicio antiguo se registra sin mostrar un aviso al usuario.
+function pf_salir_de_inicio_viejo(bool $mostrarAviso = true): void
 {
   // «Tu enlace personal» de Promueve y gana (index.php?ref=CÓDIGO, sin página): la referencia
   // ya quedó guardada arriba (comisiones_capturar_referencia); se manda a la portada sin aviso de error.
@@ -48,7 +48,7 @@ function pf_salir_de_inicio_viejo(): void
     ? BASE_URL . '/panel/dashboard.php'
     : rtrim(dirname(BASE_URL), '/') . '/';
   while (ob_get_level() > 0) ob_end_clean();
-  header('Location: ' . $destino . '?error_ref=' . urlencode($codigo), true, 302);
+  header('Location: ' . $destino . ($mostrarAviso ? '?error_ref=' . urlencode($codigo) : ''), true, 302);
   exit;
 }
 ?>
@@ -71,7 +71,7 @@ function pf_salir_de_inicio_viejo(): void
     <?php
     switch ($action) {
       case 'inicio':
-        pf_salir_de_inicio_viejo();
+        pf_salir_de_inicio_viejo(false);
         break;
       case 'ingreso':
         include 'content/ingreso.php';

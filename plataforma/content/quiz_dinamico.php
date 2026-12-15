@@ -69,10 +69,13 @@ $sesionIdParam = (int) ($_GET['sesion'] ?? 0);
 $sesionCompletadaId = 0;
 if ($sesionIdParam) {
     $detalle = quiz_dinamico_sesion_detalle($conn, $sesionIdParam, $usuarioId);
-    if ($detalle && (int) $detalle['quiz_id'] === $quizId && $detalle['estado'] === 'completada'
+    if ($detalle && (int) $detalle['quiz_id'] === $quizId
         && (int) ($detalle['es_preview'] ?? 0) === $previewValor
         && (!$cambioId || (int) $detalle['proceso_id'] === $cambioId)) {
-        $sesionCompletadaId = $sesionIdParam;
+        if ($detalle['estado'] === 'completada') $sesionCompletadaId = $sesionIdParam;
+        if ($detalle['estado'] === 'en_progreso' && $detalle['pregunta_actual_id'] && (!$requiereCambio || $cambioWizard)) {
+            $sesionActiva = $detalle;
+        }
     }
 }
 ?>
@@ -559,7 +562,7 @@ if ($sesionIdParam) {
     }
   }
 
-  async function enviarRespuesta(sesionId, preguntaId, opcionId, texto, opcionIds = []){
+  async function enviarRespuesta(sesionId, preguntaId, opcionId, texto, opcionIds = [], confirmado = ''){
     contenedorEnCurso.querySelectorAll('button, textarea, input, select').forEach(el => el.disabled = true);
     const aviso = document.createElement('p');
     aviso.className = 'small text-muted mt-3 mb-0';
@@ -583,7 +586,7 @@ if ($sesionIdParam) {
       const res = await fetch('backend/quiz_dinamico_responder.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ sesion_id: sesionId, pregunta_id: preguntaId, opcion_id: opcionId || '', opcion_ids: JSON.stringify(opcionIds), texto_respuesta: texto || '', csrf_token: CSRF_TOKEN }),
+        body: new URLSearchParams({ sesion_id: sesionId, pregunta_id: preguntaId, opcion_id: opcionId || '', opcion_ids: JSON.stringify(opcionIds), texto_respuesta: texto || '', para_que_confirmado: confirmado, csrf_token: CSRF_TOKEN }),
       });
       let datos = null;
       try { datos = await res.json(); } catch (e) { datos = null; }
@@ -595,7 +598,26 @@ if ($sesionIdParam) {
         alert('No pudimos confirmar tu respuesta. Revisa tu conexión e intenta de nuevo.'); reabrir(); return;
       }
       if (!datos.success) { alert(datos.message || 'No se pudo registrar tu respuesta.'); reabrir(); return; }
-      if (datos.completado) {
+      if (typeof datos.confirmar_para_que === 'string') {
+        aviso.remove();
+        const card = document.createElement('div');
+        card.className = 'card border-primary-subtle p-3 mt-3';
+        card.innerHTML = '<h2 class="h5">¿Confirmas este para qué como vigente?</h2>'
+          + '<p style="white-space:pre-wrap;overflow-wrap:anywhere">' + escapeHtml(datos.confirmar_para_que) + '</p>'
+          + '<div class="d-flex flex-wrap gap-2"><button type="button" class="btn btn-primary">Confirmar para qué</button>'
+          + '<button type="button" class="btn btn-outline-secondary">Cancelar</button></div>';
+        const [aceptar, cancelar] = card.querySelectorAll('button');
+        aceptar.onclick = () => {
+          card.remove();
+          enviarRespuesta(sesionId, preguntaId, opcionId, texto, opcionIds, datos.confirmar_para_que);
+        };
+        cancelar.onclick = () => {
+          card.remove();
+          contenedorEnCurso.querySelectorAll('button, textarea, input, select').forEach(el => el.disabled = false);
+        };
+        contenedorEnCurso.appendChild(card);
+        aceptar.focus();
+      } else if (datos.completado) {
         aviso.textContent = REQUIERE_CAMBIO ? 'Guardando tu para qué…' : 'Preparando tu resumen…';
         irA(urlResultado(sesionId));
       } else {

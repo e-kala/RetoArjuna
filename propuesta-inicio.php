@@ -59,7 +59,7 @@ $faq = [
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <?php seo_render_meta([
-    'titulo' => $propuestaComoPortada ? 'Academia Arjuna · antes Reto Arjuna | Bhagavad-gita para tu vida diaria' : 'Propuesta de portada — Academia Arjuna',
+    'titulo' => $propuestaComoPortada ? 'Academia Arjuna | Cursos en línea de Bhagavad-gita' : 'Propuesta de portada — Academia Arjuna',
     'descripcion' => $propuestaComoPortada ? 'Academia Arjuna: cursos online a tu ritmo, encuentros en vivo y comunidad para aprender y practicar las enseñanzas de la Bhagavad-gita en tu vida diaria.' : 'Propuesta interna de portada para Academia Arjuna.',
     'imagen' => seo_url_absoluta('/plataforma/digital-creative/img/banner.jpg'),
     'url' => seo_raiz() . ($propuestaComoPortada ? '/' : '/propuesta-inicio.php'),
@@ -114,7 +114,10 @@ $faq = [
               <a class="btn btn-lg btn-outline-dark" href="<?= $h($miEspacio) ?>">Ir a Mi espacio</a>
             <?php endif; ?>
           </div>
-          <a class="d-inline-flex align-items-center gap-1 mt-3 fw-bold text-dark" href="#que-es"><i class="bi bi-play-circle"></i> Conocer Academia Arjuna (1 min)</a>
+          <div class="d-flex flex-wrap align-items-center gap-2 gap-sm-3 mt-3">
+            <a class="d-inline-flex align-items-center gap-1 fw-bold text-dark" href="#que-es"><i class="bi bi-play-circle"></i> Conocer Academia Arjuna (1 min)</a>
+            <a class="btn btn-outline-dark d-inline-flex align-items-center gap-2 py-2" href="tel:+523321868372"><i class="bi bi-telephone" aria-hidden="true"></i> Llamar al 33 2186 8372</a>
+          </div>
         </div>
         <div class="col-lg-6">
           <img src="plataforma/assets/img/inicio/camino-luz.jpg" class="img-fluid rounded-4 shadow" width="1672" height="941" alt="Una persona camina por un sendero de luz hacia la flecha de Arjuna" fetchpriority="high">

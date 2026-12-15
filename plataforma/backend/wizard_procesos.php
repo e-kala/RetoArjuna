@@ -90,6 +90,19 @@ function wizard_procesos_asegurar_esquema(mysqli $conn): void
           CONSTRAINT fk_uwph_proceso FOREIGN KEY (proceso_id) REFERENCES usuario_wizard_procesos (id) ON DELETE CASCADE,
           CONSTRAINT fk_uwph_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios_perfil (id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+    $sentencias[] = "CREATE TABLE IF NOT EXISTS usuario_wizard_para_que_versiones (
+          id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+          proceso_id INT UNSIGNED NOT NULL,
+          sesion_id INT UNSIGNED DEFAULT NULL,
+          leccion_id INT UNSIGNED DEFAULT NULL,
+          titulo_origen VARCHAR(180) DEFAULT NULL,
+          texto TEXT NOT NULL,
+          confirmada_at DATETIME DEFAULT NULL,
+          PRIMARY KEY (id),
+          KEY idx_uwpq_proceso (proceso_id,id),
+          CONSTRAINT fk_uwpq_proceso FOREIGN KEY (proceso_id) REFERENCES usuario_wizard_procesos (id) ON DELETE CASCADE,
+          CONSTRAINT fk_uwpq_sesion FOREIGN KEY (sesion_id) REFERENCES quiz_dinamico_sesiones (id) ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
     foreach ($sentencias as $sql) {
         if (!$conn->query($sql)) {
             throw new RuntimeException('No se pudo preparar el registro de procesos: ' . $conn->error);
@@ -153,8 +166,8 @@ function wizard_procesos_opciones(string $dimension): array
         // Estado de participación (wireframe Mi Proceso · Acciones, 2026-12-04):
         // distinto del avance percibido; se elige en el encabezado del detalle
         // y en las acciones rápidas de la lista (mismo campo, con historial).
-        'estado' => ['activo' => 'Sigo trabajando', 'pausado' => 'Lo puse en pausa', 'soltado' => 'Lo he soltado'],
-        'estado_todos' => ['activo' => 'Sigo trabajando', 'pausado' => 'Lo puse en pausa', 'soltado' => 'Lo he soltado', 'completado' => 'Completado', 'archivado' => 'Archivado'],
+        'estado' => ['activo' => 'Participando', 'pausado' => 'Lo puse en pausa', 'soltado' => 'Lo he soltado'],
+        'estado_todos' => ['activo' => 'Participando', 'pausado' => 'Lo puse en pausa', 'soltado' => 'Lo he soltado', 'completado' => 'Completado', 'archivado' => 'Archivado'],
         'origen_foco' => [
             'elegido' => 'Lo elegí entre varias posibilidades.',
             'presentado' => 'La situación se presentó claramente y decidí trabajar con ella.',
@@ -202,6 +215,50 @@ function wizard_procesos_registrar(mysqli $conn, int $procesoId, int $usuarioId,
     $stmt->bind_param('iis', $procesoId, $usuarioId, $descripcion);
     $stmt->execute();
     $stmt->close();
+}
+
+function wizard_procesos_versiones_para_que(mysqli $conn, int $procesoId, int $usuarioId): array
+{
+    $stmt = $conn->prepare('SELECT v.* FROM usuario_wizard_para_que_versiones v
+        JOIN usuario_wizard_procesos p ON p.id=v.proceso_id WHERE p.id=? AND p.usuario_id=? ORDER BY v.id DESC');
+    $stmt->bind_param('ii', $procesoId, $usuarioId);
+    $stmt->execute();
+    $versiones = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+    return $versiones;
+}
+
+/** Llamar dentro de la transacción de confirmación, con el esquema ya preparado. */
+function wizard_procesos_confirmar_para_que(
+    mysqli $conn, int $procesoId, int $usuarioId, string $texto, string $titulo, ?int $sesionId, ?int $leccionId
+): void {
+    $texto = trim($texto);
+    if ($texto === '' || mb_strlen($texto) > 2000) throw new DomainException('Escribe un para qué de 1 a 2000 caracteres.');
+    $stmt = $conn->prepare("SELECT motivacion FROM usuario_wizard_procesos WHERE id=? AND usuario_id=? AND estado<>'archivado' FOR UPDATE");
+    $stmt->bind_param('ii', $procesoId, $usuarioId);
+    $stmt->execute();
+    $cambio = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if (!$cambio) throw new DomainException('Este cambio ya no está disponible.');
+    $previo = trim((string) $cambio['motivacion']);
+    $versiones = wizard_procesos_versiones_para_que($conn, $procesoId, $usuarioId);
+    // Conserva el texto anterior disponible; no se inventa fecha ni origen.
+    if ($previo !== '' && $previo !== ($versiones[0]['texto'] ?? null)) {
+        $stmt = $conn->prepare('INSERT INTO usuario_wizard_para_que_versiones(proceso_id,texto) VALUES (?,?)');
+        $stmt->bind_param('is', $procesoId, $previo);
+        $stmt->execute();
+        $stmt->close();
+    }
+    $stmt = $conn->prepare('INSERT INTO usuario_wizard_para_que_versiones(proceso_id,sesion_id,leccion_id,titulo_origen,texto,confirmada_at)
+        VALUES (?,?,?,?,?,NOW())');
+    $stmt->bind_param('iiiss', $procesoId, $sesionId, $leccionId, $titulo, $texto);
+    $stmt->execute();
+    $stmt->close();
+    $stmt = $conn->prepare('UPDATE usuario_wizard_procesos SET motivacion=?, updated_at=NOW() WHERE id=? AND usuario_id=?');
+    $stmt->bind_param('sii', $texto, $procesoId, $usuarioId);
+    $stmt->execute();
+    $stmt->close();
+    wizard_procesos_registrar($conn, $procesoId, $usuarioId, 'Se confirmó el para qué en «' . $titulo . '».');
 }
 
 /** Historial de un cambio (más reciente primero), con los cambios de sus acciones. */
@@ -332,7 +389,6 @@ function wizard_procesos_importar_resultado(mysqli $conn, int $usuarioId, int $s
     foreach (array_slice($procesos, 0, 5) as $dato) {
         $area = mb_strimwidth(trim((string)($dato['area'] ?? '')), 0, 180, '…');
         $cambio = mb_strimwidth(trim((string)($dato['cambio'] ?? '')), 0, 500, '…');
-        $motivacion = mb_strimwidth(trim((string)($dato['motivacion'] ?? '')), 0, 2000, '…');
         if ($area === '' || $cambio === '') continue;
 
         $normalArea = wizard_procesos_normalizar($area);
@@ -348,22 +404,18 @@ function wizard_procesos_importar_resultado(mysqli $conn, int $usuarioId, int $s
                 || (wizard_procesos_normalizar((string)$existente['area']) === $normalArea
                 && wizard_procesos_normalizar((string)$existente['cambio']) === $normalCambio)) {
                 $procesoId = (int)$existente['id'];
-                if ($motivacion !== '' && trim((string)$existente['motivacion']) === '') {
-                    $up = $conn->prepare('UPDATE usuario_wizard_procesos SET motivacion=? WHERE id=? AND usuario_id=?');
-                    $up->bind_param('sii', $motivacion, $procesoId, $usuarioId); $up->execute(); $up->close();
-                }
                 break;
             }
         }
         if (!$procesoId) {
-            $ins = $conn->prepare("INSERT INTO usuario_wizard_procesos(usuario_id,area,cambio,motivacion,estado) VALUES(?,?,?,?,'activo')");
-            $ins->bind_param('isss', $usuarioId, $area, $cambio, $motivacion); $ins->execute();
+            $ins = $conn->prepare("INSERT INTO usuario_wizard_procesos(usuario_id,area,cambio,estado) VALUES(?,?,?,'activo')");
+            $ins->bind_param('iss', $usuarioId, $area, $cambio); $ins->execute();
             $procesoId = (int)$ins->insert_id; $ins->close();
         }
 
         $respuestaIds = array_values(array_unique(array_filter(array_map('intval', (array)($dato['response_ids'] ?? [])), static fn($id) => isset($idsValidos[$id]))));
         foreach ($respuestaIds as $respuestaId) {
-            foreach (['area','cambio','motivacion'] as $aporte) {
+            foreach (['area','cambio'] as $aporte) {
                 $clave = hash('sha256', implode(':', [$procesoId, 0, $sesionId, $respuestaId, $aporte]));
                 $fuente = $conn->prepare('INSERT IGNORE INTO usuario_wizard_fuentes(proceso_id,sesion_id,respuesta_id,aporte,origen_clave) VALUES(?,?,?,?,?)');
                 $fuente->bind_param('iiiss', $procesoId, $sesionId, $respuestaId, $aporte, $clave); $fuente->execute(); $fuente->close();
@@ -474,7 +526,7 @@ function wizard_procesos_historial_valores(mysqli $conn, int $usuarioId, array $
     $stmt->execute();
     $filas = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
-    $viejas = ['Activo' => 'Sigo trabajando', 'En pausa' => 'Lo puse en pausa', 'Soltado' => 'Lo he soltado'];
+    $viejas = ['Activo' => 'Participando', 'Sigo trabajando' => 'Participando', 'En pausa' => 'Lo puse en pausa', 'Soltado' => 'Lo he soltado'];
     $salida = [];
     foreach ($filas as $f) {
         $d = (string) $f['descripcion'];

@@ -3348,3 +3348,19 @@ CREATE TABLE IF NOT EXISTS `red_notas` (
   PRIMARY KEY (`promotor_usuario_id`,`usuario_id`),
   CONSTRAINT `fk_red_notas_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Historial de formulaciones del «para qué» de un cambio (backend/wizard_procesos.php, 2026-12-14)
+CREATE TABLE IF NOT EXISTS `usuario_wizard_para_que_versiones` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `proceso_id` int(10) unsigned NOT NULL,
+  `sesion_id` int(10) unsigned DEFAULT NULL,
+  `leccion_id` int(10) unsigned DEFAULT NULL,
+  `titulo_origen` varchar(180) DEFAULT NULL,
+  `texto` text NOT NULL,
+  `confirmada_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_uwpq_proceso` (`proceso_id`,`id`),
+  KEY `fk_uwpq_sesion` (`sesion_id`),
+  CONSTRAINT `fk_uwpq_proceso` FOREIGN KEY (`proceso_id`) REFERENCES `usuario_wizard_procesos` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_uwpq_sesion` FOREIGN KEY (`sesion_id`) REFERENCES `quiz_dinamico_sesiones` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

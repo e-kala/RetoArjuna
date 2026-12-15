@@ -58,18 +58,20 @@ try {
             if ($errores) {
                 leccion_instrumento_responder(['success' => false, 'message' => 'Revisa el campo marcado.', 'errores' => $errores], 422);
             }
-            $paraQue = mb_substr((string) $limpios[$clave], 0, 2000);
+            $paraQue = (string) $limpios[$clave];
+            if (trim($paraQue) === '' || mb_strlen($paraQue) > 2000) {
+                leccion_instrumento_responder(['success' => false, 'message' => 'Escribe un para qué de 1 a 2000 caracteres.'], 422);
+            }
+            if (($_POST['para_que_confirmado'] ?? '') !== $paraQue) {
+                if (!isset($_POST['para_que_confirmado'])) {
+                    leccion_instrumento_responder(['success' => false, 'message' => 'Vuelve a abrir el Wizard para confirmar tu para qué.'], 409);
+                }
+                leccion_instrumento_responder(['success' => true, 'confirmar_para_que' => $paraQue]);
+            }
+            wizard_procesos_asegurar_esquema($conn);
             $conn->begin_transaction();
             try {
-                $stmt = $conn->prepare("UPDATE usuario_wizard_procesos SET motivacion=?, updated_at=NOW()
-                    WHERE id=? AND usuario_id=? AND estado<>'archivado' AND BINARY COALESCE(motivacion, '')<>BINARY ?");
-                $stmt->bind_param('siis', $paraQue, $procesoId, $usuarioId, $paraQue);
-                $stmt->execute();
-                $actualizado = $stmt->affected_rows === 1;
-                $stmt->close();
-                if ($actualizado) {
-                    wizard_procesos_registrar($conn, $procesoId, $usuarioId, 'Se actualizó el para qué en el instrumento «' . $documento['titulo'] . '».');
-                }
+                wizard_procesos_confirmar_para_que($conn, $procesoId, $usuarioId, $paraQue, $documento['titulo'], null, $leccionId);
                 $conn->commit();
             } catch (Throwable $e) {
                 $conn->rollback();
@@ -177,6 +179,10 @@ try {
     }
 
     if ($accion === 'guardar') {
+        $estadoInstrumento = leccion_instrumento_estado_usuario($conn, $instrumento['id'], $usuarioId);
+        if (!empty($estadoInstrumento['completado_at'])) {
+            leccion_instrumento_responder(['success' => false, 'message' => 'Abre la opción Editar para continuar un instrumento completado.'], 409);
+        }
         $direccion = (string) ($_POST['direccion'] ?? 'guardar');
         if (!in_array($direccion, ['guardar', 'avanzar', 'anterior', 'ir'], true)) {
             leccion_instrumento_responder(['success' => false, 'message' => 'Acción no válida.'], 400);
@@ -222,39 +228,37 @@ try {
         if (!$errores && $direccion === 'ir' && $exigir) {
             [, $erroresRequeridos] = leccion_instrumento_validar_pagina($pagina, $entrada, $valoresActuales, true);
         }
-        // Preguntas que se guardan como «para qué» del cambio activo de Mi Proceso.
+        // La respuesta es un borrador del cambio hasta la confirmación al finalizar.
         $destinosParaQue = [];
         foreach ($pagina['campos'] as $campoPagina) {
             if (($campoPagina['mi_proceso_destino'] ?? '') === 'para_que' && array_key_exists($campoPagina['key'], $limpios)) {
                 $destinosParaQue[$campoPagina['key']] = $limpios[$campoPagina['key']];
             }
         }
-        $cambioActivo = null;
+        $mpContexto = leccion_instrumento_mp_contexto($conn, $instrumento, $usuarioId, $estadoInstrumento);
+        $cambioActivo = $mpContexto['activo'];
+        $paraQue = trim((string) ($mpContexto['borrador_para_que'] ?? ''));
+        $procesoId = (int) ($cambioActivo['id'] ?? 0);
         if ($destinosParaQue) {
-            $mpContexto = leccion_instrumento_mp_contexto($conn, $instrumento, $usuarioId, leccion_instrumento_estado_usuario($conn, $instrumento['id'], $usuarioId));
-            $cambioActivo = $mpContexto['activo'];
             if (!$cambioActivo) {
                 foreach ($destinosParaQue as $campoKey => $valor) {
                     if (!leccion_instrumento_valor_vacio($valor)) $errores[$campoKey] = 'Primero elige o registra el cambio con el que trabajas.';
                 }
+            } elseif ((int) ($_POST['proceso_en_edicion'] ?? 0) !== $procesoId) {
+                leccion_instrumento_responder(['success' => false, 'message' => 'El cambio activo cambió. Vuelve a abrir el Wizard antes de guardar.'], 409);
             }
         }
         if ($errores) {
             leccion_instrumento_responder(['success' => false, 'message' => 'Revisa los campos marcados.', 'errores' => $errores], 422);
         }
-        if ($cambioActivo) {
+        if ($cambioActivo && $destinosParaQue) {
             $paraQue = '';
             foreach ($destinosParaQue as $valor) if (!leccion_instrumento_valor_vacio($valor)) $paraQue = mb_substr(trim((string) $valor), 0, 2000);
-            if ($paraQue !== (string) $cambioActivo['motivacion']) {
-                $stmt = $conn->prepare('UPDATE usuario_wizard_procesos SET motivacion = ?, updated_at = NOW() WHERE id = ? AND usuario_id = ?');
-                $stmt->bind_param('sii', $paraQue, $cambioActivo['id'], $usuarioId);
-                $stmt->execute();
-                $stmt->close();
-            }
-            // El autoguardado escribe a cada pausa; el historial se anota una vez, al avanzar.
-            if ($direccion === 'avanzar' && $paraQue !== '') {
-                wizard_procesos_registrar($conn, (int) $cambioActivo['id'], $usuarioId, 'Se nombró el para qué en el instrumento «' . $documento['titulo'] . '».');
-            }
+            $stmt = $conn->prepare('INSERT INTO leccion_instrumento_estado(instrumento_id,usuario_id,pagina_key,borrador_para_que,borrador_para_que_proceso_id,proceso_activo_id)
+                VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE borrador_para_que=VALUES(borrador_para_que), borrador_para_que_proceso_id=VALUES(borrador_para_que_proceso_id)');
+            $stmt->bind_param('iissii', $instrumento['id'], $usuarioId, $claveActual, $paraQue, $procesoId, $procesoId);
+            $stmt->execute();
+            $stmt->close();
         }
 
         foreach ($limpios as $campoKey => $valor) {
@@ -296,6 +300,35 @@ try {
             $siguientes = array_values(array_filter($visiblesDespues, static fn($i) => $i > $indiceActual));
             if ($siguientes) {
                 leccion_instrumento_guardar_estado($conn, $instrumento['id'], $usuarioId, $documento['paginas'][$siguientes[0]]['key'], false);
+            } elseif ($paraQue !== '' && $procesoId) {
+                if (($_POST['para_que_confirmado'] ?? '') !== $paraQue || (int) ($_POST['proceso_en_edicion'] ?? 0) !== $procesoId) {
+                    leccion_instrumento_responder(['success' => true, 'confirmar_para_que' => $paraQue]);
+                }
+                wizard_procesos_asegurar_esquema($conn);
+                $conn->begin_transaction();
+                try {
+                    $bloqueo = $conn->prepare('SELECT completado_at,borrador_para_que_proceso_id,borrador_para_que,proceso_activo_id
+                        FROM leccion_instrumento_estado WHERE instrumento_id=? AND usuario_id=? FOR UPDATE');
+                    $bloqueo->bind_param('ii', $instrumento['id'], $usuarioId);
+                    $bloqueo->execute();
+                    $actual = $bloqueo->get_result()->fetch_assoc();
+                    $bloqueo->close();
+                    if (!$actual || $actual['completado_at'] || (int) $actual['borrador_para_que_proceso_id'] !== $procesoId
+                        || ((int) $actual['proceso_activo_id'] > 0 && (int) $actual['proceso_activo_id'] !== $procesoId)
+                        || $actual['borrador_para_que'] !== $paraQue) {
+                        throw new DomainException('El borrador cambió. Abre el Wizard de nuevo para revisar tu para qué.');
+                    }
+                    wizard_procesos_confirmar_para_que($conn, $procesoId, $usuarioId, $paraQue, $documento['titulo'], null, $leccionId);
+                    leccion_instrumento_guardar_estado($conn, $instrumento['id'], $usuarioId, $pagina['key'], true);
+                    $stmt = $conn->prepare('UPDATE leccion_instrumento_estado SET borrador_para_que=NULL,borrador_para_que_proceso_id=NULL WHERE instrumento_id=? AND usuario_id=?');
+                    $stmt->bind_param('ii', $instrumento['id'], $usuarioId);
+                    $stmt->execute();
+                    $stmt->close();
+                    $conn->commit();
+                } catch (Throwable $e) {
+                    $conn->rollback();
+                    throw $e;
+                }
             } else {
                 leccion_instrumento_guardar_estado($conn, $instrumento['id'], $usuarioId, $pagina['key'], true);
             }
@@ -304,6 +337,8 @@ try {
     }
 
     leccion_instrumento_responder(['success' => false, 'message' => 'Acción no válida.'], 400);
+} catch (DomainException $e) {
+    leccion_instrumento_responder(['success' => false, 'message' => $e->getMessage()], 409);
 } catch (Throwable $e) {
     error_log('[LeccionInstrumento] ' . $e->getMessage());
     leccion_instrumento_responder(['success' => false, 'message' => 'No se pudo guardar. Intenta de nuevo.'], 500);

@@ -9,7 +9,12 @@ if (is_logged_in() && !$flujoGoogleApp) {
     header('Location: ' . redirect_post_login_con_aviso_sesion((string) ($_GET['volver'] ?? '')));
     exit;
 }
-$volverActual = (string) ($_GET['volver'] ?? '');
+// Se sanea al leerlo (2026-12-15): ingreso y registro se enlazan entre sí
+// reenviando el volver, y uno que apuntara a ingreso/registro se anidaba sin
+// fin (?volver=…ingreso&volver=…registro&volver=…). El robot de IA de Meta
+// recorrió ~130 mil de esas URLs y saturó el hosting. volver_validado() ya
+// descartaba esos volver al iniciar sesión; aquí solo deja de propagarlos.
+$volverActual = volver_validado((string) ($_GET['volver'] ?? ''));
 $cuponActual = (string) ($_GET['cupon'] ?? ($_SESSION['cupon_pendiente'] ?? ''));
 $esAppWebView = stripos((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 'AcademiaArjunaApp/') !== false;
 $urlGoogleApp = 'google_app.php?google_app=1'

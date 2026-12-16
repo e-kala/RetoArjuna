@@ -3,6 +3,16 @@
 <IfModule mod_rewrite.c>
 RewriteEngine On
 RewriteRule ^\.git - [F,L]
+# Robot de IA de Meta (meta-externalagent, 2026-12-15): entrena la IA de Meta;
+# desde el 10/12 pedía una página cada ~3 s y saturaba el hosting. Se bloquea
+# por completo. Las vistas previas de WhatsApp/Facebook usan otro agente
+# (facebookexternalhit) y siguen funcionando.
+RewriteCond %{HTTP_USER_AGENT} meta-externalagent [NC]
+RewriteRule ^ - [F,L]
+# Notas de trabajo y credenciales en la raíz (.txt/.md) nunca se sirven por
+# web; solo robots.txt y llms.txt son públicos.
+RewriteRule ^(?!robots\.txt$|llms\.txt$)[^/]+\.(txt|md|code-workspace)$ - [F,L]
+RewriteRule ^\.env - [F,L]
 # Los adjuntos de lecciones pueden contener materiales de cursos/eventos de
 # pago. Nunca se sirven como archivo estatico: backend/leccion_adjunto.php
 # revalida en cada solicitud si la leccion es demo o si el usuario tiene

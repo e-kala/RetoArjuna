@@ -304,7 +304,9 @@ function seo_render_meta(array $datos): void
     echo '<meta name="description" content="' . $e($datos['descripcion']) . '">' . "\n";
     $indexable = $datos['indexable'] ?? seo_es_indexable();
     if (!$indexable) {
-        echo '<meta name="robots" content="noindex, follow">' . "\n";
+        // Ingreso y registro: tampoco seguir sus enlaces (robots en bucle, 2026-12-15).
+        $sinSeguir = in_array((string) ($_GET['action'] ?? ''), ['ingreso', 'registro'], true);
+        echo '<meta name="robots" content="noindex, ' . ($sinSeguir ? 'nofollow' : 'follow') . '">' . "\n";
     } else {
         echo '<link rel="canonical" href="' . $e($datos['canonica'] ?? seo_url_canonica()) . '">' . "\n";
     }

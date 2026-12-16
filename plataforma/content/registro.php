@@ -13,7 +13,12 @@ if (is_logged_in() && !$flujoGoogleApp) {
 // vino) viaja como query param desde quien enlazó aquí (navbar.php, CTAs de
 // contenido) — se reenvía tal cual al backend; la validación real (anti open
 // redirect) vive una sola vez, en volver_validado() dentro de auth.php.
-$volverActual = (string) ($_GET['volver'] ?? '');
+// Se sanea al leerlo (2026-12-15): ingreso y registro se enlazan entre sí
+// reenviando el volver, y uno que apuntara a ingreso/registro se anidaba sin
+// fin (?volver=…ingreso&volver=…registro&volver=…). El robot de IA de Meta
+// recorrió ~130 mil de esas URLs y saturó el hosting. volver_validado() ya
+// descartaba esos volver al iniciar sesión; aquí solo deja de propagarlos.
+$volverActual = volver_validado((string) ($_GET['volver'] ?? ''));
 // Mismo origen que volver, pero el cupón (a diferencia de "a dónde
 // regresar") también puede venir ya guardado en sesión de una visita
 // anterior (P03: "puede conocer la oferta antes de registrarse") — un

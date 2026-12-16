@@ -34,8 +34,8 @@ if (!$usuario) {
     <section class="pf-section">
       <div class="pf-container" style="max-width:420px;">
         <div class="card border-0 shadow-sm p-4 text-center">
-          <a class="pf-btn pf-btn-primary pf-btn-lg mb-2" href="?action=registro&volver=<?= $volverMembresia . $cuponQS ?>">Crear mi cuenta</a>
-          <a class="pf-btn pf-btn-outline" href="?action=ingreso&volver=<?= $volverMembresia . $cuponQS ?>">Ya tengo cuenta, iniciar sesión</a>
+          <a class="pf-btn pf-btn-primary pf-btn-lg mb-2" href="<?= htmlspecialchars(url_publica('registro')) ?>?volver=<?= $volverMembresia . $cuponQS ?>">Crear mi cuenta</a>
+          <a class="pf-btn pf-btn-outline" href="<?= htmlspecialchars(url_publica('ingreso')) ?>?volver=<?= $volverMembresia . $cuponQS ?>">Ya tengo cuenta, iniciar sesión</a>
         </div>
       </div>
     </section>

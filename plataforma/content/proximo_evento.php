@@ -63,8 +63,8 @@ $volverActual = urlencode((string) ($_SERVER['REQUEST_URI'] ?? ''));
         <?php if ($yaEnListaEspera): ?>
           <p class="text-success mb-0">✔ Ya estás en la lista de espera.</p>
         <?php else: ?>
-          <a href="?action=registro&volver=<?= $volverActual ?>" class="btn mb-2" style="background:#f7931e;color:#fff;">Crear mi cuenta</a>
-          <a href="?action=ingreso&volver=<?= $volverActual ?>" class="btn btn-outline-secondary btn-sm">Ya tengo cuenta</a>
+          <a href="<?= htmlspecialchars(url_publica('registro')) ?>?volver=<?= $volverActual ?>" class="btn mb-2" style="background:#f7931e;color:#fff;">Crear mi cuenta</a>
+          <a href="<?= htmlspecialchars(url_publica('ingreso')) ?>?volver=<?= $volverActual ?>" class="btn btn-outline-secondary btn-sm">Ya tengo cuenta</a>
         <?php endif; ?>
       </div>
     </div>

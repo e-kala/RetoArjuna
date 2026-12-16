@@ -4,6 +4,11 @@ Disallow: /plataforma/panel/
 Disallow: /plataforma/backend/pagos/
 Disallow: /plataforma/index.php?action=ingreso
 Disallow: /plataforma/index.php?action=registro
+Disallow: /ingresar$
+Disallow: /ingresar?
+Disallow: /registro$
+Disallow: /registro?
+Disallow: /mi-espacio
 
 # Robot de IA de Meta: no necesario (las vistas previas usan facebookexternalhit).
 User-agent: meta-externalagent

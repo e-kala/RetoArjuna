@@ -14,7 +14,7 @@ $esMiembro = $usuario ? usuario_tiene_membresia_activa($usuario['id']) : false;
 $propuestaComoPortada = $propuestaComoPortada ?? false;
 $plataformaUrl = BASE_URL;
 $h = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
-$registro = $plataformaUrl . '/index.php?action=registro';
+$registro = url_publica('registro');
 $videoWeb = 'plataforma/assets/video/arjuna-presentacion-720.mp4?v=5';
 $videoHd = 'plataforma/assets/video/arjuna-presentacion-1080.mp4?v=5';
 $videoPoster = 'plataforma/assets/video/arjuna-presentacion-poster.jpg?v=2';
@@ -30,8 +30,8 @@ if ($usuario) {
     $tieneExperiencia = $esMiembro || (bool) ($stmt->get_result()->fetch_assoc()['hay'] ?? false);
     $stmt->close();
 }
-$ingreso = $plataformaUrl . '/index.php?action=ingreso';
-$miEspacio = $plataformaUrl . '/panel/dashboard.php';
+$ingreso = url_publica('ingreso');
+$miEspacio = url_publica('mi_espacio');
 // CTA principal (Hero y cierre usan la misma lógica).
 if (!$usuario) {
     $ctaPrincipal = ['Crear mi cuenta', $registro];
@@ -214,14 +214,14 @@ $faq = [
         <h2>¿Por dónde quieres empezar?</h2>
       </div>
       <div class="pf-path-grid">
-        <a class="pf-path-card pf-path-card-featured" href="<?= $h($plataformaUrl) ?>/index.php?action=proximo_evento">
+        <a class="pf-path-card pf-path-card-featured" href="<?= $h(url_publica('proximo_evento')) ?>\">
           <span class="pf-path-number" aria-hidden="true" data-n="01"></span><i class="bi bi-compass pf-path-icon"></i>
           <p class="pf-path-label">Modalidad online · 9 días</p>
           <h3>Reto Arjuna: un encuentro con tu mejor versión</h3>
           <p>9 días para reconocerla y hacerla más presente en tu vida diaria.</p>
           <span class="pf-path-link">Conocer el próximo Reto Arjuna <i class="bi bi-arrow-right"></i></span>
         </a>
-        <a class="pf-path-card" href="<?= $h($plataformaUrl) ?>/index.php?action=cursos">
+        <a class="pf-path-card" href="<?= $h(url_publica('cursos')) ?>\">
           <span class="pf-path-number" aria-hidden="true" data-n="02"></span><i class="bi bi-journal-bookmark pf-path-icon"></i>
           <p class="pf-path-label">A tu propio ritmo</p>
           <h3>Cursos a tu ritmo</h3>
@@ -229,7 +229,7 @@ $faq = [
           <span class="pf-path-link">Explorar los cursos <i class="bi bi-arrow-right"></i></span>
         </a>
         <?php /* Copy V3: las tres rutas son informativas y visibles también sin sesión. */ ?>
-        <a class="pf-path-card" href="<?= $h($esMiembro ? $plataformaUrl . '/panel/dashboard.php?action=membresia' : $plataformaUrl . '/index.php?action=membresia') ?>">
+        <a class="pf-path-card" href="<?= $h($esMiembro ? url_publica('mi_espacio', '', ['action' => 'membresia']) : url_publica('membresia')) ?>">
           <span class="pf-path-number" aria-hidden="true" data-n="03"></span><i class="bi bi-people pf-path-icon"></i>
           <p class="pf-path-label">Constancia y acompañamiento</p>
           <h3>Caminar en comunidad</h3>

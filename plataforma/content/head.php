@@ -1,6 +1,6 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<?php
+<?= urls_base_html(BASE_URL . '/index.php') // dirección corta: rutas relativas contra /plataforma/ ?><?php
 require_once __DIR__ . '/../backend/seo.php';
 seo_render_meta(seo_datos_pagina($conn));
 // Métricas: recordar utm_source/utm_campaign (enlaces compartidos, anuncios).

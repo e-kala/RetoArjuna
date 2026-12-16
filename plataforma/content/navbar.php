@@ -55,7 +55,7 @@ if ($esAppAndroidNav) {
 // vivía en el foro). Ver backend/notificaciones.php.
 $noLeidasNav = $usuarioNav ? notificaciones_no_leidas((int) $usuarioNav['id']) : 0;
 $notifsDropdownNav = $usuarioNav ? notificaciones_recientes((int) $usuarioNav['id'], 8) : [];
-$panelUrlNav = BASE_URL . '/panel/' . ($esAdminNav ? 'index.php' : 'dashboard.php') . '?action=notificaciones';
+$panelUrlNav = $esAdminNav ? BASE_URL . '/panel/index.php?action=notificaciones' : url_publica('mi_espacio', '', ['action' => 'notificaciones']);
 // El modo prueba de Stripe también lo puede usar una cuenta marcada
 // es_prueba (no solo admins) — ver stripe_helper.php.
 $puedeStripeModoPrueba = false;
@@ -88,11 +88,11 @@ if ($usuarioNav) {
         <li><a href="<?= htmlspecialchars(navbar_href($navLink['url'], $navPrefijo)) ?>" class="<?= $esActivo ? 'active' : '' ?>" <?= (int) $navLink['abre_nueva_pestana'] === 1 ? 'target="_blank" rel="noopener"' : '' ?>><?= htmlspecialchars($navLink['texto']) ?></a></li>
       <?php endforeach; ?>
       <?php if ($usuarioNav && !$navTraeMiEspacio): // Propuesta v8: en el carril móvil y en la app, «Mi espacio» a un toque (en escritorio vive en el menú de perfil). ?>
-        <li class="pf-nav-solo-movil"><a href="<?= htmlspecialchars(BASE_URL) ?>/panel/dashboard.php" class="<?= str_contains((string) ($_SERVER['REQUEST_URI'] ?? ''), '/panel/dashboard.php') ? 'active' : '' ?>">Mi espacio</a></li>
+        <li class="pf-nav-solo-movil"><a href="<?= htmlspecialchars(url_publica('mi_espacio')) ?>" class="<?= preg_match('~/(panel/dashboard\.php|mi-espacio)~', (string) ($_SERVER['REQUEST_URI'] ?? '')) ? 'active' : '' ?>">Mi espacio</a></li>
       <?php endif; ?>
       <?php if (!$esAppAndroidNav): ?>
         <li class="pf-nav-app-item">
-          <a href="<?= htmlspecialchars(BASE_URL) ?>/index.php?action=app" class="pf-nav-app-link <?= $navActivoContiene === 'action=app' ? 'active' : '' ?>">
+          <a href="<?= htmlspecialchars(url_publica('app')) ?>" class="pf-nav-app-link <?= $navActivoContiene === 'action=app' ? 'active' : '' ?>">
             <i class="bi bi-phone"></i><span>Descarga la app</span><small>Android</small>
           </a>
         </li>
@@ -180,10 +180,10 @@ if ($usuarioNav) {
             <?php endif; ?>
             <?php if ($esAdminNav): ?>
               <a href="<?= htmlspecialchars(BASE_URL) ?>/panel/index.php"><i class="bi bi-speedometer2"></i> Panel admin</a>
-              <a href="<?= htmlspecialchars(BASE_URL) ?>/panel/dashboard.php"><i class="bi bi-mortarboard"></i> Mi espacio</a>
+              <a href="<?= htmlspecialchars(url_publica('mi_espacio')) ?>"><i class="bi bi-mortarboard"></i> Mi espacio</a>
               <?php if ($verComoDisponibleNav): ?><a href="<?= htmlspecialchars(BASE_URL) ?>/panel/admin/ver_como.php"><i class="bi bi-person-bounding-box"></i> Ver como cuenta de prueba</a><?php endif; ?>
             <?php else: ?>
-              <a href="<?= htmlspecialchars(BASE_URL) ?>/panel/dashboard.php"><i class="bi bi-mortarboard"></i> Mi espacio</a>
+              <a href="<?= htmlspecialchars(url_publica('mi_espacio')) ?>"><i class="bi bi-mortarboard"></i> Mi espacio</a>
             <?php endif; ?>
             <?php if ($puedeStripeModoPrueba): ?>
               <form method="post" action="<?= htmlspecialchars(BASE_URL) ?>/panel/admin/stripe_modo_prueba.php" class="pf-dropdown-switch-form">
@@ -205,8 +205,8 @@ if ($usuarioNav) {
           <a class="pf-btn pf-btn-primary pf-nav-accion-foro" href="<?= htmlspecialchars($navAccionForo['href']) ?>"><?= htmlspecialchars($navAccionForo['texto']) ?></a>
           <?php if (!empty($navAccionForo['registro'])): ?><a class="pf-nav-accion-foro pf-nav-crear-cuenta-link" href="<?= htmlspecialchars($navAccionForo['registro']) ?>">Crear cuenta</a><?php endif; ?>
         <?php else: ?>
-        <a class="pf-btn pf-btn-outline" href="<?= htmlspecialchars(BASE_URL) ?>/index.php?action=ingreso&volver=<?= $navVolver ?>">Iniciar sesión</a>
-        <a class="pf-btn pf-btn-primary" href="<?= htmlspecialchars(BASE_URL) ?>/index.php?action=registro&volver=<?= $navVolver ?>">Crear cuenta</a>
+        <a class="pf-btn pf-btn-outline" href="<?= htmlspecialchars(url_publica('ingreso')) ?>?volver=<?= $navVolver ?>">Iniciar sesión</a>
+        <a class="pf-btn pf-btn-primary" href="<?= htmlspecialchars(url_publica('registro')) ?>?volver=<?= $navVolver ?>">Crear cuenta</a>
         <?php endif; ?>
       <?php endif; ?>
     </div>
@@ -473,14 +473,14 @@ if ($usuarioNav) {
   // 1.2+: el botón abre el APK en el navegador (?google_app=1). 1.0/1.1 no saben abrir el navegador: se copia el enlace.
   $appVerActual = app_android_version();
   $appAbreNavegador = version_compare($appVerActual, '1.2', '>=');
-  $appUrlPublica = rtrim(SITE_URL, '/') . '/index.php?action=app';
+  $appUrlPublica = preg_replace('~' . preg_quote(BASE_URL, '~') . '$~', '', SITE_URL) . url_publica('app');
 ?>
 <div id="pfAppActualizar" class="d-none position-fixed start-0 end-0 bottom-0 p-2" style="z-index:1990">
   <div class="mx-auto bg-dark text-white rounded-4 shadow p-3 d-flex gap-3 align-items-center" style="max-width:520px">
     <i class="bi bi-arrow-up-circle-fill fs-2 text-warning flex-shrink-0"></i>
     <div class="flex-grow-1 small">
       <div class="fw-bold">Hay una versión nueva de la app (<?= htmlspecialchars(APP_ANDROID_VERSION) ?>)</div>
-      <?= $appAbreNavegador ? 'Descárgala e instálala encima: no pierdes tu sesión.' : 'Abre <b>arjuna.mx/plataforma/index.php?action=app</b> en Chrome para descargarla.' ?>
+      <?= $appAbreNavegador ? 'Descárgala e instálala encima: no pierdes tu sesión.' : 'Abre <b>arjuna.mx/app</b> en Chrome para descargarla.' ?>
       <div class="mt-2 d-flex gap-2">
         <?php if ($appAbreNavegador): ?>
           <a class="btn btn-warning btn-sm fw-semibold" href="<?= htmlspecialchars(app_android_url_descarga()) ?>">Actualizar</a>

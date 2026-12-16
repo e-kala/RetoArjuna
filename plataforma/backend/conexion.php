@@ -21,6 +21,7 @@ if ($raiz_proyecto && $raiz_publica && strpos($raiz_proyecto, $raiz_publica) ===
     $base_url = substr($raiz_proyecto, strlen($raiz_publica));
 }
 define('BASE_URL', str_replace('\\', '/', $base_url));
+require_once __DIR__ . '/urls_cortas.php'; // url_publica(): arjuna.mx/cursos, /curso/x…
 
 // SITE_URL es BASE_URL pero con esquema+host — BASE_URL por sí solo es solo una
 // ruta relativa (sirve para href/Location, que el navegador resuelve contra la

@@ -84,7 +84,10 @@ if (!$esAdminCurso && $curso['landing_page_id'] && !in_array($oferta['estado'], 
     $landingVinculada = $stmtLanding->get_result()->fetch_assoc();
     $stmtLanding->close();
     if ($landingVinculada) {
-        header('Location: ' . BASE_URL . '/index.php?action=landing&slug=' . urlencode($landingVinculada['slug']) . pf_utm_actuales());
+        $destinoLanding = url_publica('landing', (string) $landingVinculada['slug']);
+        $utmLanding = pf_utm_actuales();
+        if ($utmLanding !== '' && !str_contains($destinoLanding, '?')) $utmLanding = '?' . ltrim($utmLanding, '&');
+        header('Location: ' . $destinoLanding . $utmLanding);
         exit;
     }
 }
@@ -202,7 +205,7 @@ $respuestasCurso = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : [];
 <main class="pf-course-lobby">
 <div class="container">
   <?php $pfTipoRuta='curso'; $pfContenidoRutaId=$cursoId; $pfUsuarioRuta=$usuario; include __DIR__.'/_ruta_contexto.php'; ?>
-  <a href="?action=cursos" class="pf-course-lobby-back"><i class="bi bi-arrow-left"></i> Todos los cursos</a>
+  <a href="<?= htmlspecialchars(url_publica('cursos')) ?>" class="pf-course-lobby-back"><i class="bi bi-arrow-left"></i> Todos los cursos</a>
 
   <?php if ((int) $curso['activo'] !== 1): ?>
     <div class="alert alert-warning">Estás viendo este curso como oculto — no aparece en el catálogo ni pueden verlo los alumnos.</div>
@@ -287,8 +290,8 @@ $respuestasCurso = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : [];
             <p>Entra con tu Cuenta Arjuna para inscribirte; al terminar regresas a este curso para continuar.</p>
             <?php // Propuesta v8: acción local de la ficha — «Entrar para inscribirme» (ingreso) y «Crear cuenta» al lado; ambas conservan el regreso. ?>
             <div class="d-flex flex-wrap align-items-center gap-2">
-              <a href="?action=ingreso&volver=<?= $volverActualConAuto ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn pf-course-primary-cta">Entrar para inscribirme <i class="bi bi-arrow-right"></i></a>
-              <a href="?action=registro&volver=<?= $volverActualConAuto ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn btn-outline-secondary">Crear cuenta</a>
+              <a href="<?= htmlspecialchars(url_publica('ingreso')) ?>?volver=<?= $volverActualConAuto ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn pf-course-primary-cta">Entrar para inscribirme <i class="bi bi-arrow-right"></i></a>
+              <a href="<?= htmlspecialchars(url_publica('registro')) ?>?volver=<?= $volverActualConAuto ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn btn-outline-secondary">Crear cuenta</a>
             </div>
           <?php elseif ($oferta['estado'] === 'gratuito' || $oferta['acceso_gratis_automatico']): ?>
             <p>Este curso está disponible sin costo. Inscríbete para guardar tu progreso.</p>

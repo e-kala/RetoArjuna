@@ -46,8 +46,8 @@ $errorRefFooter = preg_match('/^E-\d{6}-[A-Z0-9]{4}$/', (string) ($_GET['error_r
         <a href="<?= htmlspecialchars(navbar_href($footerLink['url'], $navPrefijo)) ?>" <?= (int) $footerLink['abre_nueva_pestana'] === 1 ? 'target="_blank" rel="noopener"' : '' ?>><?= htmlspecialchars($footerLink['texto']) ?></a>
       <?php endforeach; ?>
       <?php if (!$usuarioFooter): ?>
-        <a href="<?= htmlspecialchars(BASE_URL) ?>/index.php?action=ingreso">Iniciar sesión</a>
-        <a href="<?= htmlspecialchars(BASE_URL) ?>/index.php?action=registro">Crear Mi Cuenta</a>
+        <a href="<?= htmlspecialchars(url_publica('ingreso')) ?>">Iniciar sesión</a>
+        <a href="<?= htmlspecialchars(url_publica('registro')) ?>">Crear Mi Cuenta</a>
       <?php endif; ?>
     </nav>
     <div class="pf-footer-contacto">

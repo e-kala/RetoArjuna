@@ -7,7 +7,15 @@
 require_once __DIR__ . '/../backend/auth.php';
 require_once __DIR__ . '/../backend/comisiones.php';
 require_once __DIR__ . '/../backend/roles_arjuna.php';
-require_login('../index.php?action=ingreso');
+// Enlaces cortos: arjuna.mx/mi-espacio (backend/urls_cortas.php). La
+// dirección vieja manda 301 a la corta, conservando ?action=… de la pestaña.
+if (!url_es_corta() && in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true) && !es_peticion_ajax()) {
+    $qsMiEspacio = (string) ($_SERVER['QUERY_STRING'] ?? '');
+    header('Location: ' . url_raiz() . '/mi-espacio' . ($qsMiEspacio !== '' ? '?' . $qsMiEspacio : ''), true, 301);
+    exit;
+}
+urls_activar_modo_corto(BASE_URL . '/panel/dashboard.php');
+require_login(url_publica('ingreso'));
 
 $usuario = current_user();
 $usuarioPerfilId = (int) $usuario['id'];
@@ -154,6 +162,7 @@ if (es_peticion_ajax()) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <?= urls_base_html(BASE_URL . '/panel/dashboard.php') ?>
   <title>Mi espacio — Reto Arjuna</title>
   <link rel="icon" href="../digital-creative/img/favicon.ico">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.5/dist/css/bootstrap.min.css" rel="stylesheet"
@@ -236,7 +245,7 @@ if (es_peticion_ajax()) {
       }
 
       function cargarPestana(accion, agregarHistorial) {
-        var url = '?action=' + encodeURIComponent(accion);
+        var url = window.location.pathname + '?action=' + encodeURIComponent(accion); // pathname: conserva /mi-espacio
         $contenido.addClass('pf-cargando');
         $.ajax({ url: url, method: 'GET', dataType: 'html' })
           .done(function (html) {

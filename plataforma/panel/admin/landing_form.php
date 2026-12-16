@@ -33,6 +33,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   else{$contenidoHtml=landing_limpiar_html_editor((string)($_POST['editor_html']??''));$contenidoSecundario=landing_limpiar_html_editor((string)($_POST['editor_secundario_html']??''));}
   $css=landing_limpiar_css((string)($_POST['css_personalizado']??''));
   if($titulo==='')throw new RuntimeException('El título público es obligatorio.');
+  // La landing vive en arjuna.mx/{slug} (backend/urls_cortas.php): no puede llamarse como una sección del sitio.
+  if(!url_slug_landing_valido($slug)){if($autosave)$slug=ra_slug_de_formulario($conn,'landing_pages',$slug.'-landing',$titulo,$id,'landing');else throw new RuntimeException('El enlace «'.$slug.'» está reservado para una sección del sitio (arjuna.mx/'.$slug.'). Elige otro enlace para esta landing.');}
   if($modo==='html'&&!$id&&trim($contenidoHtml)==='')throw new RuntimeException('Sube un archivo HTML.');
   if($modo==='dinamica'&&(!$itemTipo||!$itemId))throw new RuntimeException('Selecciona el curso, evento o producto asociado.');
   if($secCond==='fecha'&&!$secFecha)throw new RuntimeException('Indica cuándo debe activarse la landing secundaria.');

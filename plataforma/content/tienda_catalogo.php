@@ -18,7 +18,7 @@ $usuarioTienda = current_user();
         <?php
         $agotado = $producto['tipo'] === 'fisico' && $producto['stock'] !== null && (int) $producto['stock'] <= 0;
         $adquirido = $usuarioTienda && usuario_compro_producto($usuarioTienda['id'], (int) $producto['id']);
-        $hrefProducto = '?action=producto&amp;slug=' . urlencode($producto['slug']);
+        $hrefProducto = htmlspecialchars(url_publica('producto', (string) $producto['slug']));
         ?>
         <div class="col pf-item-buscable" data-busqueda="<?=htmlspecialchars($producto['nombre'].' '.strip_tags((string)$producto['descripcion']),ENT_QUOTES)?>" style="max-width:360px;">
           <div class="card h-100 border-0 shadow-sm pf-card-clicable" style="cursor:pointer;" data-href="<?= $hrefProducto ?>">

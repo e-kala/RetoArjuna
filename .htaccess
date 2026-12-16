@@ -70,10 +70,29 @@ RewriteRule ^sitemap\.xml$ plataforma/sitemap.php [L]
 RewriteRule ^foro(/.*)?$ /plataforma/foro$1 [R=301,L]
 </IfModule>
 
+# Enlaces cortos (2026-12-16, ver plataforma/backend/urls_cortas.php): por
+# dentro se sirven con plataforma/index.php?action=… como siempre; el
+# navegador conserva la dirección corta. Las direcciones viejas mandan 301 a
+# estas desde PHP. Sin RewriteBase: las sustituciones son relativas a esta
+# carpeta (funciona igual en arjuna.mx y en local bajo /RetoArjuna/).
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteRule ^(cursos|eventos|membresia|tienda|noticias|app)/?$ plataforma/index.php?action=$1 [QSA,L]
+RewriteRule ^proximo-evento/?$ plataforma/index.php?action=proximo_evento [QSA,L]
+RewriteRule ^ingresar/?$ plataforma/index.php?action=ingreso [QSA,L]
+RewriteRule ^registro/?$ plataforma/index.php?action=registro [QSA,L]
+RewriteRule ^mi-espacio/?$ plataforma/panel/dashboard.php [QSA,L]
+RewriteRule ^(curso|evento|producto|noticia|ruta)/([^/]+)/?$ plataforma/index.php?action=$1&slug=$2 [B,QSA,L]
+# Landing en la raíz: arjuna.mx/{slug}. Nunca tapa un archivo o carpeta real;
+# los nombres de secciones están reservados (URLS_CORTAS_RESERVADAS).
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^([A-Za-z0-9][A-Za-z0-9_-]*)/?$ plataforma/index.php?action=landing&slug=$1 [QSA,L]
+</IfModule>
+
 # BEGIN WordPress
 <IfModule mod_rewrite.c>
 RewriteEngine On
-RewriteBase /
 RewriteRule ^index\.php$ - [L]
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d

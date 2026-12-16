@@ -53,7 +53,7 @@ if ($usuario && !$adquirido && !$agotado && ($_GET['auto'] ?? '') === '1') {
 }
 ?>
 <div class="container" style="margin-top: 143px; margin-bottom: 60px;">
-  <a href="?action=tienda" class="d-inline-block mb-3">&larr; Volver a la tienda</a>
+  <a href="<?= htmlspecialchars(url_publica('tienda')) ?>" class="d-inline-block mb-3">&larr; Volver a la tienda</a>
   <?php if ((int) $producto['activo'] !== 1): ?>
     <div class="alert alert-warning">Estás viendo este producto como oculto — no aparece en la tienda ni pueden verlo los usuarios.</div>
   <?php endif; ?>
@@ -97,7 +97,7 @@ if ($usuario && !$adquirido && !$agotado && ($_GET['auto'] ?? '') === '1') {
           <p class="text-muted">Agotado por el momento.</p>
         <?php elseif (!$usuario): ?>
           <p class="mb-2">Crea tu Cuenta Arjuna para <?= $oferta['acceso_gratis_automatico'] ? 'obtener' : 'comprar' ?> este producto — al terminar, vas directo <?= $oferta['acceso_gratis_automatico'] ? 'a tu acceso' : 'al pago' ?>, sin pasos extra.</p>
-          <a href="?action=registro&volver=<?= $volverActualConAuto ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn" style="background:#f7931e;color:#fff;"><?= $oferta['acceso_gratis_automatico'] ? 'Inscribirme gratis' : 'Comprar' ?></a>
+          <a href="<?= htmlspecialchars(url_publica('registro')) ?>?volver=<?= $volverActualConAuto ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn" style="background:#f7931e;color:#fff;"><?= $oferta['acceso_gratis_automatico'] ? 'Inscribirme gratis' : 'Comprar' ?></a>
         <?php else: ?>
           <a href="backend/pagos/checkout.php?producto_id=<?= $productoId ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn" style="background:#f7931e;color:#fff;"><?= $oferta['acceso_gratis_automatico'] ? 'Inscribirme gratis' : 'Comprar' ?></a>
         <?php endif; ?>

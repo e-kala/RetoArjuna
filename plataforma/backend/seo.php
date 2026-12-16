@@ -190,6 +190,12 @@ function seo_raiz(): string
 // Solo se conservan los que cambian el contenido: action y slug.
 function seo_url_canonica(): string
 {
+    // Dirección corta (arjuna.mx/curso/x) cuando la página la tiene.
+    $corta = url_ruta_corta(array_filter([
+        'action' => trim((string) ($_GET['action'] ?? '')),
+        'slug' => trim((string) ($_GET['slug'] ?? '')),
+    ], 'strlen'));
+    if ($corta !== null) return seo_origen() . url_raiz() . $corta;
     $ruta = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
     // Misma forma que los enlaces del sitio y el sitemap: …/plataforma/index.php?action=…
     if (str_ends_with($ruta, '/')) $ruta .= 'index.php';

@@ -189,6 +189,11 @@ function volver_validado(string $volver): string
     if ($path === $raizSitio . '/index.php' || $path === $raizSitio . '/' || $path === $raizSitio) {
         return '';
     }
+    // Lo mismo con las direcciones cortas de login/registro (/ingresar,
+    // /registro): sin esto vuelve el bucle ingreso↔registro (robot de Meta, 2026-12-15).
+    if (in_array(rtrim($path, '/'), [$raizSitio . '/ingresar', $raizSitio . '/registro'], true)) {
+        return '';
+    }
     $query = (string) (parse_url($volver, PHP_URL_QUERY) ?? '');
     parse_str($query, $params);
     if (in_array($params['action'] ?? '', ['ingreso', 'registro'], true)) {
@@ -226,8 +231,7 @@ function redirect_post_login(string $accion = '', string $volver = ''): string
     if ($volverValido !== '') {
         return $volverValido;
     }
-    $destino = BASE_URL . '/panel/dashboard.php';
-    return $accion !== '' ? $destino . '?action=' . $accion : $destino;
+    return url_publica('mi_espacio', '', $accion !== '' ? ['action' => $accion] : []); // /mi-espacio
 }
 
 /**
@@ -591,6 +595,7 @@ function obtener_navbar_links(string $area): array
  */
 function navbar_href(string $url, string $prefijoRelativo): string
 {
+    $url = url_corta_de_enlace($url); // «plataforma/index.php?action=cursos» → /cursos
     if (preg_match('~^(https?:)?//~i', $url) || strpos($url, '/') === 0) {
         return $url;
     }

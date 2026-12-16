@@ -101,7 +101,7 @@ $esMiembroCatalogo = $usuarioCatalogo && usuario_tiene_membresia_activa($usuario
         // ?ver=1 salta la landing comercial (si el curso/evento tiene una
         // vinculada) — quien ya tiene acceso va directo al contenido, mismo
         // criterio que el botón "Enlace directo" del admin.
-        $hrefCurso = '?action=' . ($curso['origen'] === 'curso' ? 'curso' : 'evento') . '&amp;slug=' . urlencode($curso['slug']) . ($tieneAccesoCurso ? '&amp;ver=1' : '');
+        $hrefCurso = htmlspecialchars(url_publica($curso['origen'] === 'curso' ? 'curso' : 'evento', (string) $curso['slug'], $tieneAccesoCurso ? ['ver' => 1] : []));
         $labelCtaCurso = $tieneAccesoCurso
             ? ($curso['origen'] === 'evento'
                 ? ($tieneProgresoCurso ? 'Seguir viendo' : 'Comenzar a ver')

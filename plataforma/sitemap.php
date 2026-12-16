@@ -12,7 +12,6 @@ header('Content-Type: application/xml; charset=utf-8');
 header('X-Robots-Tag: noindex');
 
 $origen = seo_origen();
-$plataforma = $origen . BASE_URL . '/index.php';
 $urls = [];
 $agregar = static function (string $loc, ?string $lastmod = null, string $prioridad = '0.6') use (&$urls) {
     $urls[$loc] = [$loc, $lastmod ? date('Y-m-d', strtotime($lastmod)) : null, $prioridad];
@@ -20,18 +19,18 @@ $agregar = static function (string $loc, ?string $lastmod = null, string $priori
 
 $agregar(seo_raiz() . '/', null, '1.0');
 foreach (['cursos' => '0.9', 'eventos' => '0.9', 'membresia' => '0.8', 'tienda' => '0.7', 'noticias' => '0.6', 'proximo_evento' => '0.8', 'app' => '0.5'] as $accion => $prio) {
-    $agregar($plataforma . '?action=' . $accion, null, $prio);
+    $agregar($origen . url_publica($accion), null, $prio);
 }
 
 $landingsActivas = [];
 foreach ($conn->query('SELECT id, slug, updated_at FROM landing_pages WHERE activo = 1 AND slug <> ""')->fetch_all(MYSQLI_ASSOC) as $l) {
     $landingsActivas[(int) $l['id']] = true;
-    $agregar($plataforma . '?action=landing&slug=' . rawurlencode($l['slug']), $l['updated_at'], '0.8');
+    $agregar($origen . url_publica('landing', (string) $l['slug']), $l['updated_at'], '0.8');
 }
 $conLanding = static fn (array $f) => !empty($f['landing_page_id']) && isset($landingsActivas[(int) $f['landing_page_id']]);
 
 foreach ($conn->query('SELECT slug, landing_page_id, updated_at FROM cursos WHERE activo = 1 AND slug <> ""')->fetch_all(MYSQLI_ASSOC) as $c) {
-    if (!$conLanding($c)) $agregar($plataforma . '?action=curso&slug=' . rawurlencode($c['slug']), $c['updated_at'], '0.8');
+    if (!$conLanding($c)) $agregar($origen . url_publica('curso', (string) $c['slug']), $c['updated_at'], '0.8');
 }
 $eventos = $conn->query(
     'SELECT slug, landing_page_id, updated_at FROM eventos
@@ -39,13 +38,13 @@ $eventos = $conn->query(
        AND (COALESCE(fecha_fin, fecha_inicio) >= NOW() OR recurrencia_activa = 1)'
 )->fetch_all(MYSQLI_ASSOC);
 foreach ($eventos as $ev) {
-    if (!$conLanding($ev)) $agregar($plataforma . '?action=evento&slug=' . rawurlencode($ev['slug']), $ev['updated_at'], '0.8');
+    if (!$conLanding($ev)) $agregar($origen . url_publica('evento', (string) $ev['slug']), $ev['updated_at'], '0.8');
 }
 foreach ($conn->query('SELECT slug, updated_at FROM productos WHERE activo = 1 AND slug <> ""')->fetch_all(MYSQLI_ASSOC) as $p) {
-    $agregar($plataforma . '?action=producto&slug=' . rawurlencode($p['slug']), $p['updated_at'], '0.5');
+    $agregar($origen . url_publica('producto', (string) $p['slug']), $p['updated_at'], '0.5');
 }
 foreach ($conn->query('SELECT slug, COALESCE(publicada_at, created_at) f FROM noticias WHERE activo = 1 AND slug <> ""')->fetch_all(MYSQLI_ASSOC) as $n) {
-    $agregar($plataforma . '?action=noticia&slug=' . rawurlencode($n['slug']), $n['f'], '0.5');
+    $agregar($origen . url_publica('noticia', (string) $n['slug']), $n['f'], '0.5');
 }
 
 $x = static fn ($v) => htmlspecialchars((string) $v, ENT_XML1 | ENT_QUOTES, 'UTF-8');

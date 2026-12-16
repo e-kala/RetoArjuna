@@ -40,9 +40,9 @@ include __DIR__ . '/_header.php';
   <tbody>
     <?php foreach ($landings as $l): ?>
       <tr>
-        <td><a href="../../index.php?action=landing&slug=<?= urlencode($l['slug']) ?>" target="_blank"><strong><?= htmlspecialchars((string) ($l['titulo_interno'] ?: $l['titulo'])) ?></strong><span class="d-block small text-muted"><?= htmlspecialchars($l['titulo']) ?></span></a></td>
+        <td><a href="<?= htmlspecialchars(url_publica('landing', (string) $l['slug'])) ?>" target="_blank"><strong><?= htmlspecialchars((string) ($l['titulo_interno'] ?: $l['titulo'])) ?></strong><span class="d-block small text-muted"><?= htmlspecialchars($l['titulo']) ?></span></a></td>
         <td><span class="badge <?= ($l['modo'] ?? 'html') === 'dinamica' ? 'bg-primary' : 'bg-secondary' ?>"><?= ($l['modo'] ?? 'html') === 'dinamica' ? 'Dinámica' : 'HTML' ?></span></td>
-        <td><a href="../../index.php?action=landing&slug=<?= urlencode($l['slug']) ?>" target="_blank"><code>?action=landing&slug=<?= htmlspecialchars($l['slug']) ?></code></a></td>
+        <td><a href="<?= htmlspecialchars(url_publica('landing', (string) $l['slug'])) ?>" target="_blank"><code><?= htmlspecialchars(url_publica('landing', (string) $l['slug'])) ?></code></a></td>
         <td><?= htmlspecialchars((string) ($l['creado_por_username'] ?? '—')) ?></td>
         <td><?= htmlspecialchars(date('d/m/Y', strtotime($l['created_at']))) ?></td>
         <td data-ajax-estado><?= (int) $l['activo'] === 1 ? '<span class="badge bg-success">Publicada</span>' : '<span class="badge bg-secondary">Oculta</span>' ?></td>

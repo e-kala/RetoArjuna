@@ -20,7 +20,7 @@ $noticias = $conn->query(
               <p class="small text-muted flex-grow-1"><?= htmlspecialchars((string) $n['resumen']) ?></p>
               <div class="d-flex align-items-center justify-content-between mt-2">
                 <span class="small text-muted"><?= htmlspecialchars(date('d/m/Y', strtotime($n['publicada_at']))) ?></span>
-                <a href="?action=noticia&amp;slug=<?= urlencode($n['slug']) ?>" class="btn btn-outline-secondary btn-sm">Leer más</a>
+                <a href="<?= htmlspecialchars(url_publica('noticia', (string) $n['slug'])) ?>" class="btn btn-outline-secondary btn-sm">Leer más</a>
               </div>
             </div>
           </div>

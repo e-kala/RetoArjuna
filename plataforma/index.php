@@ -2,6 +2,27 @@
 require_once __DIR__ . '/backend/auth.php';
 require_once __DIR__ . '/backend/matomo.php';
 require_once __DIR__ . '/backend/comisiones.php';
+// Enlaces cortos (backend/urls_cortas.php). arjuna.mx/{slug} es una landing:
+// si no existe, 404 real (la de la raíz) en vez de pintar la plataforma.
+if (url_es_corta() && ($_GET['action'] ?? '') === 'landing') {
+  $slugRaiz = (string) ($_GET['slug'] ?? '');
+  $existeLanding = false;
+  if ($slugRaiz === 'membresia-camino-arjuna') {
+    $existeLanding = true;
+  } elseif (url_slug_landing_valido($slugRaiz)) {
+    $stmtRaiz = $conn->prepare('SELECT 1 FROM landing_pages WHERE slug = ? AND activo = 1 LIMIT 1');
+    $stmtRaiz->bind_param('s', $slugRaiz);
+    $stmtRaiz->execute();
+    $existeLanding = (bool) $stmtRaiz->get_result()->fetch_row();
+    $stmtRaiz->close();
+  }
+  if (!$existeLanding) {
+    require dirname(__DIR__) . '/index.php'; // responde su página 404 y termina
+    exit;
+  }
+}
+urls_redirigir_a_corta($_GET); // dirección vieja → 301 a la corta
+urls_activar_modo_corto(BASE_URL . '/index.php');
 comisiones_capturar_referencia($conn);
 red11_capturar_invitacion(); // ?inv=… enlace de invitación al equipo (v1.1): se muestra para aceptar/rechazar en Promueve y gana
 if (is_logged_in()) red_asignar_desde_cookie($conn, (int) $_SESSION['usuario_perfil_id']); // registro con enlace de invitación → entra a la red

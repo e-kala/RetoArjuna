@@ -103,14 +103,14 @@ function pf_evento_card(mysqli $conn, array $evento, bool $esPasado, ?array $usu
     $accesoPorMembresiaEvento = $tieneAcceso && $incluidoMembresia && $esMiembro;
     // ?ver=1 salta la landing comercial (si el evento tiene una vinculada) —
     // quien ya tiene acceso va directo al contenido.
-    $hrefEvento = '?action=evento&amp;slug=' . urlencode($evento['slug']) . ($tieneAcceso ? '&amp;ver=1' : '');
+    $hrefEvento = htmlspecialchars(url_publica('evento', (string) $evento['slug'], $tieneAcceso ? ['ver' => 1] : []));
     ?>
     <?php
     // Filtros del catálogo (ver #filtrosEventos): modalidad, precio y «solo los míos».
     $precioFiltro = (int) $evento['gratuito'] === 1 ? 'gratis' : (($incluidoMembresia || $soloMiembros) ? 'membresia' : 'pago');
     ?>
     <div class="col pf-item-buscable" data-modalidad="<?= $evento['tipo'] === 'online' ? 'online' : 'presencial' ?>" data-precio="<?= $precioFiltro ?>" data-mio="<?= $tieneAcceso ? '1' : '0' ?>" data-busqueda="<?=htmlspecialchars($evento['titulo'].' '.strip_tags((string)$evento['descripcion']).' '.$evento['ubicacion'],ENT_QUOTES)?>" style="max-width:360px;">
-      <div class="card h-100 border-0 shadow-sm pf-card-clicable" style="cursor:pointer;" data-href="?action=evento&slug=<?= urlencode($evento['slug']) ?><?= $tieneAcceso ? '&ver=1' : '' ?>">
+      <div class="card h-100 border-0 shadow-sm pf-card-clicable" style="cursor:pointer;" data-href="<?= $hrefEvento ?>">
         <div class="position-relative">
           <img src="<?= htmlspecialchars($evento['imagen_portada'] ?: BASE_URL . '/../banner.png') ?>" class="card-img-top" style="height:160px;object-fit:cover;" alt="">
           <?php pf_compartir_boton(pf_compartir_ruta($conn, 'evento', (string) $evento['slug'], (int) $evento['id']), (string) $evento['titulo'], (string) $evento['slug'], 'icono', 'position-absolute top-0 end-0 m-2 pf-compartir-tarjeta'); ?>
@@ -269,7 +269,7 @@ function pf_evento_card(mysqli $conn, array $evento, bool $esPasado, ?array $usu
               <?php if (!$eventos): ?>
                 <div class="text-center py-4">
                   <p class="text-muted mb-3">No hay eventos próximos por ahora.</p>
-                  <a href="?action=proximo_evento" class="btn" style="background:#f7931e;color:#fff;">Ver opciones mientras tanto</a>
+                  <a href="<?= htmlspecialchars(url_publica('proximo_evento')) ?>" class="btn" style="background:#f7931e;color:#fff;">Ver opciones mientras tanto</a>
                 </div>
               <?php endif; ?>
             </div>

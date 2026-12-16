@@ -114,6 +114,22 @@ Excepción a la regla 1: **un admin también regresa a un `volver` con
 `action=leccion`** (es contenido, no compra). Para cualquier otro `volver`,
 el admin sigue yendo a `panel/index.php`.
 
+## Enlaces cortos (2026-12-16)
+
+`/ingresar`, `/registro`, `/mi-espacio`, `/curso/x`, `/evento/x`, `/{landing}`…
+se sirven por dentro con `plataforma/index.php?action=…` (reglas en el
+`.htaccess` raíz; helper `url_publica()` en `backend/urls_cortas.php`). Las
+direcciones viejas mandan 301 a las cortas (solo GET normal, nunca POST ni
+Ajax). Lo que importa para este flujo:
+
+- Un `volver` ahora puede ser una ruta corta (`/curso/x?auto=1`).
+  `volver_validado()` la acepta, y descarta `/ingresar` y `/registro` igual
+  que `?action=ingreso|registro` (sin esto vuelve el bucle del robot de Meta).
+- `redirect_post_login()` sin volver manda a `/mi-espacio` (antes
+  `panel/dashboard.php`).
+- En una dirección corta, un `header('Location: relativo')` se resuelve contra
+  el script real (`urls_activar_modo_corto()`), no contra `/curso/`.
+
 ## Checklist antes de tocar `auth.php` (redirect_post_login/volver_validado)
 o cualquier página con guard de "ya tienes sesión" (`ingreso.php`,
 `registro.php`, `olvide_contrasena.php`, `restablecer_contrasena.php`)

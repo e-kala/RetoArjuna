@@ -96,7 +96,10 @@ if (!$esAdminParaLanding && $evento['landing_page_id'] && !in_array($oferta['est
     $landingVinculada = $stmtLanding->get_result()->fetch_assoc();
     $stmtLanding->close();
     if ($landingVinculada) {
-        header('Location: ' . BASE_URL . '/index.php?action=landing&slug=' . urlencode($landingVinculada['slug']) . pf_utm_actuales());
+        $destinoLanding = url_publica('landing', (string) $landingVinculada['slug']);
+        $utmLanding = pf_utm_actuales();
+        if ($utmLanding !== '' && !str_contains($destinoLanding, '?')) $utmLanding = '?' . ltrim($utmLanding, '&');
+        header('Location: ' . $destinoLanding . $utmLanding);
         exit;
     }
 }
@@ -112,20 +115,20 @@ if ($bloqueadoPorMembresia) {
     $volverEvento = urlencode((string) ($_SERVER['REQUEST_URI'] ?? ''));
     ?>
     <div class="container" style="margin-top: 143px; margin-bottom: 60px;">
-      <a href="?action=eventos" class="d-inline-block mb-3">&larr; Volver a eventos</a>
+      <a href="<?= htmlspecialchars(url_publica('eventos')) ?>" class="d-inline-block mb-3">&larr; Volver a eventos</a>
       <?php if (!$usuario): ?>
         <div class="card p-4 text-center" style="max-width:480px;margin:0 auto;">
           <h1 class="h4 mt-2">Necesitas una cuenta para ver este evento</h1>
           <p class="text-muted">Este contenido requiere sesión iniciada.</p>
-          <a href="?action=registro&volver=<?= $volverEvento ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn btn-primary mb-2">Crear mi cuenta</a>
-          <a href="?action=ingreso&volver=<?= $volverEvento ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn btn-outline-secondary">Ya tengo cuenta</a>
+          <a href="<?= htmlspecialchars(url_publica('registro')) ?>?volver=<?= $volverEvento ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn btn-primary mb-2">Crear mi cuenta</a>
+          <a href="<?= htmlspecialchars(url_publica('ingreso')) ?>?volver=<?= $volverEvento ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn btn-outline-secondary">Ya tengo cuenta</a>
         </div>
       <?php else: ?>
         <div class="card p-4 text-center" style="max-width:480px;margin:0 auto;">
           <div style="font-size:40px;"></div>
           <h1 class="h4 mt-2">Evento exclusivo para miembros</h1>
           <p class="text-muted">Este evento es exclusivo para miembros de Camino Arjuna. Únete a la membresía para conocer los detalles y registrarte.</p>
-          <a href="?action=membresia" class="btn" style="background:#6f42c1;color:#fff;"> Conoce la membresía</a>
+          <a href="<?= htmlspecialchars(url_publica('membresia')) ?>" class="btn" style="background:#6f42c1;color:#fff;"> Conoce la membresía</a>
         </div>
       <?php endif; ?>
     </div>
@@ -216,7 +219,7 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
 ?>
 <div class="container" style="margin-top: 143px; margin-bottom: 60px;">
   <?php $pfTipoRuta='evento'; $pfContenidoRutaId=$eventoId; $pfUsuarioRuta=$usuario; include __DIR__.'/_ruta_contexto.php'; ?>
-  <a href="?action=eventos" class="d-inline-block mb-3">&larr; Volver a eventos</a>
+  <a href="<?= htmlspecialchars(url_publica('eventos')) ?>" class="d-inline-block mb-3">&larr; Volver a eventos</a>
   <?php if ((int) $evento['activo'] !== 1): ?>
     <div class="alert alert-warning">Estás viendo este evento como oculto — no aparece en el catálogo ni pueden verlo los alumnos.</div>
   <?php endif; ?>
@@ -314,8 +317,8 @@ $respuestasEvento = $temaExistenteId ? foro_respuestas_de($temaExistenteId) : []
       <p class="mb-2"><?= $esPasado ? 'Entra con tu Cuenta Arjuna para acceder a la grabación de este evento; al terminar regresas aquí para continuar.' : 'Entra con tu Cuenta Arjuna para inscribirte; al terminar regresas a este evento para continuar.' ?></p>
       <?php // Propuesta v8: acción local de la ficha — «Entrar para inscribirme» (ingreso) y «Crear cuenta» al lado; ambas conservan el regreso. ?>
       <div class="d-flex flex-wrap align-items-center gap-2">
-        <a href="?action=ingreso&volver=<?= $volverActualConAuto ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn" style="background:#f7931e;color:#fff;"><?= $esPasado && $evento['video_grabado_url'] ? 'Entrar para ver las grabaciones →' : 'Entrar para inscribirme →' ?></a>
-        <a href="?action=registro&volver=<?= $volverActualConAuto ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn btn-outline-secondary">Crear cuenta</a>
+        <a href="<?= htmlspecialchars(url_publica('ingreso')) ?>?volver=<?= $volverActualConAuto ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn" style="background:#f7931e;color:#fff;"><?= $esPasado && $evento['video_grabado_url'] ? 'Entrar para ver las grabaciones →' : 'Entrar para inscribirme →' ?></a>
+        <a href="<?= htmlspecialchars(url_publica('registro')) ?>?volver=<?= $volverActualConAuto ?><?= $codigoCupon ? '&cupon=' . urlencode($codigoCupon) : '' ?>" class="btn btn-outline-secondary">Crear cuenta</a>
       </div>
     <?php elseif ($puedeAccederGratis): ?>
       <button id="btnInscribirse" class="btn" style="background:#f7931e;color:#fff;">

@@ -59,8 +59,8 @@ function pf_compartir_ruta(mysqli $conn, string $tipo, string $slug, int $id = 0
             if ($res) foreach ($res->fetch_all(MYSQLI_ASSOC) as $f) $mapa[$t . ':' . (int) $f['id']] = $f['slug'];
         }
     }
-    if ($id && isset($mapa[$tipo . ':' . $id])) return BASE_URL . '/index.php?action=landing&slug=' . urlencode($mapa[$tipo . ':' . $id]);
-    return BASE_URL . '/index.php?action=' . urlencode($tipo) . '&slug=' . urlencode($slug);
+    if ($id && isset($mapa[$tipo . ':' . $id])) return url_publica('landing', (string) $mapa[$tipo . ':' . $id]);
+    return url_publica($tipo, $slug);
 }
 
 /** Los utm_* de la petición actual, para no perderlos en una redirección. */
@@ -122,7 +122,7 @@ function pf_compartir_bloque_landing(array $landing): string
     ob_start(); ?>
     <div class="pf-compartir-landing text-center py-4 px-3">
       <p class="mb-2 fw-semibold">¿Conoces a alguien a quien le sirva? Compártelo</p>
-      <?php pf_compartir_boton(BASE_URL . '/index.php?action=landing&slug=' . urlencode((string) $landing['slug']), (string) ($landing['seo_titulo'] ?: $landing['titulo']), (string) $landing['slug']); ?>
+      <?php pf_compartir_boton(url_publica('landing', (string) $landing['slug']), (string) ($landing['seo_titulo'] ?: $landing['titulo']), (string) $landing['slug']); ?>
     </div>
     <?php return (string) ob_get_clean();
 }
@@ -157,6 +157,6 @@ function pf_ver_landing_boton(mysqli $conn, string $tipo, int $id, ?int $landing
 {
     $landing = pf_landing_de_contenido($conn, $tipo, $id, $landingPageId);
     if (!$landing || (string) $landing['slug'] === '') return;
-    $url = BASE_URL . '/index.php?action=landing&slug=' . rawurlencode((string) $landing['slug']);
+    $url = url_publica('landing', (string) $landing['slug']);
     echo '<a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '" class="btn btn-outline-secondary btn-sm" target="_blank" rel="noopener" title="Abre la página de venta en otra pestaña"><i class="bi bi-window"></i> Ver landing</a>';
 }

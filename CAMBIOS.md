@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 22:20 | Admin → Métricas → «Usuarios simultáneos»: cuántas personas con sesión tienen la plataforma abierta a la vez (foto cada 5 min, con visitantes totales de Matomo): ahora, pico del periodo, pico diario promedio, hora más cargada, por día y por hora; para elegir servidor (3e3ebc8) | ✅ | ✅ |
 | 18:30 | Caídas del sitio: el robot de IA de Meta recorría sin fin ingreso↔registro (volver anidado, ~30 mil páginas/día desde el 10/12). Se corta el bucle, ingreso/registro con nofollow, robots.txt las excluye y .htaccess bloquea a meta-externalagent; además los .txt/.md de la raíz (credenciales.txt, notas) ya no se sirven por web (cddee18) | ✅ | ✅ |
 | 12:45 | Mi proceso con el diseño del wireframe Dic26 v1: pestañas Mis cambios / Mis Wizards / Experiencias, tutorial en ventanita, buscador, menú de acciones dentro de cada tarjeta, detalle como ventana con bloques desplegables y tarjetas tipo evidencia; junto con trabajo de Codex del 14/12: historial del para qué, borrador del para qué en el instrumento, `/plataforma/` sin aviso de error, portada con botón de llamada (ee9f7c4) | ✅ | ✅ |
 

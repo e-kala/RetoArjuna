@@ -7,4 +7,12 @@ require_once __DIR__ . '/auth.php';
 
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
-echo json_encode(['logged_in' => is_logged_in()]);
+$conectado = is_logged_in();
+echo json_encode(['logged_in' => $conectado]);
+
+// Usuarios simultáneos (Admin → Métricas): el latido también cuenta quién
+// sigue con la plataforma abierta; «v=1» = la pestaña está a la vista.
+if ($conectado) {
+    require_once __DIR__ . '/metricas_servidor.php';
+    metricas_servidor_registrar(($_GET['v'] ?? '1') === '1');
+}

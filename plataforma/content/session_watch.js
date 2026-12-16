@@ -223,7 +223,9 @@
 
   async function sondear() {
     try {
-      const res = await fetch(urlSondeo, { credentials: 'same-origin', cache: 'no-store' });
+      // v: si la pestaña está a la vista (Admin → Métricas distingue «activos»).
+      const visible = document.visibilityState === 'visible' ? '1' : '0';
+      const res = await fetch(urlSondeo + (urlSondeo.indexOf('?') === -1 ? '?' : '&') + 'v=' + visible, { credentials: 'same-origin', cache: 'no-store' });
       const data = await res.json();
       if (!data.logged_in) {
         clearInterval(temporizador);

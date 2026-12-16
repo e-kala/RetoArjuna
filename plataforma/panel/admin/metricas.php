@@ -3,6 +3,7 @@ require_once __DIR__ . '/../../backend/auth.php';
 require_role('admin');
 require_once __DIR__ . '/../../backend/metricas.php';
 require_once __DIR__ . '/../../backend/matomo.php';
+require_once __DIR__ . '/../../backend/metricas_servidor.php';
 
 // Tablero de métricas: negocio (datos propios, backend/metricas.php) +
 // tráfico web (Matomo por API, backend/matomo.php — nunca se expone el token).
@@ -131,7 +132,7 @@ include __DIR__ . '/_header.php';
   </div>
 </div>
 <nav class="ra-indice d-flex flex-wrap gap-3 small mb-3">
-  <a href="#resumen">Resumen</a><a href="#landings">Ventas por landing</a><a href="#fuentes">Redes</a><a href="#cursos">Avance en cursos</a><a href="#constancia">Constancia</a><a href="#proceso">Mi Proceso</a><a href="#me-gusta">Me gusta</a><a href="#trafico">Tráfico web</a>
+  <a href="#resumen">Resumen</a><a href="#landings">Ventas por landing</a><a href="#fuentes">Redes</a><a href="#cursos">Avance en cursos</a><a href="#constancia">Constancia</a><a href="#proceso">Mi Proceso</a><a href="#me-gusta">Me gusta</a><a href="#simultaneos">Usuarios simultáneos</a><a href="#trafico">Tráfico web</a>
 </nav>
 
 <?php if ($matomo['error'] === 'no_configurado'): ?>
@@ -299,6 +300,80 @@ include __DIR__ . '/_header.php';
 <?php include __DIR__ . '/_metricas_me_gusta.php'; ?>
 
 <!-- Tráfico web -->
+<!-- Usuarios simultáneos (backend/metricas_servidor.php) -->
+<?php
+$sim = metricas_servidor_resumen($conn, $desde, $hasta);
+$simInicio = $sim['desde_registro'] ? max($desde, substr((string) $sim['desde_registro'], 0, 10)) : null;
+$simSerie = [];
+if ($simInicio && $simInicio <= $hasta) {
+    for ($t = strtotime($simInicio); $t <= strtotime($hasta); $t += 86400) {
+        $d = date('Y-m-d', $t);
+        $simSerie[] = ['dia' => $d, 'pico' => (int) ($sim['dias'][$d]['pico'] ?? 0), 'activos' => (int) ($sim['dias'][$d]['pico_activos'] ?? 0), 'visitantes' => $sim['dias'][$d]['pico_visitantes'] ?? null];
+    }
+}
+$simMax = max(1, ...array_map(static fn($s) => $s['pico'], $simSerie ?: [['pico' => 1]]));
+$simPromedio = $simSerie ? array_sum(array_column($simSerie, 'pico')) / count($simSerie) : 0;
+$simHoraTop = null;
+foreach ($sim['horas'] as $h => $v) if ($v && ($simHoraTop === null || $v['promedio'] > $sim['horas'][$simHoraTop]['promedio'])) $simHoraTop = $h;
+$simMaxHora = max(1, ...array_map(static fn($v) => $v ? $v['maximo'] : 0, $sim['horas']));
+$pico = $sim['pico'];
+?>
+<section id="simultaneos" class="card p-3 mb-4">
+  <h2 class="h5 mb-1">Usuarios simultáneos</h2>
+  <p class="text-muted small">Cuántas personas con sesión tienen la plataforma abierta <strong>al mismo tiempo</strong> (foto cada 5 minutos). Sirve para dimensionar el servidor: lo que lo exige son los picos, no el total del día.</p>
+  <?php if (!$sim['desde_registro']): ?>
+    <div class="alert alert-info py-2 small mb-0">Todavía no hay mediciones: empiezan a guardarse en cuanto alguien con sesión navega por la plataforma.</div>
+  <?php else: ?>
+  <div class="row g-3 mb-3">
+    <div class="col-6 col-xl-3"><div class="card ra-kpi h-100 p-3">
+      <div class="text-muted small">Ahora</div>
+      <div class="valor"><?= $mN($sim['ahora']['con_sesion'] ?? 0) ?></div>
+      <div class="text-muted small"><?= $mN($sim['ahora']['activos'] ?? 0) ?> con la pestaña a la vista</div>
+    </div></div>
+    <div class="col-6 col-xl-3"><div class="card ra-kpi h-100 p-3">
+      <div class="text-muted small">Pico del periodo</div>
+      <div class="valor"><?= $pico ? $mN($pico['con_sesion']) : '—' ?></div>
+      <div class="text-muted small"><?= $pico ? $mH($mFecha(substr($pico['momento'], 0, 10)) . ', ' . substr($pico['momento'], 11, 5)) . ($pico['visitantes'] !== null ? ' · ' . $mN($pico['visitantes']) . ((int) $pico['visitantes'] === 1 ? ' visitante en total' : ' visitantes en total') : '') : 'sin datos' ?></div>
+    </div></div>
+    <div class="col-6 col-xl-3"><div class="card ra-kpi h-100 p-3">
+      <div class="text-muted small">Pico diario promedio</div>
+      <div class="valor"><?= number_format($simPromedio, 1) ?></div>
+      <div class="text-muted small">personas a la vez en el momento más cargado de cada día</div>
+    </div></div>
+    <div class="col-6 col-xl-3"><div class="card ra-kpi h-100 p-3">
+      <div class="text-muted small">Hora más cargada</div>
+      <div class="valor"><?= $simHoraTop !== null ? sprintf('%02d:00', $simHoraTop) : '—' ?></div>
+      <div class="text-muted small"><?= $simHoraTop !== null ? 'pico promedio de ' . number_format($sim['horas'][$simHoraTop]['promedio'], 1) . ' personas' : 'sin datos' ?></div>
+    </div></div>
+  </div>
+
+  <?php if ($simSerie): ?>
+  <div class="card p-3 mb-3">
+    <strong class="small">Pico de personas con sesión, por día (máx. <?= $mN($simMax) ?>)</strong>
+    <div class="ra-grafica" role="img" aria-label="Pico diario de personas con sesión al mismo tiempo">
+      <?php foreach ($simSerie as $s): ?>
+        <div class="col-dia" title="<?= $mH($mFecha($s['dia'])) ?>: <?= $s['pico'] ?> con sesión a la vez · <?= $s['activos'] ?> con la pestaña a la vista<?= $s['visitantes'] !== null ? ' · ' . (int) $s['visitantes'] . ' visitantes (Matomo)' : '' ?>">
+          <div class="barra-visitas" style="height:<?= round($s['pico'] / $simMax * 100, 1) ?>%"></div>
+        </div>
+      <?php endforeach; ?>
+    </div>
+    <div class="d-flex justify-content-between text-muted small mt-1"><span><?= $mH($mFecha($simSerie[0]['dia'])) ?></span><span><?= $mH($mFecha($hasta)) ?></span></div>
+  </div>
+  <?php endif; ?>
+
+  <h3 class="h6">Por hora del día <span class="text-muted small fw-normal">(promedio del pico de cada hora · entre paréntesis, el máximo)</span></h3>
+  <div class="d-grid gap-1 small mb-2" style="grid-template-columns:repeat(auto-fill,minmax(64px,1fr))">
+    <?php foreach ($sim['horas'] as $h => $v): $int = $v ? 0.08 + 0.6 * ($v['maximo'] / $simMaxHora) : 0; ?>
+      <div class="border rounded-2 text-center py-1" style="background:rgba(212,160,23,<?= round($int, 2) ?>)" title="<?= sprintf('%02d:00–%02d:59', $h, $h) ?>">
+        <div class="text-muted"><?= sprintf('%02d h', $h) ?></div>
+        <strong><?= $v ? number_format($v['promedio'], 1) : '—' ?></strong> <span class="text-muted">(<?= $v ? $v['maximo'] : 0 ?>)</span>
+      </div>
+    <?php endforeach; ?>
+  </div>
+  <p class="text-muted small mb-0">«Con sesión» = tiene la plataforma abierta en alguna pestaña (señal en los últimos 5 min); «a la vista» = la pestaña está visible. Los visitantes totales (con y sin cuenta) vienen de Matomo. Mediciones desde <?= $mH($mFecha(substr((string) $sim['desde_registro'], 0, 10))) ?>; los ratos sin nadie con sesión no generan foto y cuentan como 0.</p>
+  <?php endif; ?>
+</section>
+
 <section id="trafico" class="card p-3 mb-4">
   <div class="d-flex justify-content-between flex-wrap gap-2 mb-1">
     <h2 class="h5 mb-0">Tráfico web <span class="text-muted small fw-normal">(Matomo)</span></h2>

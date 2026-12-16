@@ -3364,3 +3364,21 @@ CREATE TABLE IF NOT EXISTS `usuario_wizard_para_que_versiones` (
   CONSTRAINT `fk_uwpq_proceso` FOREIGN KEY (`proceso_id`) REFERENCES `usuario_wizard_procesos` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_uwpq_sesion` FOREIGN KEY (`sesion_id`) REFERENCES `quiz_dinamico_sesiones` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Usuarios simultáneos para dimensionar el servidor (backend/metricas_servidor.php, 2026-12-15)
+CREATE TABLE IF NOT EXISTS `servidor_en_linea` (
+  `usuario_id` int(10) unsigned NOT NULL,
+  `ultimo_latido` datetime NOT NULL,
+  `ultimo_visible` datetime DEFAULT NULL,
+  PRIMARY KEY (`usuario_id`),
+  KEY `idx_sel_latido` (`ultimo_latido`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `servidor_concurrencia` (
+  `momento` datetime NOT NULL,
+  `con_sesion` smallint(5) unsigned NOT NULL DEFAULT 0,
+  `activos` smallint(5) unsigned NOT NULL DEFAULT 0,
+  `visitantes` smallint(5) unsigned DEFAULT NULL,
+  `acciones` int(10) unsigned DEFAULT NULL,
+  PRIMARY KEY (`momento`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -420,5 +420,5 @@ include __DIR__ . '/_header.php';
     }
   });
 </script>
-<script src="../../assets/pf_editor.js?v=32"></script>
+<script src="../../assets/pf_editor.js?v=33"></script>
 <?php include __DIR__ . '/_footer.php'; ?>

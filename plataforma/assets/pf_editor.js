@@ -2260,7 +2260,14 @@ window.PfEditor = (function () {
     if (!opts.indicadorSelector && instancia.indicadorGuardadoEl) {
       opts.indicadorSelector = '#' + instancia.indicadorGuardadoEl.id;
     }
-    window.PfAutosave.iniciar(opts);
+    // _autosave.js se carga al final de la página: en conexiones lentas puede
+    // llegar después del setTimeout del formulario. Reintenta hasta que exista.
+    let intentos = 0;
+    (function arrancar() {
+      if (window.PfAutosave) { window.PfAutosave.iniciar(opts); return; }
+      if (++intentos < 100) setTimeout(arrancar, 100);
+      else console.warn('[Editor] PfAutosave no cargó: autoguardado desactivado.');
+    })();
   }
 
   return {

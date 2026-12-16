@@ -70,7 +70,7 @@ if (!empty($pe['id']) || !empty($pe['valor'])) {
               'vigente' => $comFmt($comInfo['pct']) . ' · Específica',
               'general' => $comFmt($comInfo['pct']) . ' · General',
               'vencida' => $comFmt($comInfo['pct']) . ' · General (la específica venció)',
-              'programada' => ($comInfo['pct'] === null ? 'Sin comisión' : $comFmt($comInfo['pct']) . ' · General') . ' → ' . $comFmt($comInfo['pct_futuro']) . ' desde ' . date('d/m/Y H:i', strtotime((string) $comInfo['regla']['vigencia_desde'])),
+              'programada' => ($comInfo['pct'] === null ? 'Sin comisión' : $comFmt($comInfo['pct']) . ' · General') . ' → ' . $comFmt($comInfo['pct_futuro']) . ' desde ' . date('d/m/Y H:i', strtotime((string) ($comInfo['regla']['vigencia_desde'] ?? ''))),
               'sin_comision' => 'Sin comisión (la general está apagada)',
               'excluido' => 'Ninguna: excluido del programa',
               'gratis' => 'Ninguna: gratis o sin precio',

@@ -214,14 +214,14 @@ $faq = [
         <h2>¿Por dónde quieres empezar?</h2>
       </div>
       <div class="pf-path-grid">
-        <a class="pf-path-card pf-path-card-featured" href="<?= $h(url_publica('proximo_evento')) ?>\">
+        <a class="pf-path-card pf-path-card-featured" href="<?= $h(url_publica('proximo_evento')) ?>">
           <span class="pf-path-number" aria-hidden="true" data-n="01"></span><i class="bi bi-compass pf-path-icon"></i>
           <p class="pf-path-label">Modalidad online · 9 días</p>
           <h3>Reto Arjuna: un encuentro con tu mejor versión</h3>
           <p>9 días para reconocerla y hacerla más presente en tu vida diaria.</p>
           <span class="pf-path-link">Conocer el próximo Reto Arjuna <i class="bi bi-arrow-right"></i></span>
         </a>
-        <a class="pf-path-card" href="<?= $h(url_publica('cursos')) ?>\">
+        <a class="pf-path-card" href="<?= $h(url_publica('cursos')) ?>">
           <span class="pf-path-number" aria-hidden="true" data-n="02"></span><i class="bi bi-journal-bookmark pf-path-icon"></i>
           <p class="pf-path-label">A tu propio ritmo</p>
           <h3>Cursos a tu ritmo</h3>

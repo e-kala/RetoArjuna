@@ -87,7 +87,7 @@ RewriteRule ^(curso|evento|producto|noticia|ruta)/([^/]+)/?$ plataforma/index.ph
 # los nombres de secciones están reservados (URLS_CORTAS_RESERVADAS).
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
-RewriteRule ^([A-Za-z0-9][A-Za-z0-9_-]*)/?$ plataforma/index.php?action=landing&slug=$1 [QSA,L]
+RewriteRule ^([A-Za-z0-9][A-Za-z0-9_.-]*)/?$ plataforma/index.php?action=landing&slug=$1 [QSA,L]
 </IfModule>
 
 # BEGIN WordPress

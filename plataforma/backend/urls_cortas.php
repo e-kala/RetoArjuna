@@ -49,7 +49,7 @@ function url_raiz(): string
 /** ¿El slug puede servirse como landing en la raíz (arjuna.mx/{slug})? */
 function url_slug_landing_valido(string $slug): bool
 {
-    return (bool) preg_match('~^[A-Za-z0-9][A-Za-z0-9_-]*$~', $slug)
+    return (bool) preg_match('~^[A-Za-z0-9][A-Za-z0-9_.-]*$~', $slug) && !preg_match('~\.(php|html?|txt|md|xml|json|js|css)$~i', $slug)
         && !in_array(strtolower($slug), URLS_CORTAS_RESERVADAS, true);
 }
 

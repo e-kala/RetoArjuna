@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 16:27 | Editor admin: el autoguardado espera a que cargue _autosave.js (error «reading iniciar» al editar evento) + aviso PHP de comisión programada; pf_editor.js?v=33 | ✅ | ✅ |
 | 08:51 | Enlaces cortos, fase 1: arjuna.mx/cursos, /eventos, /membresia, /tienda, /noticias, /app, /proximo-evento, /curso/…, /evento/…, /producto/…, /noticia/…, /ruta/…, landings en la raíz (/no-mas-vueltas-2.4), /ingresar, /registro, /mi-espacio. Las direcciones viejas mandan 301 a las nuevas; canónica, sitemap, Compartir, menú, catálogos y portada ya usan las cortas; las landings no pueden llamarse como una sección (53e4a59, adc2854, ddae324) | ✅ | — |
 
 ## 2026-12-15

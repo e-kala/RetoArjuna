@@ -2,6 +2,7 @@
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/quiz_dinamico.php';
 require_once __DIR__ . '/wizard_ia.php';
+require_once __DIR__ . '/wizard_procesos.php';
 header('Content-Type: application/json');
 
 if (!is_logged_in()) {
@@ -113,6 +114,15 @@ if ($preguntaExtra) {
 }
 $bloque = min($bloque, max(1, $totalBloques));
 
+$cambiosUsuario = null;
+if ((int) ($pregunta['mostrar_cambios'] ?? 0) === 1) {
+    $cambiosUsuario = [];
+    foreach (wizard_procesos_usuario($conn, $usuarioId) as $c) {
+        if (!in_array($c['estado'], ['activo', 'pausado'], true)) continue;
+        $cambiosUsuario[] = ['id' => (int) $c['id'], 'cambio' => $c['cambio'], 'area' => $c['area'], 'actual' => (int) $c['id'] === (int) ($sesion['proceso_id'] ?? 0)];
+    }
+}
+
 echo json_encode([
     'success' => true,
     'puede_regresar' => $puedeRegresar,
@@ -120,6 +130,7 @@ echo json_encode([
     'bloque' => $bloque,
     'pregunta_extra' => $preguntaExtra,
     'pregunta' => [
+        'cambios' => $cambiosUsuario,
         'id' => (int) $pregunta['id'],
         'tipo' => $pregunta['tipo'],
         'enunciado' => $pregunta['enunciado'],

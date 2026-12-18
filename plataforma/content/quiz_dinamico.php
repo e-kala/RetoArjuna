@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../backend/wizard_procesos.php';
 require_once __DIR__ . '/../backend/quiz_dinamico.php';
 require_once __DIR__ . '/../backend/wizard_voz_realtime.php';
 quiz_dinamico_asegurar_esquema($conn);
@@ -207,6 +208,7 @@ if ($sesionIdParam) {
           <?php endforeach; ?>
         </select>
         <div class="form-text">Al completar el Wizard, tu para qué final se guardará en ese cambio.</div>
+        <div class="mt-2" id="quizAgregarCambio"></div>
       </div>
     <?php elseif ($requiereCambio && !$cambioWizard): ?>
       <p>Necesitas un cambio activo para comenzar.</p>
@@ -236,6 +238,54 @@ if ($sesionIdParam) {
   const ES_EMBEBIDO = <?= $embebido ? 'true' : 'false' ?>;
   const REQUIERE_CAMBIO = <?= $requiereCambio ? 'true' : 'false' ?>;
   const CAMBIO_ID = <?= $cambioId ?>;
+  const AREAS_CAMBIO = <?= json_encode(array_values(wizard_procesos_opciones('areas')), JSON_UNESCAPED_UNICODE) ?>;
+
+  // «Agregar más cambios»: formulario en línea que usa el mismo guardado de Mi proceso
+  // (operacion=crear_proceso). Lo comparten la pantalla de inicio y las preguntas
+  // que muestran la lista de cambios. No cambia el cambio con el que se trabaja.
+  function montarAgregarCambio(cont, onCreado){
+    if (!cont) return;
+    cont.innerHTML = '<button type="button" class="btn btn-sm btn-outline-secondary" data-ac="abrir"><i class="bi bi-plus-lg me-1"></i>Agregar más cambios</button>' +
+      '<form class="border rounded-3 bg-light p-3 mt-2 d-none" data-ac="form">' +
+        '<div class="mb-2"><label class="form-label small fw-semibold">Área de tu vida</label><select class="form-select form-select-sm" data-ac="area"><option value="">Elige un área</option>' +
+          AREAS_CAMBIO.map(a => '<option value="' + escapeHtml(a) + '">' + escapeHtml(a) + '</option>').join('') + '<option value="__otra">Otra…</option></select>' +
+          '<input class="form-control form-control-sm mt-2 d-none" data-ac="otra" maxlength="180" placeholder="Escribe el área"></div>' +
+        '<div class="mb-2"><label class="form-label small fw-semibold">Cambio específico</label><input class="form-control form-control-sm" data-ac="cambio" maxlength="500" placeholder="¿Qué quieres cambiar?"></div>' +
+        '<div class="small text-danger d-none" data-ac="error"></div>' +
+        '<div class="d-flex gap-2 mt-2"><button type="submit" class="btn btn-sm btn-primary" style="background:#f7931e;border-color:#f7931e;">Guardar cambio</button><button type="button" class="btn btn-sm btn-outline-secondary" data-ac="cancelar">Cancelar</button></div>' +
+      '</form>';
+    const q = k => cont.querySelector('[data-ac="' + k + '"]');
+    const form = q('form'), error = q('error');
+    q('abrir').onclick = () => { form.classList.remove('d-none'); q('abrir').classList.add('d-none'); q('cambio').focus(); };
+    q('cancelar').onclick = () => { form.classList.add('d-none'); q('abrir').classList.remove('d-none'); error.classList.add('d-none'); };
+    q('area').onchange = () => q('otra').classList.toggle('d-none', q('area').value !== '__otra');
+    form.onsubmit = async ev => {
+      ev.preventDefault();
+      const boton = form.querySelector('[type="submit"]');
+      const mostrarError = m => { error.textContent = m; error.classList.remove('d-none'); };
+      error.classList.add('d-none');
+      boton.disabled = true;
+      try {
+        const res = await fetch('backend/wizard_proceso_guardar.php', {
+          method: 'POST', credentials: 'same-origin',
+          body: new URLSearchParams({ operacion: 'crear_proceso', area_opcion: q('area').value, area_otra: q('otra').value, cambio: q('cambio').value, csrf_token: CSRF_TOKEN })
+        });
+        const datos = await res.json();
+        if (!datos.success) { mostrarError(datos.message || 'No se pudo guardar el cambio.'); return; }
+        const area = q('area').value === '__otra' ? q('otra').value.trim() : q('area').value;
+        onCreado({ id: datos.proceso_id, cambio: q('cambio').value.trim(), area: area });
+        form.reset(); q('otra').classList.add('d-none');
+        form.classList.add('d-none'); q('abrir').classList.remove('d-none');
+      } catch (e) { mostrarError('Error de red al guardar el cambio.'); }
+      finally { boton.disabled = false; }
+    };
+  }
+  montarAgregarCambio(document.getElementById('quizAgregarCambio'), nuevo => {
+    const sel = document.getElementById('quizCambioId');
+    const op = document.createElement('option');
+    op.value = nuevo.id; op.textContent = nuevo.cambio + ' · ' + nuevo.area;
+    sel.appendChild(op); sel.value = String(nuevo.id);
+  });
   const btnComenzar = document.getElementById('btnComenzarQuiz');
 
   // «Salir y guardar» regresa a donde se abrió el Wizard en página completa
@@ -396,6 +446,12 @@ if ($sesionIdParam) {
       '</div>' +
       '<div class="small text-muted mt-2 d-none" id="wzTextoCompleto">' + (pregunta.orientacion ? escapeHtml(pregunta.orientacion) : 'Esta pregunta no tiene texto de orientación.') + (pregunta.ayuda ? '<div class="mt-1">' + escapeHtml(pregunta.ayuda) + '</div>' : '') + '</div>' +
     '</div>';
+    if (Array.isArray(pregunta.cambios)) {
+      html += '<div class="card border-0 shadow-sm p-3 mb-3 pf-wz-mis-cambios"><div class="fw-semibold mb-2"><i class="bi bi-arrow-repeat me-1"></i>Tus cambios</div>' +
+        '<ul class="list-group list-group-flush mb-2" id="wzListaCambios">' +
+        (pregunta.cambios.length ? pregunta.cambios.map(c => '<li class="list-group-item px-0">' + escapeHtml(c.cambio) + ' <span class="text-muted small">· ' + escapeHtml(c.area) + '</span>' + (c.actual ? ' <span class="badge text-bg-warning">Trabajando en este</span>' : '') + '</li>').join('') : '<li class="list-group-item px-0 text-muted small" id="wzSinCambios">Aún no tienes cambios registrados.</li>') +
+        '</ul><div id="wzAgregarCambio"></div></div>';
+    }
     html += '<div class="card border-0 shadow-sm p-3 mb-3">';
     if (pregunta.orientacion) html += '<div class="alert alert-light border mb-3 pf-quiz-orientacion"><i class="bi bi-compass me-1"></i>' + escapeHtml(pregunta.orientacion) + '</div>';
     html += '<h2 class="h5 mb-3">' + escapeHtml(pregunta.enunciado) + '</h2>';
@@ -437,6 +493,13 @@ if ($sesionIdParam) {
       html += '<div class="mt-2"><button type="button" class="btn btn-outline-primary" id="btnRespuestaVoz"><i class="bi bi-mic"></i> Responder hablando</button></div>';
     }
     contenedorEnCurso.innerHTML = html;
+    montarAgregarCambio(document.getElementById('wzAgregarCambio'), nuevo => {
+      document.getElementById('wzSinCambios')?.remove();
+      const li = document.createElement('li');
+      li.className = 'list-group-item px-0';
+      li.innerHTML = escapeHtml(nuevo.cambio) + ' <span class="text-muted small">· ' + escapeHtml(nuevo.area) + '</span>';
+      document.getElementById('wzListaCambios').appendChild(li);
+    });
     precargarRespuesta(pregunta);
 
     const btnPlay = document.getElementById('btnWzPlay');

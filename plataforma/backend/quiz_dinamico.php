@@ -142,6 +142,8 @@ function quiz_dinamico_asegurar_esquema(mysqli $conn): void
         ['quiz_dinamico_preguntas', 'narrar_pregunta', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN narrar_pregunta TINYINT(1) NOT NULL DEFAULT 0 AFTER ia_instrucciones"],
         ['quiz_dinamico_preguntas', 'narracion_texto', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN narracion_texto TEXT DEFAULT NULL AFTER narrar_pregunta"],
         ['quiz_dinamico_preguntas', 'orientar_pregunta', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN orientar_pregunta TINYINT(1) NOT NULL DEFAULT 0 AFTER narracion_texto"],
+        // Muestra al usuario la lista de sus cambios (con «Agregar más cambios») en esta pregunta.
+        ['quiz_dinamico_preguntas', 'mostrar_cambios', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN IF NOT EXISTS mostrar_cambios TINYINT(1) NOT NULL DEFAULT 0"],
         ['quiz_dinamico_preguntas', 'orientacion_texto', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN orientacion_texto TEXT DEFAULT NULL AFTER orientar_pregunta"],
         ['quiz_dinamico_sesiones', 'consentimiento_ia_at', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN consentimiento_ia_at DATETIME DEFAULT NULL AFTER completada_at"],
         ['quiz_dinamico_sesiones', 'es_preview', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN es_preview TINYINT(1) NOT NULL DEFAULT 0 AFTER estado"],

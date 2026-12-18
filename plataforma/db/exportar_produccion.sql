@@ -2373,6 +2373,7 @@ CREATE TABLE IF NOT EXISTS `quiz_dinamico_preguntas` (
   `narracion_texto` text DEFAULT NULL,
   `orientar_pregunta` tinyint(1) NOT NULL DEFAULT 0,
   `orientacion_texto` text DEFAULT NULL,
+  `mostrar_cambios` tinyint(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   KEY `idx_qdp_quiz` (`quiz_id`),
   KEY `idx_qdp_sesion` (`sesion_id`),

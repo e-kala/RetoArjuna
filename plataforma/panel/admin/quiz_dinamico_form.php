@@ -328,7 +328,7 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
     <label class="form-label small mt-3" for="iaMaxPreguntas">Máximo de preguntas creadas o contextualizadas por IA por recorrido</label>
     <input class="form-control" style="max-width:160px" type="number" min="1" max="20" id="iaMaxPreguntas" name="ia_max_preguntas" value="<?=max(1,min(20,(int)($quiz['ia_max_preguntas']??6)))?>">
   </div>
-</div></div></div></div></div><div class="accordion-item"><h2 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#secPreguntas" aria-expanded="false" aria-controls="secPreguntas">Preguntas y ramas</button></h2><div id="secPreguntas" class="accordion-collapse collapse" data-bs-parent="#acordeonWizardConfig"><div class="accordion-body"><div class="row g-3"><?php if(!$bloqueado):?>
+</div></div></div></div></div><div class="accordion-item"><h2 class="accordion-header"><button class="accordion-button<?=$bloqueado?'':' collapsed'?>" type="button" data-bs-toggle="collapse" data-bs-target="#secPreguntas" aria-expanded="<?=$bloqueado?'true':'false'?>" aria-controls="secPreguntas">Preguntas y ramas<?=$bloqueado?' <span class="badge text-bg-secondary ms-2">'.count($preguntas).' · solo lectura</span>':''?></button></h2><div id="secPreguntas" class="accordion-collapse collapse<?=$bloqueado?' show':''?>" data-bs-parent="#acordeonWizardConfig"><div class="accordion-body"><div class="row g-3"><?php if(!$bloqueado):?>
 <div class="col-12">
   <div class="d-flex justify-content-between align-items-center">
     <h2 class="h5 mb-0">Preguntas</h2>
@@ -344,16 +344,42 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
 <?php else: ?>
   <input type="hidden" name="pregunta_inicial_temp_id" value="<?=htmlspecialchars($preguntaInicialActual)?>">
   <div class="col-12">
-    <h2 class="h5">Ajustes por pregunta</h2>
-    <?php foreach($preguntas as $p): ?>
+    <h2 class="h5">Preguntas y ramas (solo lectura)</h2>
+    <p class="form-text mt-0">Esta es la estructura con la que se han hecho las sesiones. Las preguntas, opciones y rutas no se editan aquí: para cambiarlas, clona el Wizard. Sí puedes ajustar la IA y la lista de cambios de cada pregunta.</p>
+    <?php
+      $numPregunta = []; foreach ($preguntas as $i => $pp) $numPregunta[(int) $pp['id']] = $i + 1;
+      $tiposEtiqueta = ['opcion_unica' => 'Opción única', 'opcion_multiple' => 'Opción múltiple', 'lista' => 'Lista', 'texto_corto' => 'Texto corto', 'texto_libre' => 'Texto libre', 'numero' => 'Número', 'fecha' => 'Fecha'];
+      $destino = static function ($sigId) use ($numPregunta): string {
+          $sigId = (int) $sigId;
+          if (!$sigId) return 'Termina el Wizard';
+          return isset($numPregunta[$sigId]) ? 'Pregunta ' . $numPregunta[$sigId] : 'Pregunta #' . $sigId;
+      };
+    ?>
+    <?php foreach($preguntas as $i => $p): ?>
       <div class="card p-3 mb-3">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+          <span class="badge text-bg-dark">Pregunta <?= $i + 1 ?></span>
+          <span class="badge text-bg-light border"><?= htmlspecialchars($tiposEtiqueta[$p['tipo']] ?? $p['tipo']) ?></span>
+          <?php if ((string) $p['id'] === $preguntaInicialActual): ?><span class="badge text-bg-warning">Inicial</span><?php endif; ?>
+          <?php if ((int) $p['id'] === (int) ($quiz['pregunta_para_que_id'] ?? 0)): ?><span class="badge text-bg-info">Para qué</span><?php endif; ?>
+        </div>
+        <div class="fw-semibold"><?= nl2br(htmlspecialchars((string) $p['enunciado'])) ?></div>
+        <?php if (trim((string) ($p['ayuda'] ?? '')) !== ''): ?><div class="small text-muted mt-1"><?= nl2br(htmlspecialchars((string) $p['ayuda'])) ?></div><?php endif; ?>
+        <?php if (!empty($p['opciones'])): ?>
+          <ul class="list-group list-group-flush small my-2">
+            <?php foreach ($p['opciones'] as $op): ?>
+              <li class="list-group-item px-0 d-flex justify-content-between gap-2"><span><?= htmlspecialchars((string) $op['texto']) ?></span><?php if (in_array($p['tipo'], $tiposRamaPorOpcion, true)): ?><span class="text-muted text-nowrap">→ <?= htmlspecialchars($destino($op['siguiente_pregunta_id'])) ?></span><?php endif; ?></li>
+            <?php endforeach; ?>
+          </ul>
+        <?php endif; ?>
+        <?php if (!in_array($p['tipo'], $tiposRamaPorOpcion, true)): ?><div class="small text-muted mb-2">Siguiente: <?= htmlspecialchars($destino($p['siguiente_pregunta_id'])) ?></div><?php endif; ?>
+        <hr class="my-2">
         <input type="hidden" name="pregunta_existente_id[]" value="<?=(int)$p['id']?>">
         <input type="hidden" class="ia-adaptativa-valor" name="pregunta_existente_ia_adaptativa[]" value="<?=(int)($p['ia_adaptativa']??0)?>">
         <div class="form-check form-switch mb-2">
           <input class="form-check-input ia-adaptativa-check" type="checkbox" <?=(int)($p['ia_adaptativa']??0)===1?'checked':''?>>
           <label class="form-check-label fw-semibold">Evaluar esta respuesta con IA</label>
         </div>
-        <div class="small text-muted mb-2"><?=htmlspecialchars((string)$p['enunciado'])?></div>
         <label class="form-label small">Instrucciones específicas para crear la siguiente pregunta</label>
         <textarea class="form-control" rows="2" name="pregunta_existente_ia_instrucciones[]" placeholder="Qué debe identificar o preguntar después, dentro de las reglas generales."><?=htmlspecialchars((string)($p['ia_instrucciones']??''))?></textarea>
         <input type="hidden" class="mostrar-cambios-valor" name="pregunta_existente_mostrar_cambios[]" value="<?=(int)($p['mostrar_cambios']??0)?>">

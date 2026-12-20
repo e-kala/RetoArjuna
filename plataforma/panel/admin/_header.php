@@ -24,6 +24,61 @@ if (function_exists('notificaciones_programadas_procesar_pendientes')) {
 // cualquier script que no esté en el catálogo (formularios, endpoints AJAX).
 require_once __DIR__ . '/_herramientas.php';
 ra_admin_herramienta_registrar_visita($conn, (int) $_SESSION['usuario_perfil_id'], basename($_SERVER['SCRIPT_NAME']));
+
+// Botón ← de la cabecera: regresa al nivel anterior (formulario → su listado,
+// lecciones → curso/evento…), no siempre a la raíz del panel. Una página puede
+// fijar $adminVolverUrl antes de incluir este header para decidirlo ella.
+if (!function_exists('ra_admin_volver_url')) {
+    function ra_admin_volver_url(mysqli $conn, string $script): string
+    {
+        $g = static fn(string $k): string => (string) ($_GET[$k] ?? '');
+        $gi = static fn(string $k): int => (int) ($_GET[$k] ?? 0);
+        $fijos = [
+            'actividad_form' => 'actividades.php', 'cupon_form' => 'cupones.php',
+            'email_campana_form' => 'email_campanas.php', 'evento_inscritos' => 'eventos.php',
+            'foro_categoria_form' => 'foro.php', 'grupo_form' => 'grupos.php',
+            'landing_form' => 'landing_pages.php', 'membresia_form' => 'membresias.php',
+            'navbar_link_form' => 'navbar_links.php', 'noticia_form' => 'noticias.php',
+            'notificacion_difusion_form' => 'notificaciones_config.php', 'pagos_usuario' => 'pagos.php',
+            'producto_form' => 'productos.php', 'promocion_form' => 'promociones.php',
+            'quiz_dinamico_form' => 'quiz_dinamico.php', 'wizard_funciones' => 'quiz_dinamico.php',
+            'ruta_form' => 'rutas.php', 'usuario_form' => 'usuarios.php',
+            'usuario_ver' => 'usuarios.php', 'cuenta_prueba' => 'usuarios.php',
+        ];
+        if (isset($fijos[$script])) {
+            return $fijos[$script];
+        }
+        switch ($script) {
+            case 'contenido_form':
+                return $g('tipo') === 'evento' ? 'eventos.php' : 'cursos.php';
+            case 'compradores':
+                return $g('clase') === 'producto' ? 'productos.php' : 'cursos.php';
+            case 'kit_promotor':
+                $t = $g('tipo') !== '' ? $g('tipo') : 'evento';
+                return ['curso' => 'cursos.php', 'producto' => 'productos.php'][$t] ?? 'eventos.php';
+            case 'lecciones':
+                return $gi('evento_id') > 0 ? 'eventos.php' : 'cursos.php';
+            case 'leccion_form':
+                if ($gi('evento_id') > 0) return 'lecciones.php?evento_id=' . $gi('evento_id');
+                if ($gi('curso_id') > 0) return 'lecciones.php?curso_id=' . $gi('curso_id');
+                return 'cursos.php';
+            case 'quiz_form':
+                $s = $conn->prepare('SELECT curso_id, evento_id FROM lecciones WHERE id = ?');
+                $lid = $gi('leccion_id');
+                $s->bind_param('i', $lid);
+                $s->execute();
+                $l = $s->get_result()->fetch_assoc();
+                $s->close();
+                if (!$l) return 'cursos.php';
+                return 'leccion_form.php?id=' . $lid . ((int) $l['evento_id'] > 0
+                    ? '&evento_id=' . (int) $l['evento_id'] : '&curso_id=' . (int) $l['curso_id']);
+            case 'wizard_voz_spike':
+                return $gi('quiz') > 0 ? 'quiz_dinamico_form.php?id=' . $gi('quiz') : 'quiz_dinamico.php';
+        }
+        return '../index.php';
+    }
+}
+$adminVolverUrl = $adminVolverUrl ?? ra_admin_volver_url($conn, basename($_SERVER['SCRIPT_NAME'], '.php'));
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -76,7 +131,7 @@ ra_admin_herramienta_registrar_visita($conn, (int) $_SESSION['usuario_perfil_id'
 
   <div class="container-fluid ra-admin-shell">
     <div class="ra-admin-page-header">
-      <a href="../index.php" class="ra-admin-back" aria-label="Volver al panel de administración"><i class="bi bi-arrow-left"></i></a>
+      <a href="<?= htmlspecialchars($adminVolverUrl) ?>" class="ra-admin-back" aria-label="Regresar" title="Regresar"><i class="bi bi-arrow-left"></i></a>
       <div>
         <span>Administración</span>
         <strong><?= htmlspecialchars($pageTitle ?? '') ?></strong>

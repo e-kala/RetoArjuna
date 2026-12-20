@@ -50,7 +50,7 @@ $opcionIds = is_array($opcionIds) ? array_values(array_unique(array_filter(array
 $texto = isset($_POST['texto_respuesta']) ? trim((string) $_POST['texto_respuesta']) : null;
 $usuarioId = (int) $_SESSION['usuario_perfil_id'];
 
-$stmt = $conn->prepare("SELECT s.id,s.quiz_id,s.es_preview,s.proceso_id,s.pregunta_actual_id,p.tipo,q.pregunta_para_que_id
+$stmt = $conn->prepare("SELECT s.id,s.quiz_id,s.es_preview,s.proceso_id,s.pregunta_actual_id,s.ia_estado,p.tipo,q.pregunta_para_que_id
     FROM quiz_dinamico_sesiones s JOIN quiz_dinamico_preguntas p ON p.id=s.pregunta_actual_id
     JOIN quiz_dinamico q ON q.id=s.quiz_id WHERE s.id=? AND s.usuario_id=? AND s.estado='en_progreso'");
 $stmt->bind_param('ii', $sesionId, $usuarioId);
@@ -97,7 +97,9 @@ if (in_array($tipo, ['opcion_unica','lista'], true)) {
 $textoNormalizado = $texto !== '' ? $texto : null;
 // Ruta del preset «para qué» (sin IA). Un cambio elegido por el menú general
 // o recibido como contexto de una cadena sigue la ruta normal (con o sin IA).
-if (empty($sesion['es_preview']) && !empty($sesion['pregunta_para_que_id'])) {
+// Con IA (sesión iniciada con la IA activa) el «para qué» también sigue la ruta
+// normal y se confirma al terminar como operación pendiente (wizard_cadenas.php).
+if (empty($sesion['es_preview']) && !empty($sesion['pregunta_para_que_id']) && ($sesion['ia_estado'] ?? 'no_aplica') === 'no_aplica') {
     if (!quiz_dinamico_acceso_cambio($conn, (int) $sesion['quiz_id'], current_user())) {
         http_response_code(403);
         echo json_encode(['success' => false, 'message' => 'Ya no tienes acceso a este Wizard.']);

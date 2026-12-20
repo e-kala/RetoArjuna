@@ -178,7 +178,7 @@ if ($sesionIdParam) {
           <?php endforeach; ?>
         </ul>
       </div>
-    <?php elseif (!$esVistaPrevia && ($detalle['ia_estado'] ?? '') === 'completada' && empty($detalle['para_que_guardado'])): ?>
+    <?php elseif (!$esVistaPrevia && ($detalle['ia_estado'] ?? '') === 'completada' && empty($detalle['para_que_guardado']) && !wizard_operacion_propuesta($conn, $detalle)): ?>
       <div class="alert alert-light border small">
         En tus respuestas no identificamos un cambio concreto para guardar en Mi proceso. Puedes <a href="<?= htmlspecialchars(BASE_URL) ?>/panel/dashboard.php?action=mis_quizzes"<?= $mpDestino ?>>añadirlo tú en Mi proceso</a> o usar «Editar mis respuestas» para precisarlo.
       </div>
@@ -587,40 +587,53 @@ if ($sesionIdParam) {
 
   // «Tus cambios»: cada cambio se puede elegir como el cambio con el que se
   // trabaja este Wizard (proceso_id de la sesión).
-  function itemCambio(c){
-    return '<button type="button" class="list-group-item list-group-item-action d-flex align-items-start gap-2' + (c.actual ? ' list-group-item-warning' : '') + '" data-cambio-id="' + Number(c.id) + '" aria-pressed="' + (c.actual ? 'true' : 'false') + '">' +
-      '<i class="bi ' + (c.actual ? 'bi-check-circle-fill text-warning' : 'bi-circle text-muted') + ' mt-1" aria-hidden="true"></i>' +
-      '<span class="flex-grow-1">' + escapeHtml(c.cambio) + ' <span class="text-muted small">· ' + escapeHtml(c.area) + '</span>' +
-      (c.actual ? ' <span class="badge text-bg-warning">Trabajando en este</span>' : '') + '</span></button>';
+  // «Tus cambios» en una pregunta: el mismo desplegable que el selector de
+  // inicio; el cambio elegido queda como el cambio con el que se trabaja
+  // este Wizard (proceso_id de la sesión).
+  function opcionCambio(c){
+    return '<option value="' + Number(c.id) + '" data-cambio="' + escapeHtml(c.cambio).replace(/"/g, '&quot;') + '" data-area="' + escapeHtml(c.area).replace(/"/g, '&quot;') + '"' + (c.actual ? ' selected' : '') + '>' + escapeHtml(c.cambio + ' · ' + c.area) + '</option>';
   }
 
-  function elegirCambioSesion(sesionId, cambioId){
-    const lista = document.getElementById('wzListaCambios');
+  function elegirCambioSesion(sesionId, cambioId, alFallar){
+    const sel = document.getElementById('wzSelCambio');
     const aviso = document.getElementById('wzCambioAviso');
-    if (!lista || !cambioId) return;
-    lista.querySelectorAll('[data-cambio-id]').forEach(b => { b.disabled = true; });
-    const mostrar = (txt, ok) => { if (!aviso) return; aviso.textContent = txt; aviso.className = 'small mb-2 ' + (ok ? 'text-success' : 'text-danger'); };
+    if (!sel || !cambioId) return;
+    sel.disabled = true;
+    const mostrar = (txt, ok) => { if (!aviso) return; aviso.textContent = txt; aviso.className = 'small mt-2 ' + (ok ? 'text-success' : 'text-danger'); };
     fetch('backend/quiz_dinamico_elegir_cambio.php', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ sesion_id: sesionId, cambio_id: cambioId, csrf_token: CSRF_TOKEN }),
     }).then(r => r.json()).then(d => {
-      if (!d.success) { mostrar(d.message || 'No se pudo elegir el cambio.', false); return; }
+      if (!d.success) { mostrar(d.message || 'No se pudo elegir el cambio.', false); if (alFallar) alFallar(); return; }
       CAMBIO_ID = Number(d.cambio_id) || CAMBIO_ID;
-      let elegido = null;
-      lista.querySelectorAll('[data-cambio-id]').forEach(b => {
-        const c = { id: b.dataset.cambioId, actual: Number(b.dataset.cambioId) === cambioId,
-          cambio: b.querySelector('.flex-grow-1').firstChild.textContent.trim(), area: (b.querySelector('.text-muted.small')?.textContent || '').replace(/^·\s*/, '') };
-        if (c.actual) elegido = c;
-        b.outerHTML = itemCambio(c);
-      });
-      pintarFocoCambio(elegido);
+      const op = sel.querySelector('option[value="' + cambioId + '"]');
+      pintarFocoCambio(op ? { id: cambioId, cambio: op.dataset.cambio, area: op.dataset.area } : null);
       if (!ES_EMBEBIDO && REQUIERE_CAMBIO) {
         const u = new URL(location.href); u.searchParams.set('cambio', CAMBIO_ID); history.replaceState(null, '', u);
       }
       mostrar(d.message, true);
-    }).catch(() => mostrar('No se pudo elegir el cambio. Revisa tu conexión e inténtalo de nuevo.', false))
-      .finally(() => lista.querySelectorAll('[data-cambio-id]').forEach(b => { b.disabled = false; }));
+    }).catch(() => { mostrar('No se pudo elegir el cambio. Revisa tu conexión e inténtalo de nuevo.', false); if (alFallar) alFallar(); })
+      .finally(() => { sel.disabled = false; });
+  }
+
+  function montarSelectorCambiosPregunta(sesionId){
+    const sel = document.getElementById('wzSelCambio');
+    if (!sel) return;
+    let previo = sel.value;
+    const agregar = montarAgregarCambio(document.getElementById('wzAgregarCambio'), nuevo => {
+      sel.querySelector('option[value=""]').textContent = 'Selecciona uno de tus cambios activos';
+      sel.querySelector('option[value="__nuevo"]').insertAdjacentHTML('beforebegin', opcionCambio(nuevo));
+      sel.value = String(nuevo.id);
+      sel.dispatchEvent(new Event('change'));
+    }, { sinBoton: true, alCancelar: () => { sel.value = previo; } });
+    sel.addEventListener('change', () => {
+      if (sel.value === '__nuevo') { agregar?.abrir(); return; }
+      if (!sel.value) { sel.value = previo; return; }
+      const elegido = sel.value;
+      elegirCambioSesion(sesionId, Number(elegido), () => { sel.value = previo; });
+      previo = elegido;
+    });
   }
 
   // Barra fija «Trabajando en: …» con el cambio elegido (o null si no hay).
@@ -681,11 +694,15 @@ if ($sesionIdParam) {
       '<div class="small text-muted mt-2 d-none" id="wzTextoCompleto">' + (pregunta.orientacion ? escapeHtml(pregunta.orientacion) : 'Esta pregunta no tiene texto de orientación.') + (pregunta.ayuda ? '<div class="mt-1">' + escapeHtml(pregunta.ayuda) + '</div>' : '') + '</div>' +
     '</div>';
     if (Array.isArray(pregunta.cambios)) {
-      html += '<div class="card border-0 shadow-sm p-3 mb-3 pf-wz-mis-cambios"><div class="fw-semibold mb-1"><i class="bi bi-arrow-repeat me-1"></i>Tus cambios</div>' +
-        '<div class="small text-muted mb-2">Toca el cambio con el que quieres trabajar en este Wizard.</div>' +
-        '<div class="list-group mb-2" id="wzListaCambios">' +
-        (pregunta.cambios.length ? pregunta.cambios.map(itemCambio).join('') : '<div class="list-group-item text-muted small" id="wzSinCambios">Aún no tienes cambios registrados.</div>') +
-        '</div><div class="small d-none" id="wzCambioAviso" role="status"></div><div id="wzAgregarCambio"></div></div>';
+      const hayActual = pregunta.cambios.some(c => c.actual);
+      html += '<div class="card border-0 shadow-sm p-3 mb-3 pf-wz-mis-cambios">' +
+        '<label class="form-label fw-semibold" for="wzSelCambio">¿Con qué cambio quieres continuar?</label>' +
+        '<select class="form-select" id="wzSelCambio">' +
+        '<option value=""' + (hayActual ? '' : ' selected') + '>' + (pregunta.cambios.length ? 'Selecciona uno de tus cambios activos' : 'Aún no tienes cambios activos: elige «Otro»') + '</option>' +
+        pregunta.cambios.map(opcionCambio).join('') +
+        '<option value="__nuevo">Otro: crear un cambio nuevo…</option></select>' +
+        '<div class="form-text">Este Wizard se trabajará con el cambio que elijas.</div>' +
+        '<div class="small d-none" id="wzCambioAviso" role="status"></div><div class="mt-2" id="wzAgregarCambio"></div></div>';
     }
     html += '<div class="card border-0 shadow-sm p-3 mb-3">';
     if (pregunta.orientacion) html += '<div class="alert alert-light border mb-3 pf-quiz-orientacion"><i class="bi bi-compass me-1"></i>' + escapeHtml(pregunta.orientacion) + '</div>';
@@ -728,14 +745,7 @@ if ($sesionIdParam) {
       html += '<div class="mt-2"><button type="button" class="btn btn-outline-primary" id="btnRespuestaVoz"><i class="bi bi-mic"></i> Responder hablando</button></div>';
     }
     contenedorEnCurso.innerHTML = html;
-    montarAgregarCambio(document.getElementById('wzAgregarCambio'), nuevo => {
-      document.getElementById('wzSinCambios')?.remove();
-      document.getElementById('wzListaCambios').insertAdjacentHTML('beforeend', itemCambio(nuevo));
-    });
-    document.getElementById('wzListaCambios')?.addEventListener('click', ev => {
-      const btn = ev.target.closest('[data-cambio-id]');
-      if (btn) elegirCambioSesion(sesionId, Number(btn.dataset.cambioId));
-    });
+    montarSelectorCambiosPregunta(sesionId);
     precargarRespuesta(pregunta);
     pintarFocoCambio(pregunta.cambio_actual || null);
 

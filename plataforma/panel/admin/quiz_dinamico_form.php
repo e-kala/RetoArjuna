@@ -44,7 +44,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'confi
     if (in_array($op, ['para_que', 'asociar_accion', 'agregar_accion'], true) && $menuCambio === 'ninguno') $menuCambio = $op === 'para_que' ? 'permitir_nuevo' : 'existente';
     if ($cfgBloq) $error = 'La configuración está protegida porque el Wizard ya tiene sesiones. Clónalo para cambiarla.';
     elseif ($op === 'para_que' && !$pregOrigen) $error = 'El para qué necesita una pregunta de texto de este Wizard.';
-    elseif ($op === 'para_que' && !empty($quiz['ia_activa'])) $error = 'El para qué necesita un recorrido con la IA desactivada.';
     elseif (in_array($op, ['agregar_accion', 'crear_cambio'], true) && !$pregOrigen) $error = 'Elige la pregunta de texto cuyo contenido se guardará.';
     elseif ($op === 'asociar_accion' && $menuAcc === 'ninguno') $error = 'Para relacionar el resultado con una acción, activa el menú de acciones del cambio.';
     elseif ($op === 'crear_cambio' && $menuArea === 'ninguno') $menuArea = 'al_crear';
@@ -62,7 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'confi
 } elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'vincular_para_que') {
     $pregunta = (int) ($_POST['pregunta_para_que_id'] ?? 0) ?: null;
     $elegible = !$pregunta;
-    if ($pregunta && $id && empty($quiz['ia_activa'])) {
+    if ($pregunta && $id) {
         $stmt = $conn->prepare("SELECT 1 FROM quiz_dinamico_preguntas WHERE id=? AND quiz_id=?
             AND sesion_id IS NULL AND tipo IN ('texto_corto','texto_libre')");
         $stmt->bind_param('ii', $pregunta, $id);
@@ -71,7 +70,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'confi
         $stmt->close();
     }
     if (!$id || !$elegible) {
-        $error = 'El para qué necesita una pregunta de texto de este Wizard y un recorrido con la IA desactivada.';
+        $error = 'El para qué necesita una pregunta de texto de este Wizard.';
     } else {
         $stmt = $conn->prepare('UPDATE quiz_dinamico SET pregunta_para_que_id=? WHERE id=?');
         $stmt->bind_param('ii', $pregunta, $id);
@@ -90,9 +89,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'confi
     $iaReglas=trim((string)($_POST['ia_reglas']??''));
     $iaMaxPreguntas=max(1,min(20,(int)($_POST['ia_max_preguntas']??6)));
 
-    if ($iaActiva && !empty($quiz['pregunta_para_que_id'])) {
-        $error = 'Quita primero la vinculación con Mi proceso para activar la IA en este Wizard.';
-    } elseif($titulo===''){
+    if($titulo===''){
         $error='El título es obligatorio.';
     } else {
         $conn->begin_transaction();
@@ -421,7 +418,7 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
       <select class="form-select" name="operacion_pregunta_id"<?= ($cfgBloq || $opFija) ? ' disabled' : '' ?>><option value="">Sin pregunta de origen</option><?php foreach ($preguntasTexto as $pt): ?><option value="<?= (int) $pt['id'] ?>"<?= (int) $pt['id'] === $pregOrigen ? ' selected' : '' ?>><?= htmlspecialchars(mb_strimwidth($pt['enunciado'], 0, 90, '…')) ?></option><?php endforeach; ?></select>
       <div class="form-text">Respuesta de texto que se guarda (para qué, acción nueva o cambio nuevo).</div></div>
   </div>
-  <p class="form-text mb-0">Toda escritura se muestra a la persona y se guarda solo si la confirma. «Para qué» requiere la IA desactivada; las demás operaciones funcionan con o sin IA.</p>
+  <p class="form-text mb-0">Toda escritura se muestra a la persona y se guarda solo si la confirma. Todas las operaciones funcionan con o sin IA; con IA, el «para qué» se confirma al terminar el recorrido.</p>
   <div class="fw-semibold mt-3">3 · Objetivo y validación del aprendizaje</div>
   <div class="row g-2 mt-1">
     <div class="col-md-6"><label class="form-label small">Objetivo pedagógico</label><textarea class="form-control" rows="2" name="objetivo_pedagogico"<?= $cfgBloq ? ' disabled' : '' ?>><?= htmlspecialchars((string) ($quiz['objetivo_pedagogico'] ?? '')) ?></textarea></div>

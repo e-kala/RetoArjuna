@@ -346,9 +346,11 @@ function wizard_operacion_propuesta(mysqli $conn, array $sesion): ?array
 {
     $cfg = json_decode((string) ($sesion['config_json'] ?? ''), true) ?: [];
     $op = $cfg['operacion'] ?? 'contexto';
-    if (($sesion['operacion_estado'] ?? '') !== 'pendiente' || !in_array($op, ['asociar_accion', 'agregar_accion', 'crear_cambio'], true)) return null;
+    if (($sesion['operacion_estado'] ?? '') !== 'pendiente' || !in_array($op, ['asociar_accion', 'agregar_accion', 'crear_cambio', 'para_que'], true)) return null;
     $usuarioId = (int) $sesion['usuario_id'];
     $valor = '';
+    // El «para qué» toma la respuesta de su pregunta (la de la sesión).
+    if ($op === 'para_que') $cfg['operacion_pregunta_id'] = (int) ($sesion['pregunta_para_que_id'] ?? 0) ?: (int) ($cfg['pregunta_para_que_id'] ?? 0);
     if (!empty($cfg['operacion_pregunta_id'])) {
         $s = $conn->prepare('SELECT r.id, COALESCE(NULLIF(r.texto_respuesta,\'\'), o.texto) AS valor FROM quiz_dinamico_respuestas r LEFT JOIN quiz_dinamico_opciones o ON o.id=r.opcion_id WHERE r.sesion_id=? AND r.pregunta_id=? ORDER BY r.id DESC LIMIT 1');
         $s->bind_param('ii', $sesion['id'], $cfg['operacion_pregunta_id']);
@@ -372,6 +374,10 @@ function wizard_operacion_propuesta(mysqli $conn, array $sesion): ?array
         if (!$accion) return null;
         return $base + ['texto' => 'Relacionar el resultado de este recorrido con tu acción «' . $accion['descripcion'] . '».'];
     }
+    if ($op === 'para_que') {
+        if (!$cambio || $valor === '') return null;
+        return $base + ['texto' => 'Guardar «' . mb_strimwidth($valor, 0, 300, '…') . '» como el para qué de tu cambio «' . $cambio['cambio'] . '».'];
+    }
     if ($op === 'agregar_accion') {
         if (!$cambio || $valor === '') return null;
         return $base + ['texto' => 'Agregar la acción «' . mb_strimwidth($valor, 0, 300, '…') . '» a tu cambio «' . $cambio['cambio'] . '».'];
@@ -392,7 +398,10 @@ function wizard_sesion_al_completar(mysqli $conn, int $sesionId): void
     $s->close();
     if (!$ses || (int) $ses['es_preview'] === 1) return;
     $cfg = json_decode((string) ($ses['config_json'] ?? ''), true) ?: [];
-    if (in_array($cfg['operacion'] ?? '', ['asociar_accion', 'agregar_accion', 'crear_cambio'], true) && $ses['operacion_estado'] === 'no_aplica') {
+    // «Para qué» con IA: no pasó por la ruta del preset, se confirma al terminar.
+    $paraQueConIa = ($cfg['operacion'] ?? '') === 'para_que' && ($ses['ia_estado'] ?? 'no_aplica') !== 'no_aplica'
+        && !empty($ses['proceso_id']) && !empty($ses['pregunta_para_que_id']);
+    if (($paraQueConIa || in_array($cfg['operacion'] ?? '', ['asociar_accion', 'agregar_accion', 'crear_cambio'], true)) && $ses['operacion_estado'] === 'no_aplica') {
         $conn->query("UPDATE quiz_dinamico_sesiones SET operacion_estado='pendiente' WHERE id=" . (int) $sesionId);
     }
     wizard_cadena_sincronizar($conn, $sesionId);

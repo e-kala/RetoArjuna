@@ -45,7 +45,18 @@ try {
     $accionId = $propuesta['accion']['id'] ?? null;
     $respuestaId = $propuesta['respuesta_id'];
     $aporte = 'progreso';
-    if ($propuesta['tipo'] === 'agregar_accion') {
+    $origen = hash('sha256', 'wizard-operacion:' . $sesionId . ':' . $propuesta['tipo']);
+    if ($propuesta['tipo'] === 'para_que') {
+        // Misma escritura y fuente que la ruta del preset (quiz_dinamico_responder_cambio).
+        $s = $conn->prepare('SELECT titulo FROM quiz_dinamico WHERE id=?');
+        $s->bind_param('i', $sesion['quiz_id']);
+        $s->execute();
+        $tituloQuiz = (string) ($s->get_result()->fetch_row()[0] ?? 'Wizard');
+        $s->close();
+        wizard_procesos_confirmar_para_que($conn, (int) $procesoId, $usuarioId, $propuesta['valor'], $tituloQuiz, $sesionId, null);
+        $aporte = 'motivacion';
+        $origen = hash('sha256', 'wizard-para-que:' . $sesionId . ':' . $procesoId);
+    } elseif ($propuesta['tipo'] === 'agregar_accion') {
         $desc = mb_substr($propuesta['valor'], 0, 700);
         $s = $conn->prepare("INSERT INTO usuario_wizard_acciones(proceso_id,descripcion,estado,efectividad,tipo) VALUES(?,?,'en_consideracion','sin_evaluar','tarea')");
         $s->bind_param('is', $procesoId, $desc);
@@ -70,7 +81,6 @@ try {
         wizard_procesos_registrar($conn, $procesoId, $usuarioId, 'Cambio creado desde un Wizard (confirmado).');
         $aporte = 'cambio';
     }
-    $origen = hash('sha256', 'wizard-operacion:' . $sesionId . ':' . $propuesta['tipo']);
     $s = $conn->prepare('INSERT IGNORE INTO usuario_wizard_fuentes(proceso_id,accion_id,sesion_id,respuesta_id,aporte,origen_clave) VALUES (?,?,?,?,?,?)');
     $s->bind_param('iiiiss', $procesoId, $accionId, $sesionId, $respuestaId, $aporte, $origen);
     $s->execute();

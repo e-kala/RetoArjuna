@@ -30,8 +30,9 @@ try {
 
     $cambio = quiz_dinamico_cambio_propio($conn, $usuarioId, $cambioId);
     if (!$cambio) throw new DomainException('Este cambio no está disponible en tu Mi proceso.');
-    // Con un cambio ligado, cada pregunta exige acceso a la lección/sesión del Wizard.
-    if (!quiz_dinamico_acceso_cambio($conn, (int) $sesion['quiz_id'], current_user())) {
+    // Con un cambio ligado, cada pregunta exige acceso a la lección/sesión del
+    // Wizard; la vista previa (solo admins) funciona aunque no esté publicado.
+    if (empty($sesion['es_preview']) && !quiz_dinamico_acceso_cambio($conn, (int) $sesion['quiz_id'], current_user())) {
         throw new DomainException('Para ligar un cambio necesitas acceso a la lección o sesión de este Wizard.');
     }
 

@@ -15,7 +15,7 @@ $sesionId = (int) ($_GET['sesion_id'] ?? 0);
 $preguntaId = (int) ($_GET['pregunta_id'] ?? 0);
 $usuarioId = (int) $_SESSION['usuario_perfil_id'];
 
-$stmt = $conn->prepare("SELECT quiz_id,pregunta_actual_id,ia_paso_pendiente_json,proceso_id,pregunta_para_que_id,sesion_base_id FROM quiz_dinamico_sesiones WHERE id = ? AND usuario_id = ? AND estado='en_progreso'");
+$stmt = $conn->prepare("SELECT quiz_id,es_preview,pregunta_actual_id,ia_paso_pendiente_json,proceso_id,pregunta_para_que_id,sesion_base_id FROM quiz_dinamico_sesiones WHERE id = ? AND usuario_id = ? AND estado='en_progreso'");
 $stmt->bind_param('ii', $sesionId, $usuarioId);
 $stmt->execute();
 $sesion = $stmt->get_result()->fetch_assoc();
@@ -31,7 +31,8 @@ if ((int)$sesion['pregunta_actual_id'] !== $preguntaId) {
 $valorInicial = null;
 if (!empty($sesion['proceso_id'])) {
     $cambio = quiz_dinamico_cambio_propio($conn, $usuarioId, (int) $sesion['proceso_id']);
-    if (!$cambio || !quiz_dinamico_acceso_cambio($conn, (int) $sesion['quiz_id'], current_user())) {
+    // La vista previa (solo admins) también funciona con Wizards sin publicar.
+    if (!$cambio || (empty($sesion['es_preview']) && !quiz_dinamico_acceso_cambio($conn, (int) $sesion['quiz_id'], current_user()))) {
         http_response_code(403);
         echo json_encode(['success' => false, 'message' => 'Este cambio o Wizard ya no está disponible.']);
         exit;

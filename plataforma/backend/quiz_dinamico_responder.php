@@ -64,6 +64,15 @@ if (!$sesion || (int) $sesion['pregunta_actual_id'] !== $preguntaId) {
 }
 
 $tipo = (string)$sesion['tipo'];
+// Pregunta de opciones sin opciones (mal configurada): se responde como texto
+// para que la persona pueda seguir (igual que la muestra la página).
+if (in_array($tipo, ['opcion_unica','lista','opcion_multiple'], true)) {
+    $stmtOp = $conn->prepare('SELECT 1 FROM quiz_dinamico_opciones WHERE pregunta_id=? LIMIT 1');
+    $stmtOp->bind_param('i', $preguntaId);
+    $stmtOp->execute();
+    if (!$stmtOp->get_result()->fetch_row()) $tipo = 'texto_corto';
+    $stmtOp->close();
+}
 if (in_array($tipo, ['opcion_unica','lista'], true)) {
     if ($opcionId === null || quiz_dinamico_valor_respuesta($conn, $preguntaId, $opcionId, null) === '') {
         echo json_encode(['success' => false, 'message' => 'Selecciona una opción antes de continuar.']); exit;

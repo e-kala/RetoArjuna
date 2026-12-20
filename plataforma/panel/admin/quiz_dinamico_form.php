@@ -222,6 +222,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'confi
                 if($errorGrafo!==null){
                     throw new RuntimeException($errorGrafo);
                 }
+                // Una pregunta de opciones sin opciones deja a la persona sin cómo
+                // avanzar. El autoguardado no la bloquea (se están escribiendo).
+                if(!$esAutosave){
+                    foreach($preguntasGuardadas as $n=>$pg){
+                        if(in_array($pg['tipo'],$tiposConOpciones,true)&&empty($pg['opciones'])){
+                            throw new RuntimeException('La pregunta '.($n+1).' («'.mb_strimwidth((string)$pg['enunciado'],0,60,'…').'») es de opciones pero no tiene ninguna: agrégale opciones o cámbiala a texto.');
+                        }
+                    }
+                }
             } else {
                 // Con historial existente no se reescribe el grafo, pero el
                 // admin sí puede activar y afinar la orientación de cada paso.
@@ -258,6 +267,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'confi
 }
 
 $preguntas = $id ? quiz_dinamico_preguntas($conn, $id) : [];
+$preguntasSinOpciones = [];
+foreach ($preguntas as $n => $pg) if (in_array($pg['tipo'], $tiposConOpciones, true) && empty($pg['opciones'])) $preguntasSinOpciones[] = $n + 1;
 // El JS trabaja con temp_id estables: para preguntas ya existentes se usa
 // su id real (como string) como temp_id, así los selects de "siguiente
 // pregunta" funcionan igual para preguntas nuevas y existentes.
@@ -299,6 +310,7 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
 <?php if($bloqueado):?><div class="alert alert-warning">Este Wizard ya tiene sesiones registradas: su estructura y rutas quedan bloqueadas para proteger el historial. Sí puedes activar la orientación con IA y ajustar sus reglas por pregunta. Para cambiar preguntas, rutas o su función, <strong>clónalo</strong> (ID nuevo); las sesiones existentes conservan este ID y versión.</div><?php endif;?>
 
 <form method="post" data-ajax-form class="row g-3" id="formQuiz"><?=csrf_field()?><input type="hidden" name="id" value="<?=$id?>">
+<?php if ($preguntasSinOpciones): ?><div class="col-12"><div class="alert alert-warning mb-0"><i class="bi bi-exclamation-triangle me-1"></i><?= count($preguntasSinOpciones) === 1 ? 'La pregunta ' . $preguntasSinOpciones[0] . ' es' : 'Las preguntas ' . implode(', ', $preguntasSinOpciones) . ' son' ?> de opciones pero no <?= count($preguntasSinOpciones) === 1 ? 'tiene' : 'tienen' ?> ninguna. Mientras tanto, la persona la responde escribiendo un texto.<?= $bloqueado ? ' Como el Wizard ya tiene sesiones, para agregarle opciones hay que clonarlo.' : ' Agrégale opciones o cámbiala a texto.' ?></div></div><?php endif; ?>
 <div class="col-12"><div class="accordion" id="acordeonWizardConfig"><div class="accordion-item"><h2 class="accordion-header"><button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#secGeneral" aria-expanded="true" aria-controls="secGeneral">Datos generales</button></h2><div id="secGeneral" class="accordion-collapse collapse show" data-bs-parent="#acordeonWizardConfig"><div class="accordion-body"><div class="row g-3"><div class="col-md-8"><label class="form-label">Título</label><input class="form-control" name="titulo" required value="<?=htmlspecialchars($quiz['titulo'])?>"></div>
 <div class="col-md-4"><label class="form-label">Estado</label><select class="form-select" name="estado"><option value="borrador" <?=$quiz['estado']==='borrador'?'selected':''?>>Borrador</option><option value="publicado" <?=$quiz['estado']==='publicado'?'selected':''?>>Publicado</option></select></div>
 <div class="col-12"><label class="form-label">Descripción</label><textarea class="form-control" rows="3" name="descripcion"><?=htmlspecialchars($quiz['descripcion'])?></textarea></div>

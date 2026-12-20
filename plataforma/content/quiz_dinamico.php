@@ -609,6 +609,10 @@ if ($sesionIdParam) {
       CAMBIO_ID = Number(d.cambio_id) || CAMBIO_ID;
       const op = sel.querySelector('option[value="' + cambioId + '"]');
       pintarFocoCambio(op ? { id: cambioId, cambio: op.dataset.cambio, area: op.dataset.area } : null);
+      const campo = document.getElementById('respuestaTexto');
+      if (op && campo && campo.dataset.llenaConCambio === '1' && (!campo.value || campo.dataset.autollenado === '1')) {
+        campo.value = op.dataset.cambio; campo.dataset.autollenado = '1';
+      }
       if (!ES_EMBEBIDO && REQUIERE_CAMBIO) {
         const u = new URL(location.href); u.searchParams.set('cambio', CAMBIO_ID); history.replaceState(null, '', u);
       }
@@ -673,6 +677,12 @@ if ($sesionIdParam) {
   window.pfWzAjustarFoco = ajustarFocoCambio;
 
   function pintarPregunta(sesionId, pregunta, puedeRegresar){
+    // Pregunta de opciones sin opciones (mal configurada): se responde con texto
+    // para no dejar a la persona sin cómo avanzar (el servidor hace lo mismo).
+    if (['opcion_unica', 'opcion_multiple', 'lista'].includes(pregunta.tipo) && !(pregunta.opciones || []).length) {
+      pregunta.tipo = 'texto_corto';
+      pregunta.comoTexto = true;
+    }
     audioNarracion.pause();
     const tieneTexto = pregunta.tipo === 'texto_libre' || pregunta.tipo === 'texto_corto';
     const bloqueTxt = progresoBloque.bloque && progresoBloque.total
@@ -748,6 +758,16 @@ if ($sesionIdParam) {
     montarSelectorCambiosPregunta(sesionId);
     precargarRespuesta(pregunta);
     pintarFocoCambio(pregunta.cambio_actual || null);
+    // Si la pregunta pide el cambio (menú de cambios + respuesta de texto), el
+    // cambio elegido llena la respuesta; la persona puede ajustarla.
+    if (pregunta.comoTexto && Array.isArray(pregunta.cambios)) {
+      const campo = document.getElementById('respuestaTexto');
+      if (campo) {
+        campo.dataset.llenaConCambio = '1';
+        campo.addEventListener('input', () => { delete campo.dataset.autollenado; });
+        if (!campo.value && pregunta.cambio_actual) { campo.value = pregunta.cambio_actual.cambio; campo.dataset.autollenado = '1'; }
+      }
+    }
 
     const btnPlay = document.getElementById('btnWzPlay');
     const estadoNarracion = document.getElementById('wzEstadoNarracion');

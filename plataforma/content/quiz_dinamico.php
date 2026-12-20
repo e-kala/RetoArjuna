@@ -45,7 +45,9 @@ if (!$usuario) {
 }
 
 $usuarioId = (int) $usuario['id'];
-$requiereCambio = !$esVistaPrevia && wizard_usa_selector_cambio($quiz);
+// La vista previa muestra el mismo selector de cambio que verá la persona
+// (con los cambios del admin); no escribe en Mi proceso.
+$requiereCambio = wizard_usa_selector_cambio($quiz);
 $cambioId = $requiereCambio ? (int) ($_GET['cambio'] ?? 0) : 0;
 // Sin selector, el cambio puede llegar como contexto de una cadena (?cambio=).
 if (!$requiereCambio && !$esVistaPrevia && (int) ($_GET['cambio'] ?? 0) > 0
@@ -56,7 +58,7 @@ if (!$requiereCambio && !$esVistaPrevia && (int) ($_GET['cambio'] ?? 0) > 0
 $ubicacionesQuiz = wizard_ubicaciones_de($conn, $quizId);
 $leccionQuiz = count($ubicacionesQuiz) === 1 ? $ubicacionesQuiz[0] : null;
 $destinosCambio = [];
-if ($requiereCambio && $leccionQuiz) {
+if ($requiereCambio && !$esVistaPrevia && $leccionQuiz) {
     $padreQuiz = wizard_padre_de_leccion($conn, (int) $leccionQuiz['leccion_id']);
     if ($padreQuiz && $padreQuiz['id']) {
         foreach (wizard_selector_cambios($conn, $usuarioId, $padreQuiz['tipo'], (int) $padreQuiz['id']) as $op) {
@@ -74,7 +76,7 @@ $menuAcciones = (string) ($quiz['menu_acciones'] ?? 'ninguno');
 $cambioWizard = null;
 $opcionesCambio = [];
 if ($requiereCambio) {
-    if (!quiz_dinamico_acceso_cambio($conn, $quizId, $usuario)) {
+    if (!$esVistaPrevia && !quiz_dinamico_acceso_cambio($conn, $quizId, $usuario)) {
         echo '<p class="container mt-5 py-5">Necesitas acceso a la lección o sesión de este Wizard.</p>';
         return;
     }
@@ -119,7 +121,7 @@ if ($sesionIdParam) {
 <div class="container" style="margin-top: 143px; margin-bottom: 60px; max-width:720px;">
   <?php if ($cambioWizard && !$sesionCompletadaId): ?>
     <p class="small mb-2"><strong>Cambio seleccionado:</strong> <?= htmlspecialchars($cambioWizard['cambio']) ?></p>
-    <?php if (!$embebido): ?>
+    <?php if (!$embebido && !$esVistaPrevia): ?>
       <a class="btn btn-link btn-sm px-0 mb-2" href="<?= htmlspecialchars(BASE_URL) ?>/panel/dashboard.php?action=mis_quizzes&amp;cambio=<?= $cambioId ?>">← Volver a mi cambio</a>
     <?php endif; ?>
   <?php endif; ?>
@@ -438,7 +440,7 @@ if ($sesionIdParam) {
       const datos = await res.json();
       if (!datos.success) { alert(datos.message || 'No se pudo iniciar el Wizard.'); return; }
       if (REQUIERE_CAMBIO) {
-        irA('?action=quiz_dinamico&id=' + QUIZ_ID + '&cambio=' + datos.cambio_id);
+        irA('?action=quiz_dinamico&id=' + QUIZ_ID + (ES_PREVIEW ? '&preview=1' : '') + '&cambio=' + datos.cambio_id);
       } else if (ES_EMBEBIDO) {
         document.dispatchEvent(new CustomEvent('pf:wizard-recargar', { detail: { url: null } }));
       } else {

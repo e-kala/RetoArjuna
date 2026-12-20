@@ -72,8 +72,9 @@ if ((int) $wizard['ia_activa'] === 1 && !$consentimientoIa) {
 $procesoId = null;
 $activa = null;
 $usaSelector = wizard_usa_selector_cambio($wizard);
-if (!$esPreview && $usaSelector) {
-    if (!quiz_dinamico_acceso_cambio($conn, $quizId, current_user())) {
+if ($usaSelector) {
+    // La vista previa (solo admins) también elige cambio, sin exigir acceso a la lección.
+    if (!$esPreview && !quiz_dinamico_acceso_cambio($conn, $quizId, current_user())) {
         http_response_code(403);
         echo json_encode(['success' => false, 'message' => 'Necesitas acceso a la lección o sesión de este Wizard.']);
         exit;
@@ -84,7 +85,7 @@ if (!$esPreview && $usaSelector) {
         echo json_encode(['success' => false, 'message' => 'Selecciona un cambio de tu Mi proceso antes de empezar.']);
         exit;
     }
-    $activa = quiz_dinamico_sesion_activa($conn, $quizId, $usuarioId, false, $procesoId);
+    $activa = quiz_dinamico_sesion_activa($conn, $quizId, $usuarioId, $esPreview, $procesoId);
 } elseif (!$esPreview) {
     // Sin selector: el cambio llega como contexto desde una cadena (no escribe en Mi proceso).
     $contexto = filter_input(INPUT_POST, 'cambio_id', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);

@@ -26,7 +26,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $asignarMembresia = isset($_POST['asignar_membresia']);
     $valores = ['username' => $username, 'email' => $email, 'rol' => $rol, 'es_prueba' => $esPrueba, 'asignar_membresia' => $asignarMembresia ? 1 : 0];
 
-    if (!in_array($rol, ['estudiante', 'instructor', 'admin'], true)) {
+    if (!in_array($rol, ['estudiante', 'admin'], true)) { // «instructor» retirado
         $rol = 'estudiante';
     }
 
@@ -92,10 +92,11 @@ include __DIR__ . '/_header.php';
   <div class="col-md-6">
     <label class="form-label">Rol</label>
     <select class="form-select" name="rol">
-      <?php foreach (['estudiante', 'instructor', 'admin'] as $r): ?>
-        <option value="<?= $r ?>" <?= $valores['rol'] === $r ? 'selected' : '' ?>><?= ucfirst($r) ?></option>
+      <?php foreach (['estudiante' => 'Usuario Arjuna', 'admin' => 'Administrador'] as $r => $etiquetaRol): ?>
+        <option value="<?= $r ?>" <?= $valores['rol'] === $r ? 'selected' : '' ?>><?= $etiquetaRol ?></option>
       <?php endforeach; ?>
     </select>
+    <div class="form-text">Las funciones especializadas (Facilitador(a) Arjuna, Mentor(a)…) se asignan después en Opciones → Roles y acompañamiento.</div>
   </div>
   <div class="col-md-6 form-check form-switch mt-4">
     <input type="checkbox" class="form-check-input" role="switch" name="es_prueba" id="es_prueba" <?= $valores['es_prueba'] ? 'checked' : '' ?>>

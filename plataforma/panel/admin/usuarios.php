@@ -19,7 +19,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($id !== $miId) {
         if ($accion === 'cambiar_rol') {
             $rol = $_POST['rol'] ?? 'estudiante';
-            if (in_array($rol, ['estudiante', 'instructor', 'admin'], true)) {
+            if (in_array($rol, ['estudiante', 'admin'], true)) { // «instructor» retirado
                 $stmt = $conn->prepare('UPDATE usuarios_perfil SET rol = ? WHERE id = ?');
                 $stmt->bind_param('si', $rol, $id);
                 $stmt->execute();
@@ -57,6 +57,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $mensajeAjax = 'Contraseña temporal: ' . $temporal . ' — cópiala ahora, no se volverá a mostrar.';
         $toastOpciones = ['autoHide' => false];
+    } elseif ($accion === 'rol_funcion' && $id > 0) {
+        // Funciones especializadas (Facilitador(a) Arjuna, Mentor(a)…): misma lógica y auditoría que Roles y acompañamiento.
+        require_once __DIR__ . '/../../backend/comisiones.php';
+        require_once __DIR__ . '/../../backend/roles_arjuna.php';
+        try {
+            $mensajeAjax = roles_admin_accion($conn, 'rol_asignar', [
+                'usuario_id' => $id, 'rol' => (string) ($_POST['rol'] ?? ''), 'estado' => (string) ($_POST['estado'] ?? 'activo'),
+                'motivo' => (string) ($_POST['motivo'] ?? ''), 'acreditado' => !empty($_POST['acreditado']) ? '1' : '',
+            ], $miId);
+        } catch (Throwable $e) {
+            $mensajeAjax = $e->getMessage();
+            $toastOpciones = ['className' => 'error', 'autoHide' => false];
+        }
     } elseif ($accion === 'toggle_prueba' && $id > 0) {
         // Marca/desmarca una cuenta como de prueba — solo etiqueta, no afecta acceso.
         $stmt = $conn->prepare('UPDATE usuarios_perfil SET es_prueba = 1 - es_prueba WHERE id = ?');
@@ -240,6 +253,14 @@ document.addEventListener('DOMContentLoaded', function () {
       }, { once: true });
       modal().hide();
     }
+  });
+  // «Editar» una función: precarga el formulario de Roles y acompañamiento de este mismo modal.
+  cuerpo.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-rol-editar]');
+    if (!b) return;
+    var v = JSON.parse(b.getAttribute('data-rol-editar')), f = cuerpo.querySelector('[data-rol-form]');
+    f.elements.rol.value = v.rol; f.elements.estado.value = v.estado; f.elements.acreditado.checked = !!v.acreditado;
+    f.elements.motivo.focus();
   });
   modalEl.addEventListener('hidden.bs.modal', function () { abiertoId = null; cuerpo.innerHTML = ''; });
   // Tras una acción por Ajax la fila se re-pinta: el modal se vuelve a llenar con sus datos nuevos.

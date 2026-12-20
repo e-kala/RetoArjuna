@@ -23,7 +23,7 @@
  * Todo cambio queda en comision_auditoria (actor, motivo, fecha).
  */
 
-const ROLES_ARJUNA = ['facilitador' => 'Facilitador(a)', 'mentor' => 'Mentor(a) Arjuna', 'mentor_promotores' => 'Mentor(a) de promotores', 'creador' => 'Creador(a) de contenidos'];
+const ROLES_ARJUNA = ['facilitador' => 'Facilitador(a) Arjuna', 'mentor' => 'Mentor(a) Arjuna', 'mentor_promotores' => 'Mentor(a) de promotores', 'creador' => 'Creador(a) de contenidos'];
 const ROLES_ESTADOS = ['invitado' => 'Invitado', 'activo' => 'Activo', 'suspendido' => 'Suspendido', 'retirado' => 'Retirado'];
 const ROLES_PROGRAMAS = ['curso' => 'Curso', 'evento' => 'Evento', 'grupo' => 'Grupo', 'ruta' => 'Ruta'];
 const ROLES_PROPUESTA_ESTADOS = ['borrador' => 'Borrador', 'revision' => 'En revisión', 'aprobado' => 'Aprobado', 'publicado' => 'Publicado', 'rechazado' => 'Con cambios pedidos'];

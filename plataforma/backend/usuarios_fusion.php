@@ -279,7 +279,7 @@ function fusion_ejecutar(mysqli $conn, int $origenId, int $destinoId, int $admin
                  d.registro_utm = COALESCE(NULLIF(d.registro_utm, ''), o.registro_utm),
                  d.created_at = LEAST(d.created_at, o.created_at),
                  d.ultimo_login = GREATEST(COALESCE(d.ultimo_login, o.ultimo_login), COALESCE(o.ultimo_login, d.ultimo_login)),
-                 d.rol = IF(d.rol = 'estudiante' AND o.rol = 'instructor', 'instructor', d.rol)
+                 d.rol = d.rol -- «instructor» retirado: la cuenta destino conserva su rol; las funciones especializadas se pasan aparte
                WHERE d.id = ?", [$origenId, $destinoId]);
         // 7. Bitácora y baja de origen.
         $resumen = json_encode(['plan' => $plan['resumen'], 'otros' => $plan['otros'], 'avisos' => $plan['avisos'], 'detalle' => $detalle], JSON_UNESCAPED_UNICODE);

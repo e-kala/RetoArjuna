@@ -11,6 +11,28 @@
 // referencia en [data-ajax-fila-id] (_footer.php la usa para reemplazarla), y
 // al re-pintarse la fila el modal se vuelve a llenar con el template nuevo.
 require_once __DIR__ . '/../../backend/avatar.php';
+require_once __DIR__ . '/../../backend/roles_arjuna.php';
+
+/** Rol de la cuenta: solo Usuario Arjuna o Administrador. «Instructor» se retiró (Fase 1 de cuentas y roles). */
+const PF_ROLES_CUENTA = ['estudiante' => 'Usuario Arjuna', 'admin' => 'Administrador'];
+function pf_rol_cuenta_etiqueta(string $rol): string
+{
+    return PF_ROLES_CUENTA[$rol] ?? ($rol === 'instructor' ? 'Instructor (retirado)' : ucfirst($rol));
+}
+
+/** Funciones especializadas (usuario_roles) de todas las cuentas, cargadas una sola vez por petición. */
+function pf_usuario_funciones(mysqli $conn, int $usuarioId): array
+{
+    static $todas = null;
+    if ($todas === null) {
+        roles_asegurar_esquema($conn);
+        $todas = [];
+        foreach ($conn->query('SELECT usuario_id, rol, estado, acreditado, motivo FROM usuario_roles ORDER BY rol') as $f) {
+            $todas[(int) $f['usuario_id']][] = $f;
+        }
+    }
+    return $todas[$usuarioId] ?? [];
+}
 
 /** Datos de una fila (usuario + su membresía activa más reciente), para re-pintarla por Ajax. */
 function pf_usuario_fila_datos(mysqli $conn, int $id): ?array
@@ -71,7 +93,7 @@ function pf_render_fila_usuario(array $u, int $miId, string $busqueda, string $t
     <td><?= htmlspecialchars((string) $u['email_cache']) ?></td>
     <td><?= htmlspecialchars(date('d/m/Y', strtotime($u['created_at']))) ?></td>
     <td><span class="badge <?= $esPrueba ? 'bg-warning text-dark' : 'bg-light text-dark border' ?>"><?= $esPrueba ? 'Prueba' : 'Real' ?></span></td>
-    <td><?= htmlspecialchars(ucfirst((string) $u['rol'])) ?><?= $esYo ? ' <span class="text-muted small">(tú)</span>' : '' ?></td>
+    <td><?= htmlspecialchars(pf_rol_cuenta_etiqueta((string) $u['rol'])) ?><?= $esYo ? ' <span class="text-muted small">(tú)</span>' : '' ?></td>
     <td>
       <?php if ($u['membresia_suscripcion_id']): ?>
         <span class="badge" style="background:#6f42c1;"><img src="<?= htmlspecialchars(BASE_URL) ?>/img/logo-membresia-camino-arjuna-icono.png" class="pf-icono-membresia" alt=""> <?= htmlspecialchars($u['membresia_nombre']) ?></span>
@@ -99,13 +121,16 @@ function pf_render_fila_usuario(array $u, int $miId, string $busqueda, string $t
             <div class="col-sm-6">
               <label class="form-label small mb-1">Rol</label>
               <?php if ($esYo): ?>
-                <div><?= htmlspecialchars(ucfirst((string) $u['rol'])) ?> <span class="text-muted small">(tu propia cuenta)</span></div>
+                <div><?= htmlspecialchars(pf_rol_cuenta_etiqueta((string) $u['rol'])) ?> <span class="text-muted small">(tu propia cuenta)</span></div>
               <?php else: ?>
                 <form method="post" class="d-flex gap-2" data-ajax="accion">
                   <?= $ocultos('cambiar_rol') ?>
                   <select name="rol" class="form-select form-select-sm" aria-label="Rol">
-                    <?php foreach (['estudiante', 'instructor', 'admin'] as $r): ?>
-                      <option value="<?= $r ?>" <?= $u['rol'] === $r ? 'selected' : '' ?>><?= ucfirst($r) ?></option>
+                    <?php if (!isset(PF_ROLES_CUENTA[$u['rol']])): ?>
+                      <option value="" selected disabled><?= htmlspecialchars(pf_rol_cuenta_etiqueta((string) $u['rol'])) ?> — elige uno</option>
+                    <?php endif; ?>
+                    <?php foreach (PF_ROLES_CUENTA as $r => $etiquetaRol): ?>
+                      <option value="<?= $r ?>" <?= $u['rol'] === $r ? 'selected' : '' ?>><?= $etiquetaRol ?></option>
                     <?php endforeach; ?>
                   </select>
                   <button class="btn btn-sm btn-outline-primary">Guardar</button>
@@ -132,6 +157,51 @@ function pf_render_fila_usuario(array $u, int $miId, string $busqueda, string $t
               </div>
             <?php endif; ?>
           </div>
+        </div>
+
+        <?php $funciones = pf_usuario_funciones($GLOBALS['conn'], $id); ?>
+        <div class="border rounded-3 p-3 mb-3">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <div class="small fw-bold text-uppercase text-muted">Roles y acompañamiento</div>
+            <a href="roles.php" class="small">Asignaciones de facilitación y mentoría →</a>
+          </div>
+          <?php if ($funciones): ?>
+            <ul class="list-unstyled mb-3">
+              <?php foreach ($funciones as $fn): ?>
+                <li class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                  <span class="fw-semibold"><?= htmlspecialchars(ROLES_ARJUNA[$fn['rol']] ?? $fn['rol']) ?></span>
+                  <span class="badge <?= ['activo' => 'bg-success', 'invitado' => 'bg-warning text-dark', 'suspendido' => 'bg-danger', 'retirado' => 'bg-secondary'][$fn['estado']] ?? 'bg-secondary' ?>"><?= htmlspecialchars(ROLES_ESTADOS[$fn['estado']] ?? $fn['estado']) ?></span>
+                  <span class="badge <?= (int) $fn['acreditado'] ? 'bg-success' : 'bg-light text-dark border' ?>"><?= (int) $fn['acreditado'] ? 'Acreditación verificada' : 'Acreditación pendiente' ?></span>
+                  <button type="button" class="btn btn-link btn-sm p-0" data-rol-editar="<?= $j(['rol' => $fn['rol'], 'estado' => $fn['estado'], 'acreditado' => (int) $fn['acreditado']]) ?>">Editar</button>
+                </li>
+              <?php endforeach; ?>
+            </ul>
+          <?php else: ?>
+            <p class="small text-muted mb-2">Sin funciones especializadas.</p>
+          <?php endif; ?>
+          <form method="post" data-ajax="accion" class="row g-2 align-items-end" data-rol-form>
+            <?= $ocultos('rol_funcion') ?>
+            <div class="col-sm-5">
+              <label class="form-label small mb-1">Función</label>
+              <select name="rol" class="form-select form-select-sm"><?php foreach (ROLES_ARJUNA as $k => $t): ?><option value="<?= $k ?>"><?= htmlspecialchars($t) ?></option><?php endforeach; ?></select>
+            </div>
+            <div class="col-sm-3">
+              <label class="form-label small mb-1">Estado</label>
+              <select name="estado" class="form-select form-select-sm"><?php foreach (ROLES_ESTADOS as $k => $t): ?><option value="<?= $k ?>" <?= $k === 'activo' ? 'selected' : '' ?>><?= $t ?></option><?php endforeach; ?></select>
+            </div>
+            <div class="col-sm-4">
+              <div class="form-check mb-1">
+                <input class="form-check-input" type="checkbox" name="acreditado" value="1" id="opAcred<?= $id ?>">
+                <label class="form-check-label small" for="opAcred<?= $id ?>">Formación y acreditación verificadas</label>
+              </div>
+            </div>
+            <div class="col-sm-9">
+              <input class="form-control form-control-sm" name="motivo" required maxlength="255" placeholder="Motivo (nombramiento, acreditación o cambio)" aria-label="Motivo">
+            </div>
+            <div class="col-sm-3 d-grid">
+              <button class="btn btn-sm btn-outline-primary">Guardar función</button>
+            </div>
+          </form>
         </div>
 
         <div class="border rounded-3 p-3 mb-3">

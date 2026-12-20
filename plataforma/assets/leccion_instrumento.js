@@ -431,7 +431,8 @@
     var r = estado.resumen || {};
     cont.appendChild(el('div', { className: 'alert alert-success' }, [
       el('strong', { text: 'Instrumento completado.' }),
-      el('div', { className: 'small', text: 'Puedes revisar tus respuestas o editarlas cuando quieras.' })
+      el('div', { className: 'small', text: 'Puedes revisar tus respuestas o editarlas cuando quieras.' }),
+      el('a', { className: 'small d-inline-block mt-1', href: base + '/panel/dashboard.php?action=mis_quizzes#mpAprendizajes', text: 'Tu resultado quedó registrado en «Experiencias y aprendizajes» →' })
     ]));
     if (r.area || r.cambio || (r.acciones && r.acciones.length)) {
       var lista = el('dl', { className: 'mb-3' });

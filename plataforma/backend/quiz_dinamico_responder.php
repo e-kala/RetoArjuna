@@ -95,7 +95,9 @@ if (in_array($tipo, ['opcion_unica','lista'], true)) {
 }
 
 $textoNormalizado = $texto !== '' ? $texto : null;
-if (empty($sesion['es_preview']) && (!empty($sesion['proceso_id']) || !empty($sesion['pregunta_para_que_id']))) {
+// Ruta del preset «para qué» (sin IA). Un cambio elegido por el menú general
+// o recibido como contexto de una cadena sigue la ruta normal (con o sin IA).
+if (empty($sesion['es_preview']) && !empty($sesion['pregunta_para_que_id'])) {
     if (!quiz_dinamico_acceso_cambio($conn, (int) $sesion['quiz_id'], current_user())) {
         http_response_code(403);
         echo json_encode(['success' => false, 'message' => 'Ya no tienes acceso a este Wizard.']);

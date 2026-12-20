@@ -39,3 +39,5 @@ include __DIR__ . '/_roles_flash.php';
     <?php endif; ?>
   </div></div>
 <?php endif; ?>
+
+<?php include __DIR__ . '/_evidencias_compartidas.php'; ?>

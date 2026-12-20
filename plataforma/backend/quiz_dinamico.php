@@ -375,6 +375,12 @@ function quiz_dinamico_guardar_respuesta_y_avanzar(
     }
     $stmt->execute();
     $stmt->close();
+    if ($siguienteId === null) {
+        // Cadena por cambio, operación pendiente de confirmar y registro en
+        // «Experiencias y aprendizajes» (3a Actualización).
+        require_once __DIR__ . '/wizard_cadenas.php';
+        wizard_sesion_al_completar($conn, $sesionId);
+    }
     return $siguienteId;
 }
 
@@ -510,6 +516,14 @@ function quiz_dinamico_iniciar_sesion(mysqli $conn, int $usuarioId, int $quizId,
     $leccionOrigen = (int) $totalLecciones === 1 ? (int) $leccionOrigen : null;
     $stmt = $conn->prepare('UPDATE quiz_dinamico_sesiones SET quiz_version=?, leccion_id=? WHERE id=?');
     $stmt->bind_param('iii', $versionQuiz, $leccionOrigen, $sesionId);
+    $stmt->execute();
+    $stmt->close();
+    // 3a Actualización: instantánea de función, menús, operación y criterio
+    // con la que empieza la sesión (wizard_cadenas.php).
+    require_once __DIR__ . '/wizard_cadenas.php';
+    $configJson = json_encode(wizard_config_instantanea($conn, $quizId), JSON_UNESCAPED_UNICODE);
+    $stmt = $conn->prepare('UPDATE quiz_dinamico_sesiones SET config_json=? WHERE id=?');
+    $stmt->bind_param('si', $configJson, $sesionId);
     $stmt->execute();
     $stmt->close();
     if ($sesionBaseId) {

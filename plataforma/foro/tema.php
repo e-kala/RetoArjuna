@@ -42,6 +42,18 @@ if (!$tema || !foro_tema_es_visible($tema, $usuarioActual)) {
     exit;
 }
 
+// 3a Actualización: una persona facilitadora asignada al curso, evento o grupo
+// puede proponer una publicación como evidencia; queda pendiente hasta que
+// la autora la acepte (backend/evidencias.php).
+require_once __DIR__ . '/../backend/evidencias.php';
+$puedeProponerEvidencia = static function (int $autorId) use ($conn, $usuarioActual, $tema): bool {
+    if (!$usuarioActual) return false;
+    try {
+        return evidencias_puede_proponer($conn, (int) $usuarioActual['id'], ['usuario_id' => $autorId, 'curso_id' => $tema['curso_id'], 'evento_id' => $tema['evento_id']]);
+    } catch (Throwable $e) { return false; }
+};
+$hayPropuestaEvidencia = false;
+
 // Cuenta la vista una sola vez por sesión de navegador para no inflar el contador.
 if (empty($_SESSION['foro_vistas'][$temaId])) {
     $_SESSION['foro_vistas'][$temaId] = true;
@@ -259,6 +271,9 @@ require __DIR__ . '/inc/header.php';
         <button type="button" class="btn btn-link btn-sm p-0 text-muted" data-likes-tipo="tema" data-likes-id="<?= (int) $tema['id'] ?>">ver quién dio like</button>
       <?php endif; ?>
       <button type="button" class="btn btn-sm btn-outline-secondary" data-compartir="" title="Copiar o compartir el enlace de este tema"><i class="bi bi-share"></i> Compartir</button>
+      <?php if ($puedeProponerEvidencia((int) $tema['usuario_id'])): $hayPropuestaEvidencia = true; ?>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-proponer-evidencia data-origen-tipo="foro_tema" data-origen-id="<?= (int) $tema['id'] ?>"><i class="bi bi-bookmark-star"></i> Proponer como evidencia</button>
+      <?php endif; ?>
       <?php if ($puedeEditarTema): ?>
         <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-editar-tema"><i class="bi bi-pencil"></i> Editar</button>
       <?php endif; ?>
@@ -344,6 +359,9 @@ require __DIR__ . '/inc/header.php';
             <button type="button" class="btn btn-sm btn-outline-secondary btn-citar-respuesta" data-respuesta-id="<?= (int) $r['id'] ?>" data-username="<?= htmlspecialchars($r['username_cache'], ENT_QUOTES) ?>"><i class="bi bi-quote"></i> Citar</button>
           <?php endif; ?>
           <button type="button" class="btn btn-sm btn-outline-secondary" data-compartir="#respuesta-<?= (int) $r['id'] ?>" title="Copiar o compartir el enlace de esta respuesta"><i class="bi bi-share"></i> Compartir</button>
+          <?php if ($puedeProponerEvidencia((int) $r['usuario_id'])): $hayPropuestaEvidencia = true; ?>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-proponer-evidencia data-origen-tipo="foro_respuesta" data-origen-id="<?= (int) $r['id'] ?>"><i class="bi bi-bookmark-star"></i> Proponer como evidencia</button>
+          <?php endif; ?>
           <?php if ($puedeEditarResp): ?>
             <button type="button" class="btn btn-sm btn-outline-secondary btn-editar-respuesta" data-respuesta-id="<?= (int) $r['id'] ?>"><i class="bi bi-pencil"></i> Editar</button>
             <button type="button" class="btn btn-sm btn-outline-danger btn-eliminar-respuesta" data-respuesta-id="<?= (int) $r['id'] ?>"><i class="bi bi-trash"></i> Eliminar</button>
@@ -1050,4 +1068,55 @@ document.querySelectorAll('.pf-forum-mod-actions button').forEach(function (btn)
   </div>
 </div>
 
+<?php if ($hayPropuestaEvidencia): ?>
+<div class="modal fade" id="modalProponerEvidencia" tabindex="-1" aria-labelledby="tituloProponerEvidencia" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+    <form id="formProponerEvidencia">
+      <div class="modal-header"><h5 class="modal-title" id="tituloProponerEvidencia">Proponer como evidencia</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+      <div class="modal-body">
+        <p class="small text-muted">La propuesta aparecerá pendiente en «Experiencias y aprendizajes» de la autora. Solo se añade si ella la acepta, y aceptarla no te da acceso: compartirla es decisión suya.</p>
+        <input type="hidden" name="origen_tipo"><input type="hidden" name="origen_id">
+        <label class="form-label small fw-semibold" for="propCategoria">Tipo de evidencia</label>
+        <select class="form-select mb-2" id="propCategoria" name="categoria"><option value="linea_meta">Línea de meta</option><option value="revision">Evaluación por revisión</option></select>
+        <label class="form-label small fw-semibold" for="propCriterio">Criterio con que la revisaste</label>
+        <textarea class="form-control mb-2" id="propCriterio" name="criterio" rows="2" maxlength="1000" required></textarea>
+        <label class="form-label small fw-semibold" for="propResultado">Resultado de tu revisión</label>
+        <select class="form-select mb-2" id="propResultado" name="resultado"><option value="pendiente">Pendiente de evaluación</option><option value="logrado">Logrado</option><option value="parcial">Parcial</option><option value="no_demostrado">No demostrado</option></select>
+        <label class="form-label small fw-semibold" for="propNota">Nota para la estudiante <span class="fw-normal text-muted">(opcional)</span></label>
+        <textarea class="form-control" id="propNota" name="nota" rows="2" maxlength="1000"></textarea>
+        <div class="small text-danger mt-2" data-prop-error aria-live="polite"></div>
+      </div>
+      <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button><button type="submit" class="btn fw-bold" style="background:var(--pf-accent);color:#fff;">Enviar propuesta</button></div>
+    </form>
+  </div></div>
+</div>
+<script>
+(function () {
+  var modalEl = document.getElementById('modalProponerEvidencia');
+  var form = document.getElementById('formProponerEvidencia');
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-proponer-evidencia]'); if (!b) return;
+    form.reset();
+    form.origen_tipo.value = b.dataset.origenTipo; form.origen_id.value = b.dataset.origenId;
+    form.querySelector('[data-prop-error]').textContent = '';
+    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+  });
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var datos = new URLSearchParams(new FormData(form));
+    datos.set('accion', 'proponer'); datos.set('csrf_token', CSRF_TOKEN);
+    var btn = form.querySelector('[type=submit]'); btn.disabled = true;
+    fetch(<?= json_encode(BASE_URL . '/backend/evidencias_api.php') ?>, { method: 'POST', credentials: 'same-origin', body: datos })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        btn.disabled = false;
+        if (!d.success) { form.querySelector('[data-prop-error]').textContent = d.message || 'No se pudo enviar.'; return; }
+        bootstrap.Modal.getInstance(modalEl).hide();
+        if (window.jQuery && jQuery.notify) jQuery.notify(d.message, 'success'); else alert(d.message);
+      })
+      .catch(function () { btn.disabled = false; form.querySelector('[data-prop-error]').textContent = 'Error de red. Intenta de nuevo.'; });
+  });
+})();
+</script>
+<?php endif; ?>
 <?php require __DIR__ . '/inc/footer.php'; ?>

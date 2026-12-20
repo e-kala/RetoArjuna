@@ -2356,6 +2356,15 @@ CREATE TABLE IF NOT EXISTS `quiz_dinamico` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   `version` int unsigned NOT NULL DEFAULT 1,
   `clonado_de_id` int unsigned DEFAULT NULL,
+  `menu_area` varchar(20) NOT NULL DEFAULT 'ninguno',
+  `menu_cambio` varchar(20) NOT NULL DEFAULT 'ninguno',
+  `menu_acciones` varchar(24) NOT NULL DEFAULT 'ninguno',
+  `operacion` varchar(20) NOT NULL DEFAULT 'contexto',
+  `operacion_pregunta_id` int unsigned DEFAULT NULL,
+  `objetivo_pedagogico` text DEFAULT NULL,
+  `criterio_observable` text DEFAULT NULL,
+  `metodo_validacion` varchar(20) NOT NULL DEFAULT 'pendiente',
+  `config_definida_at` datetime DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -2435,6 +2444,11 @@ CREATE TABLE IF NOT EXISTS `quiz_dinamico_sesiones` (
   `ia_variables_json` mediumtext DEFAULT NULL,
   `quiz_version` int unsigned DEFAULT NULL,
   `leccion_id` int unsigned DEFAULT NULL,
+  `accion_id` int unsigned DEFAULT NULL,
+  `area_elegida` varchar(180) DEFAULT NULL,
+  `config_json` mediumtext DEFAULT NULL,
+  `operacion_estado` varchar(12) NOT NULL DEFAULT 'no_aplica',
+  `cadena_id` int unsigned DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_qds_usuario_quiz` (`usuario_id`,`quiz_id`),
   CONSTRAINT `fk_qds_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE,
@@ -2698,6 +2712,10 @@ CREATE TABLE IF NOT EXISTS `leccion_instrumentos` (
   `documento_json` longtext NOT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `version` int unsigned NOT NULL DEFAULT 1,
+  `objetivo_pedagogico` text DEFAULT NULL,
+  `criterio_observable` text DEFAULT NULL,
+  `metodo_validacion` varchar(20) NOT NULL DEFAULT 'pendiente',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_li_leccion` (`leccion_id`),
   CONSTRAINT `fk_li_leccion` FOREIGN KEY (`leccion_id`) REFERENCES `lecciones` (`id`) ON DELETE CASCADE
@@ -3452,4 +3470,130 @@ CREATE TABLE IF NOT EXISTS `recurso_funciones` (
   PRIMARY KEY (`recurso_tipo`,`recurso_id`,`funcion_id`),
   KEY `idx_rf_funcion` (`funcion_id`),
   CONSTRAINT `fk_rf_funcion` FOREIGN KEY (`funcion_id`) REFERENCES `wizard_funciones` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 3a Actualización Wizards, resto (backend/wizard_cadenas.php, backend/evidencias.php, backend/leccion_instrumento.php).
+CREATE TABLE IF NOT EXISTS `wizard_cadenas` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `usuario_id` int unsigned NOT NULL,
+  `programa_tipo` enum('curso','evento') NOT NULL,
+  `programa_id` int unsigned NOT NULL,
+  `proceso_id` int unsigned NOT NULL,
+  `estado` enum('en_curso','completada') NOT NULL DEFAULT 'en_curso',
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_wc` (`usuario_id`,`programa_tipo`,`programa_id`,`proceso_id`),
+  CONSTRAINT `fk_wc_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `wizard_cadena_pasos` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `cadena_id` int unsigned NOT NULL,
+  `leccion_id` int unsigned NOT NULL,
+  `orden` int NOT NULL DEFAULT 0,
+  `quiz_id` int unsigned NOT NULL,
+  `quiz_version` int unsigned NOT NULL DEFAULT 1,
+  `sesion_id` int unsigned NOT NULL,
+  `estado` enum('en_curso','completado') NOT NULL DEFAULT 'en_curso',
+  `iniciado_at` datetime NOT NULL,
+  `completado_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_wcp` (`cadena_id`,`leccion_id`),
+  KEY `idx_wcp_sesion` (`sesion_id`),
+  CONSTRAINT `fk_wcp_cadena` FOREIGN KEY (`cadena_id`) REFERENCES `wizard_cadenas` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `evidencias` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `usuario_id` int unsigned NOT NULL,
+  `categoria` enum('linea_meta','evaluacion','wizard','instrumento') NOT NULL,
+  `subtipo` varchar(20) DEFAULT NULL,
+  `origen_tipo` varchar(20) NOT NULL,
+  `origen_id` int unsigned NOT NULL,
+  `origen_clave` varchar(80) NOT NULL,
+  `recurso_id` int unsigned DEFAULT NULL,
+  `recurso_version` int unsigned DEFAULT NULL,
+  `programa_tipo` enum('curso','evento') DEFAULT NULL,
+  `programa_id` int unsigned DEFAULT NULL,
+  `leccion_id` int unsigned DEFAULT NULL,
+  `titulo` varchar(255) NOT NULL,
+  `resumen` text DEFAULT NULL,
+  `contenido_json` mediumtext DEFAULT NULL,
+  `objetivo` text DEFAULT NULL,
+  `criterio` text DEFAULT NULL,
+  `metodo` varchar(20) DEFAULT NULL,
+  `resultado` enum('participacion','pendiente','logrado','parcial','no_demostrado') NOT NULL DEFAULT 'participacion',
+  `validado_por` int unsigned DEFAULT NULL,
+  `validado_at` datetime DEFAULT NULL,
+  `validacion_nota` text DEFAULT NULL,
+  `proceso_id` int unsigned DEFAULT NULL,
+  `accion_id` int unsigned DEFAULT NULL,
+  `area` varchar(180) DEFAULT NULL,
+  `funciones_json` varchar(500) DEFAULT NULL,
+  `estado` enum('activa','propuesta','rechazada') NOT NULL DEFAULT 'activa',
+  `propuesta_por` int unsigned DEFAULT NULL,
+  `aceptada_at` datetime DEFAULT NULL,
+  `fecha` datetime NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_ev_origen` (`usuario_id`,`origen_clave`),
+  KEY `idx_ev_usuario` (`usuario_id`,`estado`),
+  CONSTRAINT `fk_ev_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `evidencia_permisos` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `evidencia_id` int unsigned NOT NULL,
+  `destinatario_id` int unsigned NOT NULL,
+  `concedido_por` int unsigned NOT NULL,
+  `alcance` varchar(20) NOT NULL DEFAULT 'ver',
+  `estado` enum('activo','revocado') NOT NULL DEFAULT 'activo',
+  `concedido_at` datetime NOT NULL,
+  `revocado_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_ep` (`evidencia_id`,`destinatario_id`),
+  KEY `idx_ep_dest` (`destinatario_id`,`estado`),
+  CONSTRAINT `fk_ep_evidencia` FOREIGN KEY (`evidencia_id`) REFERENCES `evidencias` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `perfil_afirmaciones` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `usuario_id` int unsigned NOT NULL,
+  `tipo` enum('sintesis','diagnostico') NOT NULL,
+  `diagnostico_id` int unsigned DEFAULT NULL,
+  `texto` text NOT NULL,
+  `evidencias_json` varchar(1000) NOT NULL,
+  `calculo_version` varchar(20) NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_pa_usuario` (`usuario_id`,`tipo`),
+  CONSTRAINT `fk_pa_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `evidencia_diagnosticos` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `usuario_id` int unsigned NOT NULL,
+  `evidencias_json` varchar(2000) NOT NULL,
+  `estado` enum('procesando','completado','error') NOT NULL DEFAULT 'procesando',
+  `alcance` text DEFAULT NULL,
+  `error` varchar(500) DEFAULT NULL,
+  `modelo` varchar(100) DEFAULT NULL,
+  `solicitado_at` datetime NOT NULL,
+  `completado_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_ed_usuario` (`usuario_id`),
+  CONSTRAINT `fk_ed_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `leccion_instrumento_versiones` (
+  `instrumento_id` int unsigned NOT NULL,
+  `version` int unsigned NOT NULL,
+  `documento_json` longtext NOT NULL,
+  `objetivo_pedagogico` text DEFAULT NULL,
+  `criterio_observable` text DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`instrumento_id`,`version`),
+  CONSTRAINT `fk_liv_instrumento` FOREIGN KEY (`instrumento_id`) REFERENCES `leccion_instrumentos` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

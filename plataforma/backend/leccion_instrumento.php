@@ -84,6 +84,29 @@ function leccion_instrumento_asegurar_esquema(mysqli $conn): void
     if (!$existe && !$conn->query('ALTER TABLE leccion_instrumento_estado ADD COLUMN accion_elegida_id INT UNSIGNED DEFAULT NULL')) {
         throw new RuntimeException('No se pudo preparar el instrumento: ' . $conn->error);
     }
+    // 3a Actualización: versión con instantánea inmutable, objetivo, criterio y método.
+    foreach ([
+        'version' => 'INT UNSIGNED NOT NULL DEFAULT 1',
+        'objetivo_pedagogico' => 'TEXT DEFAULT NULL',
+        'criterio_observable' => 'TEXT DEFAULT NULL',
+        'metodo_validacion' => "VARCHAR(20) NOT NULL DEFAULT 'pendiente'",
+    ] as $col => $def) {
+        if (!$conn->query("SHOW COLUMNS FROM leccion_instrumentos LIKE '$col'")->fetch_row()) {
+            $conn->query("ALTER TABLE leccion_instrumentos ADD COLUMN $col $def");
+        }
+    }
+    $conn->query("CREATE TABLE IF NOT EXISTS leccion_instrumento_versiones (
+        instrumento_id INT UNSIGNED NOT NULL,
+        version INT UNSIGNED NOT NULL,
+        documento_json LONGTEXT NOT NULL,
+        objetivo_pedagogico TEXT DEFAULT NULL,
+        criterio_observable TEXT DEFAULT NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (instrumento_id, version),
+        CONSTRAINT fk_liv_instrumento FOREIGN KEY (instrumento_id) REFERENCES leccion_instrumentos (id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $conn->query("INSERT IGNORE INTO leccion_instrumento_versiones (instrumento_id, version, documento_json, objetivo_pedagogico, criterio_observable)
+        SELECT id, version, documento_json, objetivo_pedagogico, criterio_observable FROM leccion_instrumentos");
     $existe = $conn->query("SHOW COLUMNS FROM leccion_instrumento_estado LIKE 'borrador_para_que'")->fetch_row();
     if (!$existe && !$conn->query('ALTER TABLE leccion_instrumento_estado ADD COLUMN borrador_para_que TEXT DEFAULT NULL, ADD COLUMN borrador_para_que_proceso_id INT UNSIGNED DEFAULT NULL')) {
         throw new RuntimeException('No se pudo preparar el borrador del para qué: ' . $conn->error);
@@ -904,7 +927,7 @@ function leccion_instrumento_validar_pagina(array $pagina, array $entrada, array
 function leccion_instrumento_obtener_por_leccion(mysqli $conn, int $leccionId): ?array
 {
     leccion_instrumento_asegurar_esquema($conn);
-    $stmt = $conn->prepare('SELECT id, leccion_id, activo, documento_json FROM leccion_instrumentos WHERE leccion_id = ?');
+    $stmt = $conn->prepare('SELECT id, leccion_id, activo, documento_json, version, objetivo_pedagogico, criterio_observable, metodo_validacion FROM leccion_instrumentos WHERE leccion_id = ?');
     $stmt->bind_param('i', $leccionId);
     $stmt->execute();
     $fila = $stmt->get_result()->fetch_assoc();
@@ -912,7 +935,8 @@ function leccion_instrumento_obtener_por_leccion(mysqli $conn, int $leccionId): 
     if (!$fila) return null;
     $documento = json_decode((string) $fila['documento_json'], true);
     if (!is_array($documento)) return null;
-    return ['id' => (int) $fila['id'], 'activo' => (int) $fila['activo'] === 1, 'documento' => $documento];
+    return ['id' => (int) $fila['id'], 'activo' => (int) $fila['activo'] === 1, 'documento' => $documento,
+        'version' => (int) $fila['version'], 'objetivo' => $fila['objetivo_pedagogico'], 'criterio' => $fila['criterio_observable'], 'metodo' => $fila['metodo_validacion']];
 }
 
 /**
@@ -934,11 +958,49 @@ function leccion_instrumento_guardar_admin(mysqli $conn, int $leccionId, string 
     $documento = leccion_instrumento_normalizar($json);
     $documentoJson = json_encode($documento, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     $activoInt = $activo ? 1 : 0;
+    // Un cambio en la definición crea una versión nueva; la anterior queda
+    // en leccion_instrumento_versiones (no se reescribe la fuente histórica).
+    $stmt = $conn->prepare('SELECT id, version, documento_json FROM leccion_instrumentos WHERE leccion_id=?');
+    $stmt->bind_param('i', $leccionId);
+    $stmt->execute();
+    $previo = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    $cambio = $previo && $previo['documento_json'] !== $documentoJson;
     $stmt = $conn->prepare('INSERT INTO leccion_instrumentos (leccion_id, activo, documento_json) VALUES (?, ?, ?)
-        ON DUPLICATE KEY UPDATE activo = VALUES(activo), documento_json = VALUES(documento_json)');
+        ON DUPLICATE KEY UPDATE activo = VALUES(activo), documento_json = VALUES(documento_json)' . ($cambio ? ', version = version + 1' : ''));
     $stmt->bind_param('iis', $leccionId, $activoInt, $documentoJson);
     $stmt->execute();
     $stmt->close();
+    leccion_instrumento_registrar_version($conn, $leccionId);
+}
+
+/** Instantánea inmutable de la versión vigente (si aún no existe). */
+function leccion_instrumento_registrar_version(mysqli $conn, int $leccionId): void
+{
+    $stmt = $conn->prepare('INSERT IGNORE INTO leccion_instrumento_versiones (instrumento_id, version, documento_json, objetivo_pedagogico, criterio_observable)
+        SELECT id, version, documento_json, objetivo_pedagogico, criterio_observable FROM leccion_instrumentos WHERE leccion_id=?');
+    $stmt->bind_param('i', $leccionId);
+    $stmt->execute();
+    $stmt->close();
+}
+
+/** Objetivo, criterio y método del instrumento (editor contextual de la lección). Cambiarlos crea versión. */
+function leccion_instrumento_guardar_clasificacion(mysqli $conn, int $leccionId, ?string $objetivo, ?string $criterio, string $metodo): void
+{
+    $metodo = in_array($metodo, ['pendiente', 'automatica', 'autoevaluacion', 'revision'], true) ? $metodo : 'pendiente';
+    $stmt = $conn->prepare('SELECT objetivo_pedagogico, criterio_observable, metodo_validacion FROM leccion_instrumentos WHERE leccion_id=?');
+    $stmt->bind_param('i', $leccionId);
+    $stmt->execute();
+    $actual = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if (!$actual) return;
+    if ((string) $actual['objetivo_pedagogico'] === (string) $objetivo && (string) $actual['criterio_observable'] === (string) $criterio && $actual['metodo_validacion'] === $metodo) return;
+    $nuevaVersion = (string) $actual['objetivo_pedagogico'] !== (string) $objetivo || (string) $actual['criterio_observable'] !== (string) $criterio;
+    $stmt = $conn->prepare('UPDATE leccion_instrumentos SET objetivo_pedagogico=?, criterio_observable=?, metodo_validacion=?' . ($nuevaVersion ? ', version=version+1' : '') . ' WHERE leccion_id=?');
+    $stmt->bind_param('sssi', $objetivo, $criterio, $metodo, $leccionId);
+    $stmt->execute();
+    $stmt->close();
+    leccion_instrumento_registrar_version($conn, $leccionId);
 }
 
 function leccion_instrumento_valores_usuario(mysqli $conn, int $instrumentoId, int $usuarioId): array
@@ -974,6 +1036,16 @@ function leccion_instrumento_guardar_estado(mysqli $conn, int $instrumentoId, in
     $stmt->bind_param('iis', $instrumentoId, $usuarioId, $paginaKey);
     $stmt->execute();
     $stmt->close();
+    if ($completado) {
+        // Todo resultado completado se registra en «Experiencias y aprendizajes»,
+        // aunque quede pendiente de evaluación (3a Actualización).
+        try {
+            require_once __DIR__ . '/evidencias.php';
+            evidencias_registrar_instrumento($conn, $instrumentoId, $usuarioId);
+        } catch (Throwable $e) {
+            error_log('Instrumento ' . $instrumentoId . ': no se registró la evidencia — ' . $e->getMessage());
+        }
+    }
 }
 
 /** Puede el usuario ver/usar el instrumento de esta lección (mismas reglas que la lección). */

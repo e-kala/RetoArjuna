@@ -31,3 +31,5 @@ include __DIR__ . '/_roles_flash.php';
   </div></div></div>
 <?php endforeach; ?>
 </div>
+
+<?php include __DIR__ . '/_evidencias_compartidas.php'; ?>

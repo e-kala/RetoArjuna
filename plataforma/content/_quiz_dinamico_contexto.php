@@ -18,17 +18,25 @@ if($pfTipoQuiz==='leccion'&&!empty($_SESSION['usuario_perfil_id'])){
   foreach($pfQuizzesSustituidos as &$pfQs){$pfQs['sustituido']=true;}unset($pfQs);
   $pfQuizzesContenido=array_merge($pfQuizzesContenido,$pfQuizzesSustituidos);
 }
+// Cadena por cambio: «Abrir lección y continuar» llega con ?cambio= y
+// &abrir_wizard=1; el cambio viaja al Wizard y el panel se abre solo.
+$pfCambioCtx=null;
+if($pfTipoQuiz==='leccion'&&!empty($_SESSION['usuario_perfil_id'])&&(int)($_GET['cambio']??0)>0){
+  $pfCambioCtx=quiz_dinamico_cambio_propio($conn,(int)$_SESSION['usuario_perfil_id'],(int)$_GET['cambio']);
+}
+$pfSufijoCambio=$pfCambioCtx?'&cambio='.(int)$pfCambioCtx['id']:'';
 ?>
 <?php if($pfQuizzesContenido):?>
 <div class="card border-0 shadow-sm p-3 mb-4" id="pfWizardTarjeta">
   <div class="d-flex justify-content-between align-items-baseline gap-2 mb-2"><strong>🧭 Wizard de esta lección</strong><a class="small text-muted" href="?action=tutorial_wizard">¿Cómo funciona?</a></div>
+  <?php if($pfCambioCtx):?><div class="small mb-2"><span class="badge text-bg-warning-subtle border text-dark fw-normal">Cambio · <?=htmlspecialchars($pfCambioCtx['cambio'])?></span> <a class="small" href="?action=leccion&amp;id=<?=(int)$pfContenidoQuizId?>#pfWizardTarjeta">Quitar</a></div><?php endif;?>
   <?php foreach($pfQuizzesContenido as $pfQuiz):?>
     <div class="d-flex justify-content-between align-items-center gap-2 py-1">
       <div><?=htmlspecialchars($pfQuiz['titulo'])?> <span class="badge text-bg-light border fw-normal">ID <?=(int)$pfQuiz['id']?></span><?php if(!empty($pfQuiz['sustituido'])):?><div class="small text-muted">Recorrido que empezaste antes de que se actualizara este Wizard: puedes terminarlo aquí.</div><?php endif;?><?php if(!empty($pfQuiz['descripcion'])):?><div class="small text-muted"><?=htmlspecialchars(mb_strimwidth($pfQuiz['descripcion'],0,120,'…'))?></div><?php endif;?></div>
       <?php if($pfQuizModal):?>
-        <button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0 pf-wizard-abrir" data-wizard-url="?action=quiz_dinamico&id=<?=(int)$pfQuiz['id']?>"><?=!empty($pfQuiz['sustituido'])?'Terminar →':'Comenzar →'?></button>
+        <button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0 pf-wizard-abrir" data-wizard-url="?action=quiz_dinamico&id=<?=(int)$pfQuiz['id']?><?=empty($pfQuiz['sustituido'])?$pfSufijoCambio:''?>"><?=!empty($pfQuiz['sustituido'])?'Terminar →':'Comenzar →'?></button>
       <?php else:?>
-        <a class="btn btn-sm btn-outline-primary flex-shrink-0" href="?action=quiz_dinamico&id=<?=(int)$pfQuiz['id']?>">Comenzar →</a>
+        <a class="btn btn-sm btn-outline-primary flex-shrink-0" href="?action=quiz_dinamico&id=<?=(int)$pfQuiz['id']?><?=$pfSufijoCambio?>">Comenzar →</a>
       <?php endif;?>
     </div>
   <?php endforeach;?>
@@ -95,6 +103,11 @@ document.addEventListener('DOMContentLoaded', function(){
   });
 
   btnCerrar.addEventListener('click', cerrarPanel);
+
+  if (new URLSearchParams(location.search).get('abrir_wizard') === '1') {
+    const primero = document.querySelector('.pf-wizard-abrir');
+    if (primero) abrirPanel(primero.dataset.wizardUrl);
+  }
 
   // Disparado por el propio fragmento (quiz_dinamico.php) cuando necesita
   // "navegar" (iniciar, avanzar a resultado, reintentar) sin salir de la

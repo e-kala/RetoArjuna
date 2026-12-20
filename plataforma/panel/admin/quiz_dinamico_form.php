@@ -20,7 +20,46 @@ $tiposConOpciones=['opcion_unica','opcion_multiple','lista'];
 $tiposRamaPorOpcion=['opcion_unica','lista'];
 
 $error='';
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'vincular_para_que') {
+require_once __DIR__.'/../../backend/wizard_cadenas.php';
+wizard_cadenas_asegurar_esquema($conn);
+if($id){$s=$conn->prepare('SELECT * FROM quiz_dinamico WHERE id=?');$s->bind_param('i',$id);$s->execute();$quiz=$s->get_result()->fetch_assoc()?:$quiz;$s->close();}
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'config_conexion') {
+    $cfgBloq = $bloqueado && !empty($quiz['config_definida_at']);
+    $opFija = $bloqueado && !empty($quiz['pregunta_para_que_id']);
+    $menuArea = array_key_exists($_POST['menu_area'] ?? '', WIZARD_MENU_AREA) ? $_POST['menu_area'] : 'ninguno';
+    $menuCambio = array_key_exists($_POST['menu_cambio'] ?? '', WIZARD_MENU_CAMBIO) ? $_POST['menu_cambio'] : 'ninguno';
+    $menuAcc = array_key_exists($_POST['menu_acciones'] ?? '', WIZARD_MENU_ACCIONES) ? $_POST['menu_acciones'] : 'ninguno';
+    $op = $opFija ? 'para_que' : (array_key_exists($_POST['operacion'] ?? '', WIZARD_OPERACIONES) ? $_POST['operacion'] : 'contexto');
+    $pregOrigen = (int) ($_POST['operacion_pregunta_id'] ?? 0) ?: null;
+    $metodo = array_key_exists($_POST['metodo_validacion'] ?? '', WIZARD_METODOS_VALIDACION) ? $_POST['metodo_validacion'] : 'pendiente';
+    $objetivo = trim((string) ($_POST['objetivo_pedagogico'] ?? '')) ?: null;
+    $criterio = trim((string) ($_POST['criterio_observable'] ?? '')) ?: null;
+    if ($pregOrigen) {
+        $st = $conn->prepare("SELECT 1 FROM quiz_dinamico_preguntas WHERE id=? AND quiz_id=? AND sesion_id IS NULL AND tipo IN ('texto_corto','texto_libre')");
+        $st->bind_param('ii', $pregOrigen, $id);
+        $st->execute();
+        if (!$st->get_result()->fetch_row()) $pregOrigen = null;
+        $st->close();
+    }
+    if (in_array($op, ['para_que', 'asociar_accion', 'agregar_accion'], true) && $menuCambio === 'ninguno') $menuCambio = $op === 'para_que' ? 'permitir_nuevo' : 'existente';
+    if ($cfgBloq) $error = 'La configuración está protegida porque el Wizard ya tiene sesiones. Clónalo para cambiarla.';
+    elseif ($op === 'para_que' && !$pregOrigen) $error = 'El para qué necesita una pregunta de texto de este Wizard.';
+    elseif ($op === 'para_que' && !empty($quiz['ia_activa'])) $error = 'El para qué necesita un recorrido con la IA desactivada.';
+    elseif (in_array($op, ['agregar_accion', 'crear_cambio'], true) && !$pregOrigen) $error = 'Elige la pregunta de texto cuyo contenido se guardará.';
+    elseif ($op === 'asociar_accion' && $menuAcc === 'ninguno') $error = 'Para relacionar el resultado con una acción, activa el menú de acciones del cambio.';
+    elseif ($op === 'crear_cambio' && $menuArea === 'ninguno') $menuArea = 'al_crear';
+    if (!$error) {
+        $paraQue = $op === 'para_que' ? $pregOrigen : null;
+        $origen = $op === 'para_que' ? null : $pregOrigen;
+        $st = $conn->prepare('UPDATE quiz_dinamico SET menu_area=?, menu_cambio=?, menu_acciones=?, operacion=?, operacion_pregunta_id=?, pregunta_para_que_id=?, objetivo_pedagogico=?, criterio_observable=?, metodo_validacion=?, config_definida_at=IF(?=1, NOW(), config_definida_at) WHERE id=?');
+        $marcar = $bloqueado ? 1 : 0;
+        $st->bind_param('ssssiisssii', $menuArea, $menuCambio, $menuAcc, $op, $origen, $paraQue, $objetivo, $criterio, $metodo, $marcar, $id);
+        $st->execute();
+        $st->close();
+        header('Location: quiz_dinamico_form.php?id=' . $id . '&config=1#vinculoParaQue');
+        exit;
+    }
+} elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'vincular_para_que') {
     $pregunta = (int) ($_POST['pregunta_para_que_id'] ?? 0) ?: null;
     $elegible = !$pregunta;
     if ($pregunta && $id && empty($quiz['ia_activa'])) {
@@ -258,6 +297,7 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
 </div>
 <?php if(!empty($error)):?><div class="alert alert-danger"><?=htmlspecialchars($error)?></div><?php endif;?>
 <?php if(!$iaConfigurada):?><div class="alert alert-info"><strong>La estructura de IA está lista, pero falta la clave del entorno.</strong> Los Wizards seguirán guardando respuestas; sus resúmenes quedarán pendientes hasta definir <code>OPENAI_API_KEY</code> en el <code>config.local.php</code> privado del servidor.</div><?php endif;?>
+<?php if(isset($_GET['config'])):?><div class="alert alert-success">Configuración de conexión guardada.</div><?php endif;?>
 <?php if(isset($_GET['clonado'])):?><div class="alert alert-success">Clon creado con el ID <?=$id?>. Está en borrador y sin curso ni lección: adáptalo y después vincúlalo desde el <a href="quiz_dinamico.php">módulo de Wizards</a>.</div><?php endif;?>
 <?php if($bloqueado):?><div class="alert alert-warning">Este Wizard ya tiene sesiones registradas: su estructura y rutas quedan bloqueadas para proteger el historial. Sí puedes activar la orientación con IA y ajustar sus reglas por pregunta. Para cambiar preguntas, rutas o su función, <strong>clónalo</strong> (ID nuevo); las sesiones existentes conservan este ID y versión.</div><?php endif;?>
 
@@ -330,22 +370,40 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
 <div class="col-12 d-flex flex-wrap align-items-center gap-2"><button class="btn btn-success">Guardar Wizard</button><a id="btnProbarWizard" class="btn btn-outline-primary <?=$id?'':'d-none'?>" target="_blank" rel="noopener" href="../../index.php?action=quiz_dinamico&id=<?=$id?>&preview=1"><i class="bi bi-eye me-1"></i>Probar antes de publicar</a><span id="wizardAutosaveEstado" class="small" aria-live="polite"></span></div>
 </form>
 
-<?php if ($id && $preguntas): ?>
+<?php if ($id): $cfgBloq = $bloqueado && !empty($quiz['config_definida_at']); $opFija = $bloqueado && !empty($quiz['pregunta_para_que_id']);
+  $preguntasTexto = array_values(array_filter($preguntas ?? [], fn($p) => in_array($p['tipo'], ['texto_corto','texto_libre'], true)));
+  $opActual = (string) ($quiz['operacion'] ?? 'contexto'); $pregOrigen = $opActual === 'para_que' ? (int) ($quiz['pregunta_para_que_id'] ?? 0) : (int) ($quiz['operacion_pregunta_id'] ?? 0);
+  $selCfg = function (string $name, array $opciones, string $actual) use ($cfgBloq) { $h = '<select class="form-select" name="' . $name . '"' . ($cfgBloq ? ' disabled' : '') . '>'; foreach ($opciones as $k => $t) $h .= '<option value="' . htmlspecialchars($k) . '"' . ($k === $actual ? ' selected' : '') . '>' . htmlspecialchars($t) . '</option>'; return $h . '</select>'; }; ?>
 <form method="post" class="card p-3 mt-4" id="vinculoParaQue">
   <?= csrf_field() ?>
   <input type="hidden" name="id" value="<?= $id ?>">
-  <input type="hidden" name="accion" value="vincular_para_que">
-  <label class="form-label fw-semibold" for="preguntaParaQue">Pregunta final para guardar el para qué en Mi proceso</label>
-  <select class="form-select" id="preguntaParaQue" name="pregunta_para_que_id">
-    <option value="">Sin vincular</option>
-    <?php foreach ($preguntas as $pregunta): ?>
-      <?php if (in_array($pregunta['tipo'], ['texto_corto','texto_libre'], true)): ?>
-        <option value="<?= (int) $pregunta['id'] ?>" <?= (int) ($quiz['pregunta_para_que_id'] ?? 0) === (int) $pregunta['id'] ? 'selected' : '' ?>><?= htmlspecialchars($pregunta['enunciado']) ?></option>
-      <?php endif; ?>
-    <?php endforeach; ?>
-  </select>
-  <p class="form-text">Para Wizards sin IA. El estudiante elige un cambio y su respuesta se guarda al terminar el recorrido.</p>
-  <div><button type="submit" class="btn btn-outline-primary">Guardar vinculación</button></div>
+  <input type="hidden" name="accion" value="config_conexion">
+  <h2 class="h5 mb-1">Conexión con Mi proceso y aprendizaje</h2>
+  <p class="small text-muted">Cada capa se configura por separado de la función. Las sesiones guardan la configuración con la que empezaron.</p>
+  <?php if ($cfgBloq): ?><div class="alert alert-secondary small py-2">Configuración protegida: el Wizard ya tiene sesiones. Para cambiarla, clónalo (ID nuevo).</div><?php elseif ($bloqueado): ?><div class="alert alert-info small py-2">El Wizard ya tiene sesiones: esta configuración se puede definir <strong>una vez</strong>; después quedará protegida.<?= $opFija ? ' La operación «para qué» ya está en uso y se conserva.' : '' ?></div><?php endif; ?>
+  <div class="fw-semibold mt-2">1 · Menús contextuales</div>
+  <div class="row g-2 mt-1">
+    <div class="col-md-4"><label class="form-label small">Menú de áreas</label><?= $selCfg('menu_area', WIZARD_MENU_AREA, (string) ($quiz['menu_area'] ?? 'ninguno')) ?><div class="form-text">Se pide al crear un cambio nuevo o al inicio; un cambio existente conserva su área.</div></div>
+    <div class="col-md-4"><label class="form-label small">Selector de cambios</label><?= $selCfg('menu_cambio', WIZARD_MENU_CAMBIO, (string) ($quiz['menu_cambio'] ?? 'ninguno')) ?><div class="form-text">Un cambio con cadena en este curso se retoma en su Wizard y lección; uno nuevo empieza en el primer Wizard.</div></div>
+    <div class="col-md-4"><label class="form-label small">Menú de acciones del cambio</label><?= $selCfg('menu_acciones', WIZARD_MENU_ACCIONES, (string) ($quiz['menu_acciones'] ?? 'ninguno')) ?><div class="form-text">Filtrado por el cambio confirmado; se puede no elegir acción.</div></div>
+  </div>
+  <div class="fw-semibold mt-3">2 · Operación y mapeo del resultado</div>
+  <div class="row g-2 mt-1">
+    <div class="col-md-7"><label class="form-label small">Qué hace el Wizard en Mi proceso</label><?php if ($opFija): ?><input type="hidden" name="operacion" value="para_que"><?php endif; ?><?= $opFija ? '<select class="form-select" disabled><option>' . htmlspecialchars(WIZARD_OPERACIONES['para_que']) . '</option></select>' : $selCfg('operacion', WIZARD_OPERACIONES, $opActual) ?></div>
+    <div class="col-md-5"><label class="form-label small">Pregunta o variable de origen</label>
+      <?php if ($opFija): ?><input type="hidden" name="operacion_pregunta_id" value="<?= (int) $quiz['pregunta_para_que_id'] ?>"><?php endif; ?>
+      <select class="form-select" name="operacion_pregunta_id"<?= ($cfgBloq || $opFija) ? ' disabled' : '' ?>><option value="">Sin pregunta de origen</option><?php foreach ($preguntasTexto as $pt): ?><option value="<?= (int) $pt['id'] ?>"<?= (int) $pt['id'] === $pregOrigen ? ' selected' : '' ?>><?= htmlspecialchars(mb_strimwidth($pt['enunciado'], 0, 90, '…')) ?></option><?php endforeach; ?></select>
+      <div class="form-text">Respuesta de texto que se guarda (para qué, acción nueva o cambio nuevo).</div></div>
+  </div>
+  <p class="form-text mb-0">Toda escritura se muestra a la persona y se guarda solo si la confirma. «Para qué» requiere la IA desactivada; las demás operaciones funcionan con o sin IA.</p>
+  <div class="fw-semibold mt-3">3 · Objetivo y validación del aprendizaje</div>
+  <div class="row g-2 mt-1">
+    <div class="col-md-6"><label class="form-label small">Objetivo pedagógico</label><textarea class="form-control" rows="2" name="objetivo_pedagogico"<?= $cfgBloq ? ' disabled' : '' ?>><?= htmlspecialchars((string) ($quiz['objetivo_pedagogico'] ?? '')) ?></textarea></div>
+    <div class="col-md-6"><label class="form-label small">Criterio observable</label><textarea class="form-control" rows="2" name="criterio_observable"<?= $cfgBloq ? ' disabled' : '' ?>><?= htmlspecialchars((string) ($quiz['criterio_observable'] ?? '')) ?></textarea></div>
+    <div class="col-md-6"><label class="form-label small">Método de validación</label><?= $selCfg('metodo_validacion', WIZARD_METODOS_VALIDACION, (string) ($quiz['metodo_validacion'] ?? 'pendiente')) ?></div>
+  </div>
+  <p class="form-text">Sin objetivo y criterio, cada recorrido completado se registra como participación. Terminar el Wizard no valida por sí solo el aprendizaje (salvo la regla automática).</p>
+  <?php if (!$cfgBloq): ?><div><button type="submit" class="btn btn-outline-primary">Guardar configuración</button></div><?php endif; ?>
 </form>
 <?php endif; ?>
 

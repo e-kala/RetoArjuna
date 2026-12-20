@@ -676,6 +676,7 @@ $mpEfecto = static function (array $a) use ($mpH): string {
     <button type="button" role="tab" id="mpTabBtnCambios" data-mp-tab="cambios" aria-controls="mpTabCambios" aria-selected="true">Mis cambios</button>
     <button type="button" role="tab" id="mpTabBtnWizards" data-mp-tab="wizards" aria-controls="mpMisWizards" aria-selected="false" tabindex="-1">Mis Wizards</button>
     <button type="button" role="tab" id="mpTabBtnAprendizajes" data-mp-tab="aprendizajes" aria-controls="mpAprendizajes" aria-selected="false" tabindex="-1">Experiencias y aprendizajes</button>
+    <button type="button" role="tab" id="mpTabBtnPermisos" data-mp-tab="permisos" aria-controls="mpPermisos" aria-selected="false" tabindex="-1">Permisos para compartir</button>
   </div>
 
   <div id="mpTabCambios" role="tabpanel" aria-labelledby="mpTabBtnCambios">
@@ -1234,7 +1235,7 @@ $mpEfecto = static function (array $a) use ($mpH): string {
   // Los paneles de Wizards y Experiencias los pinta quiz_dinamico_resumen.php
   // después de este archivo, por eso se buscan al usarlos.
   var pestanas = [].slice.call(raiz.querySelectorAll('[data-mp-tab]'));
-  var HASH_TAB = { '#mpMisWizards': 'wizards', '#mpAprendizajes': 'aprendizajes' };
+  var HASH_TAB = { '#mpMisWizards': 'wizards', '#mpAprendizajes': 'aprendizajes', '#mpPermisos': 'permisos' };
   function mostrarPestana(nombre, enfocar) {
     pestanas.forEach(function (b) {
       var activa = b.dataset.mpTab === nombre, panel = document.getElementById(b.getAttribute('aria-controls'));

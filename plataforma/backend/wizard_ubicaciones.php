@@ -208,7 +208,7 @@ function wizard_clonar(mysqli $conn, int $quizId): int
 
     $conn->begin_transaction();
     try {
-        $nuevoId = $copiarFila($conn, 'quiz_dinamico', $quiz, ['id', 'created_at', 'updated_at', 'pregunta_inicial_id', 'pregunta_para_que_id'], [
+        $nuevoId = $copiarFila($conn, 'quiz_dinamico', $quiz, ['id', 'created_at', 'updated_at', 'pregunta_inicial_id', 'pregunta_para_que_id', 'operacion_pregunta_id', 'config_definida_at'], [
             'titulo' => mb_substr($quiz['titulo'] . ' (clon de ID ' . $quizId . ')', 0, 180),
             'estado' => 'borrador',
             'version' => 1,
@@ -248,6 +248,14 @@ function wizard_clonar(mysqli $conn, int $quizId): int
         $upd->bind_param('iii', $inicial, $paraQue, $nuevoId);
         $upd->execute();
         $upd->close();
+        // Pregunta de origen de la operación (3a Actualización): se mapea al clon.
+        if (!empty($quiz['operacion_pregunta_id']) && isset($mapa[(int) $quiz['operacion_pregunta_id']])) {
+            $origenNuevo = $mapa[(int) $quiz['operacion_pregunta_id']];
+            $upd = $conn->prepare('UPDATE quiz_dinamico SET operacion_pregunta_id=? WHERE id=?');
+            $upd->bind_param('ii', $origenNuevo, $nuevoId);
+            $upd->execute();
+            $upd->close();
+        }
         $funciones = recurso_funciones_de($conn, 'wizard', $quizId);
         if ($funciones['principal']) recurso_funciones_guardar($conn, 'wizard', $nuevoId, $funciones['principal'], $funciones['secundarias']);
         $conn->commit();

@@ -15,7 +15,11 @@ $tituloInstrumento = (string) ($instrumentoLeccion['documento']['titulo'] ?? 'In
   data-base="<?= htmlspecialchars(BASE_URL, ENT_QUOTES) ?>"
   data-logo="<?= htmlspecialchars(BASE_URL . '/assets/img/instrumento_logo_arjuna.png', ENT_QUOTES) ?>">
   <div class="card-body">
+    <div class="small text-muted mb-1">Instrumento interactivo · ID <?= (int) $instrumentoLeccion['id'] ?> · versión <?= (int) ($instrumentoLeccion['version'] ?? 1) ?></div>
     <h2 class="h5 mb-1"><i class="bi bi-compass"></i> <?= htmlspecialchars($tituloInstrumento) ?></h2>
+    <?php if (!empty($instrumentoLeccion['objetivo']) || !empty($instrumentoLeccion['criterio'])): ?>
+      <div class="small text-muted mb-2"><?php if (!empty($instrumentoLeccion['objetivo'])): ?><div><strong>Objetivo pedagógico:</strong> <?= htmlspecialchars((string) $instrumentoLeccion['objetivo']) ?></div><?php endif; ?><?php if (!empty($instrumentoLeccion['criterio'])): ?><div><strong>Criterio observable:</strong> <?= htmlspecialchars((string) $instrumentoLeccion['criterio']) ?></div><?php endif; ?></div>
+    <?php endif; ?>
     <?php if (!$usuario): ?>
       <p class="text-muted mb-0"><a href="<?= htmlspecialchars(BASE_URL . '/index.php?action=ingreso&volver=' . rawurlencode(leccion_instrumento_url($leccionId, $revisionInstrumento ?? 0)), ENT_QUOTES) ?>">Inicia sesión</a> para completar este instrumento.</p>
     <?php else: ?>
@@ -130,4 +134,4 @@ $tituloInstrumento = (string) ($instrumentoLeccion['documento']['titulo'] ?? 'In
   }
 </style>
 <link rel="stylesheet" href="<?= htmlspecialchars(BASE_URL, ENT_QUOTES) ?>/assets/leccion_instrumento_html.css?v=2">
-<script src="<?= htmlspecialchars(BASE_URL, ENT_QUOTES) ?>/assets/leccion_instrumento.js?v=15"></script>
+<script src="<?= htmlspecialchars(BASE_URL, ENT_QUOTES) ?>/assets/leccion_instrumento.js?v=16"></script>

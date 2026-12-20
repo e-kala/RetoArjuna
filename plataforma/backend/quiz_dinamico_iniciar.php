@@ -21,7 +21,9 @@ if ($esPreview && !$esAdmin) {
 }
 
 quiz_dinamico_asegurar_esquema($conn);
-$stmt = $conn->prepare("SELECT id, ia_activa, pregunta_inicial_id,pregunta_para_que_id FROM quiz_dinamico WHERE id = ? AND (estado = 'publicado' OR ?=1)");
+require_once __DIR__ . '/wizard_cadenas.php';
+wizard_cadenas_asegurar_esquema($conn);
+$stmt = $conn->prepare("SELECT id, ia_activa, pregunta_inicial_id,pregunta_para_que_id,menu_cambio,menu_acciones,menu_area FROM quiz_dinamico WHERE id = ? AND (estado = 'publicado' OR ?=1)");
 $previewValor = $esPreview ? 1 : 0;
 $stmt->bind_param('ii', $quizId, $previewValor);
 $stmt->execute();
@@ -69,7 +71,8 @@ if ((int) $wizard['ia_activa'] === 1 && !$consentimientoIa) {
 
 $procesoId = null;
 $activa = null;
-if (!$esPreview && !empty($wizard['pregunta_para_que_id'])) {
+$usaSelector = wizard_usa_selector_cambio($wizard);
+if (!$esPreview && $usaSelector) {
     if (!quiz_dinamico_acceso_cambio($conn, $quizId, current_user())) {
         http_response_code(403);
         echo json_encode(['success' => false, 'message' => 'Necesitas acceso a la lección o sesión de este Wizard.']);
@@ -82,9 +85,38 @@ if (!$esPreview && !empty($wizard['pregunta_para_que_id'])) {
         exit;
     }
     $activa = quiz_dinamico_sesion_activa($conn, $quizId, $usuarioId, false, $procesoId);
+} elseif (!$esPreview) {
+    // Sin selector: el cambio llega como contexto desde una cadena (no escribe en Mi proceso).
+    $contexto = filter_input(INPUT_POST, 'cambio_id', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if ($contexto && quiz_dinamico_cambio_propio($conn, $usuarioId, $contexto)) {
+        $procesoId = $contexto;
+        $activa = quiz_dinamico_sesion_activa($conn, $quizId, $usuarioId, false, $procesoId);
+    }
 }
+// Menú de acciones del cambio (opcional) y área elegida al inicio.
+$accionId = null;
+if ($procesoId && ($wizard['menu_acciones'] ?? 'ninguno') !== 'ninguno') {
+    $accionPost = (int) ($_POST['accion_id'] ?? 0);
+    if ($accionPost > 0) {
+        $stmt = $conn->prepare("SELECT id FROM usuario_wizard_acciones WHERE id=? AND proceso_id=? AND estado<>'descartada'");
+        $stmt->bind_param('ii', $accionPost, $procesoId);
+        $stmt->execute();
+        $accionId = $stmt->get_result()->fetch_row() ? $accionPost : null;
+        $stmt->close();
+    }
+}
+$areaElegida = ($wizard['menu_area'] ?? 'ninguno') === 'inicio' ? mb_substr(trim((string) ($_POST['area'] ?? '')), 0, 180) : '';
 // Editar siempre crea una sesión nueva: la página retoma la sesión en curso
 // más reciente, así que la edición queda por encima de un borrador a medias.
 if ($sesionBase) $activa = null;
+$nueva = !isset($activa['id']);
 $sesionId = $activa['id'] ?? quiz_dinamico_iniciar_sesion($conn, $usuarioId, $quizId, $consentimientoIa, $esPreview, $procesoId, $sesionBase ? (int) $sesionBase['id'] : null);
+if ($nueva && ($accionId || $areaElegida !== '')) {
+    $areaSql = $areaElegida !== '' ? $areaElegida : null;
+    $stmt = $conn->prepare('UPDATE quiz_dinamico_sesiones SET accion_id=?, area_elegida=? WHERE id=?');
+    $stmt->bind_param('isi', $accionId, $areaSql, $sesionId);
+    $stmt->execute();
+    $stmt->close();
+}
+if (!$esPreview) wizard_cadena_sincronizar($conn, (int) $sesionId);
 echo json_encode(['success' => true, 'sesion_id' => (int) $sesionId, 'cambio_id' => $procesoId]);

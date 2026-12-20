@@ -2,7 +2,9 @@
 require_once __DIR__ . '/../backend/wizard_procesos.php';
 require_once __DIR__ . '/../backend/quiz_dinamico.php';
 require_once __DIR__ . '/../backend/wizard_voz_realtime.php';
+require_once __DIR__ . '/../backend/wizard_cadenas.php';
 quiz_dinamico_asegurar_esquema($conn);
+wizard_cadenas_asegurar_esquema($conn);
 
 $quizId = (int) ($_GET['id'] ?? 0);
 $usuario = current_user();
@@ -43,8 +45,32 @@ if (!$usuario) {
 }
 
 $usuarioId = (int) $usuario['id'];
-$requiereCambio = !$esVistaPrevia && !empty($quiz['pregunta_para_que_id']);
+$requiereCambio = !$esVistaPrevia && wizard_usa_selector_cambio($quiz);
 $cambioId = $requiereCambio ? (int) ($_GET['cambio'] ?? 0) : 0;
+// Sin selector, el cambio puede llegar como contexto de una cadena (?cambio=).
+if (!$requiereCambio && !$esVistaPrevia && (int) ($_GET['cambio'] ?? 0) > 0
+    && quiz_dinamico_cambio_propio($conn, $usuarioId, (int) $_GET['cambio'])) {
+    $cambioId = (int) $_GET['cambio'];
+}
+// Cadenas: curso/evento y lección de este Wizard (si es inequívoca).
+$ubicacionesQuiz = wizard_ubicaciones_de($conn, $quizId);
+$leccionQuiz = count($ubicacionesQuiz) === 1 ? $ubicacionesQuiz[0] : null;
+$destinosCambio = [];
+if ($requiereCambio && $leccionQuiz) {
+    $padreQuiz = wizard_padre_de_leccion($conn, (int) $leccionQuiz['leccion_id']);
+    if ($padreQuiz && $padreQuiz['id']) {
+        foreach (wizard_selector_cambios($conn, $usuarioId, $padreQuiz['tipo'], (int) $padreQuiz['id']) as $op) {
+            $d = $op['destino'];
+            $aqui = !$d || (int) $d['leccion_id'] === (int) $leccionQuiz['leccion_id'];
+            $destinosCambio[$op['proceso_id']] = ['texto' => wizard_selector_texto($op), 'aqui' => $aqui,
+                'url' => $d && !$aqui ? wizard_url_leccion_cambio((int) $d['leccion_id'], $op['proceso_id']) : null];
+        }
+    }
+}
+$esParaQue = !empty($quiz['pregunta_para_que_id']);
+$permiteNuevoCambio = $esParaQue || ($quiz['menu_cambio'] ?? '') === 'permitir_nuevo';
+$menuAreaInicio = ($quiz['menu_area'] ?? '') === 'inicio';
+$menuAcciones = (string) ($quiz['menu_acciones'] ?? 'ninguno');
 $cambioWizard = null;
 $opcionesCambio = [];
 if ($requiereCambio) {
@@ -65,6 +91,16 @@ if ($requiereCambio) {
 
 $sesionActiva = (!$requiereCambio || $cambioWizard)
     ? quiz_dinamico_sesion_activa($conn, $quizId, $usuarioId, $esVistaPrevia, $cambioId ?: null) : null;
+if (!$sesionActiva && !$requiereCambio && !$cambioId) {
+    // Sin cambio en la URL: retomar el recorrido en curso más reciente, tenga o no cambio de contexto.
+    $stmt = $conn->prepare("SELECT s.id,s.pregunta_actual_id,s.proceso_id FROM quiz_dinamico_sesiones s
+        JOIN quiz_dinamico_preguntas p ON p.id=s.pregunta_actual_id AND p.quiz_id=s.quiz_id
+        WHERE s.usuario_id=? AND s.quiz_id=? AND s.estado='en_progreso' AND s.es_preview=? ORDER BY s.id DESC LIMIT 1");
+    $stmt->bind_param('iii', $usuarioId, $quizId, $previewValor);
+    $stmt->execute();
+    $sesionActiva = $stmt->get_result()->fetch_assoc() ?: null;
+    $stmt->close();
+}
 
 $sesionIdParam = (int) ($_GET['sesion'] ?? 0);
 $sesionCompletadaId = 0;
@@ -156,6 +192,33 @@ if ($sesionIdParam) {
         <button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0" id="btnReintentarIa" data-sesion-id="<?= (int)$sesionCompletadaId ?>">Generar resumen</button>
       </div>
     <?php endif; ?>
+    <?php
+      $propuestaOp = $esVistaPrevia ? null : wizard_operacion_propuesta($conn, $detalle);
+      $siguienteCadena = (!$esVistaPrevia && !empty($detalle['cadena_id'])) ? wizard_cadena_siguiente($conn, (int) $detalle['cadena_id']) : null;
+    ?>
+    <?php if ($propuestaOp): ?>
+      <div class="card border-warning p-3 mb-3" id="wzOperacion" data-sesion-id="<?= (int) $sesionCompletadaId ?>">
+        <div class="fw-semibold mb-1"><i class="bi bi-journal-check me-1" aria-hidden="true"></i>¿Lo guardamos en Mi proceso?</div>
+        <p class="mb-2"><?= htmlspecialchars($propuestaOp['texto']) ?></p>
+        <?php if ($propuestaOp['pide_area']): ?>
+          <label class="form-label small fw-semibold" for="wzOperacionArea">Área de tu vida</label>
+          <select class="form-select form-select-sm mb-2" id="wzOperacionArea" style="max-width:22rem"><option value="">Elige un área</option><?php foreach (wizard_procesos_opciones('areas') as $a): ?><option><?= htmlspecialchars($a) ?></option><?php endforeach; ?></select>
+        <?php endif; ?>
+        <div class="d-flex flex-wrap gap-2">
+          <button type="button" class="btn btn-sm btn-primary" style="background:#f7931e;border-color:#f7931e;" data-op="confirmar">Sí, guardarlo</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-op="descartar">No guardar</button>
+        </div>
+        <div class="small mt-2" data-op-msg aria-live="polite"></div>
+      </div>
+    <?php endif; ?>
+    <?php if ($siguienteCadena && !$embebido): ?>
+      <div class="alert alert-light border d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span>Siguiente punto de esta cadena: <strong>Lección <?= (int) $siguienteCadena['numero'] ?> · <?= htmlspecialchars($siguienteCadena['leccion_titulo']) ?></strong> <span class="badge text-bg-light border fw-normal">Wizard ID <?= (int) $siguienteCadena['quiz_id'] ?></span></span>
+        <a class="btn btn-sm btn-outline-primary" href="<?= htmlspecialchars(wizard_url_leccion_cambio((int) $siguienteCadena['leccion_id'], (int) $detalle['proceso_id'])) ?>">Abrir lección y continuar</a>
+      </div>
+    <?php elseif ($siguienteCadena): ?>
+      <p class="small text-muted">Siguiente punto de esta cadena: Lección <?= (int) $siguienteCadena['numero'] ?> · <?= htmlspecialchars($siguienteCadena['leccion_titulo']) ?>. Lo encuentras en Mis Wizards.</p>
+    <?php endif; ?>
     <p class="text-muted">Tus respuestas guardadas:</p>
     <div class="list-group mb-4">
       <?php foreach ($detalle['respuestas'] as $r): ?>
@@ -200,15 +263,31 @@ if ($sesionIdParam) {
     <?php endif; ?>
     <?php if ($requiereCambio && !$cambioWizard && $opcionesCambio): ?>
       <div class="mb-3">
-        <label class="form-label fw-semibold" for="quizCambioId">¿Con qué cambio quieres trabajar?</label>
+        <?php if ($menuAreaInicio): $areasOpc = array_values(array_unique(array_column($opcionesCambio, 'area'))); ?>
+          <label class="form-label fw-semibold" for="quizAreaId">Área de tu vida</label>
+          <select class="form-select mb-3" id="quizAreaId"><option value="">Todas las áreas</option><?php foreach ($areasOpc as $a): ?><option value="<?= htmlspecialchars($a) ?>"><?= htmlspecialchars($a) ?></option><?php endforeach; ?></select>
+        <?php endif; ?>
+        <label class="form-label fw-semibold" for="quizCambioId">¿Con qué cambio quieres continuar?</label>
         <select class="form-select" id="quizCambioId">
           <option value="">Selecciona uno de tus cambios activos</option>
-          <?php foreach ($opcionesCambio as $opcion): ?>
-            <option value="<?= (int) $opcion['id'] ?>"><?= htmlspecialchars($opcion['cambio'] . ' · ' . $opcion['area']) ?></option>
+          <?php foreach ($opcionesCambio as $opcion): $dc = $destinosCambio[(int) $opcion['id']] ?? null; ?>
+            <option value="<?= (int) $opcion['id'] ?>" data-area="<?= htmlspecialchars($opcion['area']) ?>"<?php if ($dc): ?> data-destino="<?= htmlspecialchars($dc['texto']) ?>"<?php if ($dc['url']): ?> data-url="<?= htmlspecialchars($dc['url']) ?>"<?php endif; endif; ?>><?= htmlspecialchars($opcion['cambio'] . ' · ' . $opcion['area']) ?></option>
           <?php endforeach; ?>
         </select>
-        <div class="form-text">Al completar el Wizard, tu para qué final se guardará en ese cambio.</div>
-        <div class="mt-2" id="quizAgregarCambio"></div>
+        <div class="form-text"><?= $esParaQue ? 'Al completar el Wizard, tu para qué final se guardará en ese cambio.' : 'Cada cambio conserva su propia cadena y sus respuestas.' ?></div>
+        <div class="alert alert-light border small mt-2 mb-0 d-none" id="quizDestinoCambio" aria-live="polite"><span></span>
+          <div class="d-flex flex-wrap gap-2 mt-2 d-none" data-destino-botones><a class="btn btn-sm btn-primary" style="background:#f7931e;border-color:#f7931e;" data-destino-ir href="#">Abrir lección correspondiente</a><button type="button" class="btn btn-sm btn-outline-secondary" data-destino-aqui>Continuar aquí</button></div>
+        </div>
+        <?php if ($menuAcciones !== 'ninguno'): ?>
+          <div class="mt-3 d-none" id="quizAccionesBloque">
+            <label class="form-label fw-semibold" for="quizAccionId">Acción del cambio <span class="fw-normal text-muted">(opcional)</span></label>
+            <select class="form-select" id="quizAccionId"><option value="">Sin elegir una acción</option></select>
+            <?php if ($menuAcciones === 'existentes_y_agregar'): ?>
+              <div class="input-group input-group-sm mt-2"><input class="form-control" id="quizAccionNueva" maxlength="700" placeholder="Agregar una acción a este cambio"><button type="button" class="btn btn-outline-secondary" id="quizAccionAgregar">Agregar…</button></div>
+            <?php endif; ?>
+          </div>
+        <?php endif; ?>
+        <?php if ($permiteNuevoCambio): ?><div class="mt-2" id="quizAgregarCambio"></div><?php endif; ?>
       </div>
     <?php elseif ($requiereCambio && !$cambioWizard): ?>
       <p>Necesitas un cambio activo para comenzar.</p>
@@ -345,7 +424,7 @@ if ($sesionIdParam) {
       const res = await fetch('backend/quiz_dinamico_iniciar.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ quiz_id: QUIZ_ID, cambio_id: cambio || '', preview: ES_PREVIEW ? '1' : '0', consentimiento_ia: document.getElementById('consentimientoIa')?.checked ? '1' : '0', csrf_token: CSRF_TOKEN }),
+        body: new URLSearchParams({ quiz_id: QUIZ_ID, cambio_id: cambio || '', accion_id: document.getElementById('quizAccionId')?.value || '', area: document.getElementById('quizAreaId')?.value || '', preview: ES_PREVIEW ? '1' : '0', consentimiento_ia: document.getElementById('consentimientoIa')?.checked ? '1' : '0', csrf_token: CSRF_TOKEN }),
       });
       const datos = await res.json();
       if (!datos.success) { alert(datos.message || 'No se pudo iniciar el Wizard.'); return; }
@@ -360,6 +439,68 @@ if ($sesionIdParam) {
     finally { btnComenzar.disabled = false; }
   }
   if (btnComenzar) btnComenzar.onclick = iniciar;
+
+  // Selector de cambio: destino de su cadena, filtro por área y acciones del cambio.
+  const ACCIONES_POR_CAMBIO = <?= json_encode((object) array_map(static fn($p) => array_values(array_map(static fn($a) => ['id' => (int) $a['id'], 'descripcion' => $a['descripcion']], array_filter($p['acciones'] ?? [], static fn($a) => $a['estado'] !== 'descartada'))), array_column($opcionesCambio, null, 'id')), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+  const selCambio = document.getElementById('quizCambioId');
+  const cajaDestino = document.getElementById('quizDestinoCambio');
+  let destinoAceptadoAqui = false;
+  function actualizarDestino() {
+    if (!selCambio || !cajaDestino) return;
+    const op = selCambio.selectedOptions[0];
+    destinoAceptadoAqui = false;
+    const texto = op && op.dataset.destino;
+    cajaDestino.classList.toggle('d-none', !texto);
+    cajaDestino.querySelector('span').textContent = texto || '';
+    const botones = cajaDestino.querySelector('[data-destino-botones]');
+    botones.classList.toggle('d-none', !(op && op.dataset.url));
+    if (op && op.dataset.url) cajaDestino.querySelector('[data-destino-ir]').href = op.dataset.url;
+    if (btnComenzar) btnComenzar.disabled = Boolean(op && op.dataset.url);
+    const bloque = document.getElementById('quizAccionesBloque');
+    if (bloque) {
+      const lista = (op && ACCIONES_POR_CAMBIO[op.value]) || [];
+      bloque.classList.toggle('d-none', !(op && op.value));
+      const sel = document.getElementById('quizAccionId');
+      sel.innerHTML = '<option value="">Sin elegir una acción</option>' + lista.map(a => '<option value="' + a.id + '">' + escapeHtml(a.descripcion) + '</option>').join('');
+    }
+  }
+  if (selCambio) {
+    selCambio.addEventListener('change', actualizarDestino);
+    cajaDestino?.querySelector('[data-destino-aqui]')?.addEventListener('click', () => { destinoAceptadoAqui = true; cajaDestino.querySelector('[data-destino-botones]').classList.add('d-none'); if (btnComenzar) btnComenzar.disabled = false; });
+    const selArea = document.getElementById('quizAreaId');
+    selArea?.addEventListener('change', () => {
+      Array.from(selCambio.options).forEach(o => { if (o.value) o.hidden = Boolean(selArea.value && o.dataset.area !== selArea.value); });
+      if (selCambio.selectedOptions[0]?.hidden) { selCambio.value = ''; actualizarDestino(); }
+    });
+  }
+  document.getElementById('quizAccionAgregar')?.addEventListener('click', async () => {
+    const input = document.getElementById('quizAccionNueva');
+    const texto = input.value.trim();
+    if (!texto || !selCambio.value) { input.focus(); return; }
+    if (!confirm('¿Agregar la acción «' + texto + '» a este cambio en Mi proceso?')) return;
+    try {
+      const res = await fetch('backend/wizard_proceso_guardar.php', { method: 'POST', credentials: 'same-origin',
+        body: new URLSearchParams({ operacion: 'crear_accion', proceso_id: selCambio.value, descripcion: texto, csrf_token: CSRF_TOKEN }) });
+      const datos = await res.json();
+      if (!datos.success) { alert(datos.message || 'No se pudo agregar la acción.'); return; }
+      location.reload();
+    } catch (e) { alert('Error de red al agregar la acción.'); }
+  });
+
+  // Operación del Wizard al terminar: nada se escribe sin confirmación.
+  document.querySelectorAll('#wzOperacion [data-op]').forEach(b => b.addEventListener('click', async () => {
+    const caja = document.getElementById('wzOperacion');
+    const msg = caja.querySelector('[data-op-msg]');
+    caja.querySelectorAll('[data-op]').forEach(x => x.disabled = true);
+    try {
+      const res = await fetch('backend/wizard_operacion.php', { method: 'POST', credentials: 'same-origin',
+        body: new URLSearchParams({ sesion_id: caja.dataset.sesionId, decision: b.dataset.op, area: document.getElementById('wzOperacionArea')?.value || '', csrf_token: CSRF_TOKEN }) });
+      const datos = await res.json();
+      msg.textContent = datos.message || '';
+      msg.className = 'small mt-2 ' + (datos.success ? 'text-success' : 'text-danger');
+      if (!datos.success) caja.querySelectorAll('[data-op]').forEach(x => x.disabled = false);
+    } catch (e) { msg.textContent = 'Error de red. Intenta de nuevo.'; caja.querySelectorAll('[data-op]').forEach(x => x.disabled = false); }
+  }));
 
   async function cargarPregunta(sesionId, preguntaId){
     try {

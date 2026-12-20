@@ -254,6 +254,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') !== 'elimi
             // conserva el documento; vacío = desactivado, sin borrar respuestas.
             try {
                 leccion_instrumento_guardar_admin($conn, $leccionId, $instrumentoJsonPost, ($_POST['instrumento_activo'] ?? '1') !== '0');
+                // Clasificación pedagógica y funciones del instrumento (3a Actualización).
+                if (array_key_exists('instr_objetivo', $_POST)) {
+                    leccion_instrumento_guardar_clasificacion($conn, (int) $leccionId,
+                        trim((string) $_POST['instr_objetivo']) ?: null, trim((string) ($_POST['instr_criterio'] ?? '')) ?: null, (string) ($_POST['instr_metodo'] ?? 'pendiente'));
+                    $instrGuardado = leccion_instrumento_obtener_por_leccion($conn, (int) $leccionId);
+                    if ($instrGuardado && array_key_exists('instr_funcion_principal', $_POST)) {
+                        require_once __DIR__ . '/../../backend/wizard_funciones.php';
+                        recurso_funciones_guardar($conn, 'instrumento', (int) $instrGuardado['id'], (int) ($_POST['instr_funcion_principal'] ?? 0) ?: null, (array) ($_POST['instr_funcion_secundarias'] ?? []));
+                    }
+                }
             } catch (Throwable $e) {
                 ra_registrar_error('leccion_form.php: no se pudo guardar el instrumento — ' . $e->getMessage(), __FILE__, __LINE__);
             }
@@ -486,6 +496,19 @@ include __DIR__ . '/_header.php';
         <?php endif; ?>
         <div id="instrumentoBuilder" data-endpoint-imagen="../../backend/leccion_instrumento_imagen.php" data-endpoint-narracion="../../backend/leccion_instrumento_narracion.php" data-csrf="<?= htmlspecialchars(csrf_token(), ENT_QUOTES) ?>" data-imagen-base="../../" data-activo="<?= $instrumentoActivoInicial ? '1' : '0' ?>"></div>
         <div id="instrumentoEstado" class="small text-muted mt-2"></div>
+        <?php require_once __DIR__ . '/../../backend/wizard_cadenas.php'; $instrF = $instrumentoActual ? recurso_funciones_de($conn, 'instrumento', (int) $instrumentoActual['id']) : ['principal' => null, 'secundarias' => []]; ?>
+        <div class="border rounded p-3 mt-3" id="instrumentoClasificacion">
+          <div class="fw-semibold mb-1">Clasificación pedagógica del instrumento<?php if ($instrumentoActual): ?> <span class="badge text-bg-light border fw-normal">ID <?= (int) $instrumentoActual['id'] ?> · versión <?= (int) $instrumentoActual['version'] ?></span><?php endif; ?></div>
+          <p class="form-text mt-0">Se crea y edita solo aquí, en esta <?= $nombreElemento ?>. Cada resultado completado se registra en «Experiencias y aprendizajes»; solo cuenta como aprendizaje con objetivo, criterio y resultado validado. Cambiar el contenido, el objetivo o el criterio crea una versión nueva; las respuestas conservan la versión que las produjo.</p>
+          <div class="row g-2">
+            <div class="col-md-6"><label class="form-label small" for="instrObjetivo">Objetivo pedagógico</label><textarea class="form-control" rows="2" id="instrObjetivo" name="instr_objetivo"><?= htmlspecialchars((string) ($instrumentoActual['objetivo'] ?? '')) ?></textarea></div>
+            <div class="col-md-6"><label class="form-label small" for="instrCriterio">Criterio observable</label><textarea class="form-control" rows="2" id="instrCriterio" name="instr_criterio"><?= htmlspecialchars((string) ($instrumentoActual['criterio'] ?? '')) ?></textarea></div>
+            <div class="col-md-6"><label class="form-label small" for="instrMetodo">Método de validación</label><select class="form-select" id="instrMetodo" name="instr_metodo"><?php foreach (WIZARD_METODOS_VALIDACION as $k => $t): ?><option value="<?= $k ?>"<?= ($instrumentoActual['metodo'] ?? 'pendiente') === $k ? ' selected' : '' ?>><?= htmlspecialchars($t) ?></option><?php endforeach; ?></select></div>
+          </div>
+          <div class="fw-semibold small mt-3 mb-1">Funciones del discernimiento</div>
+          <?= recurso_funciones_campos_html($conn, $instrF['principal'], $instrF['secundarias'], 'instr_funcion') ?>
+          <p class="form-text mb-0">El vínculo de un resultado con Mi proceso es opcional y lo elige la persona; guardar un resultado no crea ni modifica cambios o acciones.</p>
+        </div>
         <input type="hidden" name="instrumento_json" id="instrumentoJson" value="<?= htmlspecialchars($instrumentoJsonInicial, ENT_QUOTES) ?>">
         <input type="hidden" name="instrumento_activo" id="instrumentoActivo" value="<?= $instrumentoActivoInicial ? '1' : '0' ?>">
         <script type="application/json" id="instrumentoInicial"><?= json_encode($instrumentoActual ? $instrumentoActual['documento'] : null, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?></script>

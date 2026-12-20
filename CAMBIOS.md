@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 11:30 | Wizard: barra fija «Trabajando en: …» con el cambio elegido, visible durante todo el recorrido (al hacer scroll queda arriba; se actualiza si se cambia desde «Tus cambios»; también en el panel de la lección y en vista previa) (aff0e28) | ✅ | ✅ |
 | 11:05 | Wizard: la vista previa del admin muestra el selector «¿Con qué cambio quieres continuar?» (con sus propios cambios y «Otro») igual que el recorrido real; la vista previa no escribe en Mi proceso (575a8ab) | ✅ | ✅ |
 | 10:40 | Editor de Wizard con sesiones (protegido): «Preguntas y ramas» se abre sola y muestra la estructura completa en solo lectura (tipo, enunciado, ayuda, opciones y a dónde lleva cada una); antes solo se veían los interruptores de IA y parecía vacío (ce0877b) | ✅ | ✅ |
 | 09:55 | Wizard: en la tarjeta «Tus cambios» de una pregunta cada cambio se puede tocar para elegirlo como el cambio con el que se trabaja ese Wizard (queda marcado «Trabajando en este»; también uno recién creado con «Agregar más cambios»); funciona también en la vista previa de Wizards sin publicar (298ebe3, f0f0eda) | ✅ | ✅ |

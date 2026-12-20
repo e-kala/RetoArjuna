@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 04:18 | Admin: el botón ← de la cabecera regresa al nivel anterior (formulario → su listado, lecciones → curso/evento, quiz → lección, Funciones → Wizards); solo las herramientas principales regresan al panel (7aaf6fa) | ✅ | ✅ |
 | 04:05 | Wizards 3a, entrega 1: un Wizard vigente por lección/sesión, clonar (ID nuevo, sin destino), vincular/sustituir con historial (quien empezó el anterior lo termina), versión y lección fijadas en cada sesión, catálogo versionado de Funciones (11) con principal + secundarias (8642d4d). Lista de conflictos en prod: ninguno | ✅ | ✅ |
 | 03:50 | Lecciones: «¿Dónde se muestra la grabación?» (antes/después/[grabacion]), Espacio en el título del colapsable ya no lo abre/cierra, colapsable con check «Ya lo revisé» (612907b). En prod, head.php/dashboard.php/landing_form.php solo con ?v= (sin enlaces cortos) | ✅ | ✅ |
 

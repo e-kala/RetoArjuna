@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 09:55 | Wizard: en la tarjeta «Tus cambios» de una pregunta cada cambio se puede tocar para elegirlo como el cambio con el que se trabaja ese Wizard (queda marcado «Trabajando en este»; también uno recién creado con «Agregar más cambios»); funciona también en la vista previa de Wizards sin publicar (298ebe3, f0f0eda) | ✅ | ✅ |
 | 09:25 | «Experiencias y aprendizajes» → ficha de evidencia: el vínculo con Mi proceso ahora se elige en dos pasos (Sin vínculo / Un área de vida / Un cambio / Una acción → luego el elemento); cambios agrupados por área y acciones por cambio (4e15804) | ✅ | ✅ |
 | 09:18 | Wizard: el selector «¿Con qué cambio quieres continuar?» trae al final «Otro: crear un cambio nuevo…» (abre el formulario en línea) y aparece aunque la persona no tenga cambios activos (df7436b) | ✅ | ✅ |
 | 08:35 | Trayectoria de Facilitador(a) Arjuna (prototipo v0.5): pestaña «Mi trayectoria» (hitos, reconocimientos de participación y cumplimiento, solicitud con evidencias privadas elegidas, formación y práctica, asignación); Admin → Trayectoria de facilitación (expediente, orientar/aceptar, rúbrica y acreditación, asignación sin cierre automático, configuración); retos obligatorios por lección; reconocimiento automático por sesiones opcional por evento (apagado); «Líneas de meta por corroborar» en Facilitación (d64bfd9). En prod, dashboard.php parcheado a mano | ✅ | ✅ |

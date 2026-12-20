@@ -370,7 +370,11 @@ if ($sesionIdParam) {
       } catch (e) { mostrarError('Error de red al guardar el cambio.'); }
       finally { boton.disabled = false; }
     };
-    return { abrir: () => { form.classList.remove('d-none'); q('abrir').classList.add('d-none'); q('cambio').focus(); } };
+    return {
+      abrir: () => { form.classList.remove('d-none'); q('abrir').classList.add('d-none'); q('cambio').focus(); },
+      // Cierra sin avisar «cancelar» (cuando en el selector se eligió otra opción).
+      cerrar: () => { form.classList.add('d-none'); error.classList.add('d-none'); if (!opciones.sinBoton) q('abrir').classList.remove('d-none'); },
+    };
   }
   // En el selector de inicio, «Otro: crear un cambio nuevo…» abre el formulario en línea.
   const selInicio = document.getElementById('quizCambioId');
@@ -382,7 +386,7 @@ if ($sesionIdParam) {
     selInicio.value = String(nuevo.id);
     selInicio.dispatchEvent(new Event('change'));
   }, { sinBoton: Boolean(selInicio && selInicio.querySelector('option[value="__nuevo"]')), alCancelar: () => { if (selInicio && selInicio.value === '__nuevo') { selInicio.value = ''; selInicio.dispatchEvent(new Event('change')); } } });
-  if (selInicio && agregarInicio) selInicio.addEventListener('change', () => { if (selInicio.value === '__nuevo') agregarInicio.abrir(); });
+  if (selInicio && agregarInicio) selInicio.addEventListener('change', () => { if (selInicio.value === '__nuevo') agregarInicio.abrir(); else agregarInicio.cerrar(); });
   const btnComenzar = document.getElementById('btnComenzarQuiz');
 
   // «Salir y guardar» regresa a donde se abrió el Wizard en página completa
@@ -633,6 +637,7 @@ if ($sesionIdParam) {
     }, { sinBoton: true, alCancelar: () => { sel.value = previo; } });
     sel.addEventListener('change', () => {
       if (sel.value === '__nuevo') { agregar?.abrir(); return; }
+      agregar?.cerrar();
       if (!sel.value) { sel.value = previo; return; }
       const elegido = sel.value;
       elegirCambioSesion(sesionId, Number(elegido), () => { sel.value = previo; });

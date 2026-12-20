@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 10:36 | Wizard: si se elige «Otro» y después un cambio existente, el formulario de cambio nuevo se cierra (selector de inicio y selector dentro de la pregunta) (a3f82e7) | ✅ | ✅ |
 | 10:32 | Wizard: si una pregunta de opciones no tiene opciones propias pero sí el menú de cambios (ej. la 1 del Wizard 15), ese menú es su respuesta: un solo selector dentro de la pregunta (antes salía el selector y además un campo de texto); el editor ya no la marca como error (acce1e4) | ✅ | ✅ |
 | 10:22 | Wizard: una pregunta de opciones sin opciones (ej. la 1 del Wizard 13) ya no atora el recorrido: se responde con texto y, si muestra el menú de cambios, el cambio elegido llena la respuesta; el editor avisa y no deja guardar así (76c5fb9) | ✅ | ✅ |
 | 10:13 | Wizard: la IA se puede activar aunque el Wizard tenga el «para qué» vinculado (con IA, al terminar se pide confirmar «¿Lo guardamos en Mi proceso?»; sin IA sigue igual); la tarjeta de cambios dentro de una pregunta ahora es el mismo desplegable «¿Con qué cambio quieres continuar?» con «Otro» (078b2eb) | ✅ | ✅ |

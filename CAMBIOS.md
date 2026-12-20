@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 04:55 | Wizards 3a, resto: menús de área/cambio/acciones y operación que la estudiante confirma antes de tocar Mi proceso; cadenas por cambio dentro del curso/evento («¿Con qué cambio quieres continuar?», siguiente punto, Mis Wizards con filtros); «Experiencias y aprendizajes» con fichas, autoevaluación, vínculo opcional, perfil con «Ver respaldo» y diagnóstico del Asistente Arjuna a solicitud; permisos por evidencia y persona; «Proponer como evidencia» en el foro para facilitadores; instrumentos con versión, objetivo y criterio (d5dfbea) | ✅ | ✅ |
 | 04:25 | Admin: la cabecera con el botón ← queda fija al hacer scroll (como la barra lateral) y nuevo botón «Ir arriba» abajo a la derecha (ef01708) | ✅ | ✅ |
 | 04:18 | Admin: el botón ← de la cabecera regresa al nivel anterior (formulario → su listado, lecciones → curso/evento, quiz → lección, Funciones → Wizards); solo las herramientas principales regresan al panel (7aaf6fa) | ✅ | ✅ |
 | 04:05 | Wizards 3a, entrega 1: un Wizard vigente por lección/sesión, clonar (ID nuevo, sin destino), vincular/sustituir con historial (quien empezó el anterior lo termina), versión y lección fijadas en cada sesión, catálogo versionado de Funciones (11) con principal + secundarias (8642d4d). Lista de conflictos en prod: ninguno | ✅ | ✅ |

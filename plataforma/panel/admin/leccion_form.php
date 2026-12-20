@@ -76,7 +76,7 @@ $nombreElemento = $esGrabaciones ? 'grabación' : ($esSesion ? 'sesión' : 'lecc
 
 $leccion = ['titulo' => '', 'descripcion' => '', 'tipo_contenido' => 'contenido', 'contenido_texto' => '',
             'orden' => 0, 'duracion_min' => '', 'vista_previa' => 0, 'foro_url' => '', 'estado_publicacion' => 'borrador', 'fecha_sesion' => '',
-            'sesion_inicio' => null, 'sesion_fin' => null, 'sesion_zona' => PF_ZONA_ORIGEN, 'zoom_url' => '', 'grabacion_url' => ''];
+            'sesion_inicio' => null, 'sesion_fin' => null, 'sesion_zona' => PF_ZONA_ORIGEN, 'zoom_url' => '', 'grabacion_url' => '', 'grabacion_posicion' => 'final'];
 
 if ($id) {
     $stmt = $esEvento
@@ -149,6 +149,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') !== 'elimi
     $sesionZona = sesiones_zona_valida((string) ($_POST['sesion_zona'] ?? PF_ZONA_ORIGEN));
     $sesionInicio = $sesionFin = null;
     $zoomUrl = $grabacionUrl = '';
+    $grabacionPosicion = (string) ($_POST['grabacion_posicion'] ?? 'final');
+    if (!isset(sesiones_grabacion_posiciones()[$grabacionPosicion])) $grabacionPosicion = 'final';
     if ($esSesion) {
         $sesionFecha = trim((string) ($_POST['sesion_fecha'] ?? ''));
         $sesionInicio = sesiones_a_origen($sesionFecha, trim((string) ($_POST['sesion_hora_inicio'] ?? '')), $sesionZona);
@@ -218,10 +220,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') !== 'elimi
             $stmt->close();
 
             if ($esSesion) {
-                $stmtSesion = $conn->prepare('UPDATE lecciones SET sesion_inicio=?, sesion_fin=?, sesion_zona=?, zoom_url=?, grabacion_url=? WHERE id=? AND evento_id=?');
+                $stmtSesion = $conn->prepare('UPDATE lecciones SET sesion_inicio=?, sesion_fin=?, sesion_zona=?, zoom_url=?, grabacion_url=?, grabacion_posicion=? WHERE id=? AND evento_id=?');
                 $zoomGuardar = $zoomUrl !== '' ? $zoomUrl : null;
                 $grabacionGuardar = $grabacionUrl !== '' ? $grabacionUrl : null;
-                $stmtSesion->bind_param('sssssii', $sesionInicio, $sesionFin, $sesionZona, $zoomGuardar, $grabacionGuardar, $leccionId, $padreId);
+                $stmtSesion->bind_param('ssssssii', $sesionInicio, $sesionFin, $sesionZona, $zoomGuardar, $grabacionGuardar, $grabacionPosicion, $leccionId, $padreId);
                 $stmtSesion->execute();
                 $stmtSesion->close();
             }
@@ -389,6 +391,15 @@ include __DIR__ . '/_header.php';
       <input type="url" class="form-control" name="grabacion_url" id="grabacionUrl" value="<?= htmlspecialchars((string) $leccion['grabacion_url']) ?>" placeholder="https://youtu.be/... · https://vimeo.com/... · https://drive.google.com/file/d/...">
       <div class="form-text">Pega aquí el enlace cuando la grabación esté lista (YouTube oculto, Vimeo o Google Drive compartido). Aparece en el bloque «Grabación de esta sesión» que ven los participantes; mientras esté vacío, ahí dice «Aún no disponible».</div>
     </div>
+    <div class="col-md-6">
+      <label class="form-label" for="grabacionPosicion">¿Dónde se muestra la grabación?</label>
+      <select class="form-select" name="grabacion_posicion" id="grabacionPosicion">
+        <?php foreach (sesiones_grabacion_posiciones() as $valorPos => $etiquetaPos): ?>
+          <option value="<?= $valorPos ?>" <?= ($leccion['grabacion_posicion'] ?? 'final') === $valorPos ? 'selected' : '' ?>><?= htmlspecialchars($etiquetaPos) ?></option>
+        <?php endforeach; ?>
+      </select>
+      <div class="form-text">Con la tercera opción escribe <code>[grabacion]</code> en una línea sola del contenido, en el lugar exacto donde quieres el video. Si no lo encuentra, la grabación se muestra al final.</div>
+    </div>
   <?php endif; ?>
   <div class="col-md-4">
     <label class="form-label">Tipo</label>
@@ -418,6 +429,7 @@ include __DIR__ . '/_header.php';
       Usa la barra del editor para insertar imágenes, video de YouTube (🎬), audio protegido (🔊 — solo lo reproduce quien
       esté inscrito o sea vista previa), archivos adjuntos como PDF (📎) y secciones colapsables (▾ — Shift+Enter o Enter
       en una línea vacía sale de la sección; Enter al final del título crea el contenido), en el punto exacto donde quieras que aparezcan.
+      Con ☑ insertas un <b>colapsable con check</b>: cada participante puede marcarlo como «Ya lo revisé» cuando sienta que aprendió ese recurso.
     </div>
   </div>
 
@@ -489,7 +501,7 @@ include __DIR__ . '/_header.php';
      protegido (blot personalizado: sube el archivo y deja un bloque no
      editable con data-audio-id, que content/leccion.php convierte en el
      reproductor real al mostrarse). -->
-<script src="../../assets/pf_editor.js?v=33"></script>
+<script src="../../assets/pf_editor.js?v=34"></script>
 <?php if ($esSesion): ?>
 <script>
 // Duración automática (fin − inicio; si el fin es menor, termina al día siguiente).
@@ -545,7 +557,7 @@ include __DIR__ . '/_header.php';
     endpointAudio: '../../backend/leccion_audio_embed_subir.php',
     endpointAdjunto: '../../backend/leccion_archivo_subir.php',
     contenidoInicialHtml: <?= json_encode((string) $leccion['contenido_texto']) ?>,
-    capacidades: { video: true, audio: true, adjuntos: true, colapsables: true, tamanoAlineacion: true, undoRedo: true, ajusteImagen: true },
+    capacidades: { video: true, audio: true, adjuntos: true, colapsables: true, colapsablesCheck: true, tamanoAlineacion: true, undoRedo: true, ajusteImagen: true },
   });
   const quillContenidoTexto = editor.quill;
 

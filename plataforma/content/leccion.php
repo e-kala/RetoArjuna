@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../backend/audio_progreso.php';
+require_once __DIR__ . '/../backend/leccion_checks.php';
 require_once __DIR__ . '/../backend/audio_marcadores.php';
 require_once __DIR__ . '/../backend/eventos_recurrentes.php';
 require_once __DIR__ . '/../backend/leccion_instrumento.php';
@@ -588,37 +589,7 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
       <div class="pf-detalle-main">
         <div class="pf-leccion-card">
           <div class="pf-leccion-card-body">
-            <?php if ($leccion['tipo_contenido'] === 'quiz'): ?>
-              <form id="quizForm">
-                <?php foreach ($preguntasQuiz as $p): ?>
-                  <div class="mb-3">
-                    <p class="fw-bold"><?= htmlspecialchars($p['enunciado']) ?></p>
-                    <?php foreach ($p['opciones'] as $o): ?>
-                      <div class="form-check">
-                        <input class="form-check-input" type="radio" name="pregunta_<?= (int) $p['id'] ?>" value="<?= (int) $o['id'] ?>" required>
-                        <label class="form-check-label"><?= htmlspecialchars($o['texto']) ?></label>
-                      </div>
-                    <?php endforeach; ?>
-                  </div>
-                <?php endforeach; ?>
-                <button type="submit" class="btn" style="background:#f7931e;color:#fff;">Enviar respuestas</button>
-                <div id="quizResultado" class="mt-3"></div>
-              </form>
-            <?php else: ?>
-              <div class="pf-contenido-html"><?= pf_hidratar_contenido_leccion(
-                  (string) $leccion['contenido_texto'],
-                  $esPreview,
-                  $progresoAudios,
-                  $leccionId,
-                  $marcadoresAudios,
-                  (bool) $usuario,
-                  (bool) $esAdmin
-              ) ?></div>
-              <?php if (trim((string) $leccion['contenido_texto']) === ''): ?>
-                <?php if (!$sesionInicio): ?><p class="text-muted">Esta <?= $nombreLeccion ?> todavía no tiene contenido.</p><?php endif; ?>
-              <?php endif; ?>
-            <?php endif; ?>
-
+            <?php ob_start(); ?>
             <?php if ($esSesionLeccion && ($sesionInicio || $sesionGrabacion['url'] !== '')): ?>
               <?php $verGrabacion = $sesionGrabacion['url'] !== '' && $tieneAcceso; ?>
               <section class="pf-sesion-grabacion-wrap mt-4 pt-4 border-top" id="grabacionSesion">
@@ -660,6 +631,61 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
                 <?php endif; ?>
               </section>
             <?php endif; ?>
+            <?php
+            $htmlGrabacion = ob_get_clean();
+            $posicionGrabacion = (string) ($leccion['grabacion_posicion'] ?? 'final');
+            if ($leccion['tipo_contenido'] === 'quiz' || !isset(sesiones_grabacion_posiciones()[$posicionGrabacion])) $posicionGrabacion = 'final';
+            $htmlContenidoLeccion = $leccion['tipo_contenido'] === 'quiz' ? '' : pf_hidratar_contenido_leccion(
+                (string) $leccion['contenido_texto'],
+                $esPreview,
+                $progresoAudios,
+                $leccionId,
+                $marcadoresAudios,
+                (bool) $usuario,
+                (bool) $esAdmin
+            );
+            // Marcador [grabacion]: se sustituye la primera aparición (su
+            // párrafo completo si está sola en una línea) y se borran las demás.
+            $marcadorGrabacion = '~<(p|div)\b[^>]*>(?:\s|<(?:span|font|b|strong|em|i)\b[^>]*>|</(?:span|font|b|strong|em|i)>)*\[grabacion\](?:\s|<br\s*/?>|<(?:span|font|b|strong|em|i)\b[^>]*>|</(?:span|font|b|strong|em|i)>)*</\1>|\[grabacion\]~i';
+            if ($posicionGrabacion === 'marcador') {
+                $grabacionColocada = 0;
+                $htmlContenidoLeccion = preg_replace_callback($marcadorGrabacion, function () use (&$grabacionColocada, $htmlGrabacion) {
+                    return $grabacionColocada++ === 0 ? $htmlGrabacion : '';
+                }, $htmlContenidoLeccion);
+                if (!$grabacionColocada) $posicionGrabacion = 'final';
+            } else {
+                $htmlContenidoLeccion = preg_replace($marcadorGrabacion, '', $htmlContenidoLeccion);
+            }
+            if ($posicionGrabacion === 'inicio') echo preg_replace('~pf-sesion-grabacion-wrap mt-4 pt-4 border-top~', 'pf-sesion-grabacion-wrap mb-4 pb-4 border-bottom', $htmlGrabacion, 1);
+            ?>
+            <?php if ($leccion['tipo_contenido'] === 'quiz'): ?>
+              <form id="quizForm">
+                <?php foreach ($preguntasQuiz as $p): ?>
+                  <div class="mb-3">
+                    <p class="fw-bold"><?= htmlspecialchars($p['enunciado']) ?></p>
+                    <?php foreach ($p['opciones'] as $o): ?>
+                      <div class="form-check">
+                        <input class="form-check-input" type="radio" name="pregunta_<?= (int) $p['id'] ?>" value="<?= (int) $o['id'] ?>" required>
+                        <label class="form-check-label"><?= htmlspecialchars($o['texto']) ?></label>
+                      </div>
+                    <?php endforeach; ?>
+                  </div>
+                <?php endforeach; ?>
+                <button type="submit" class="btn" style="background:#f7931e;color:#fff;">Enviar respuestas</button>
+                <div id="quizResultado" class="mt-3"></div>
+              </form>
+            <?php else: ?>
+              <div class="pf-contenido-html"><?= $htmlContenidoLeccion ?></div>
+              <?php if (trim((string) $leccion['contenido_texto']) === ''): ?>
+                <?php if (!$sesionInicio): ?><p class="text-muted">Esta <?= $nombreLeccion ?> todavía no tiene contenido.</p><?php endif; ?>
+              <?php endif; ?>
+            <?php endif; ?>
+
+            <?php
+            // La grabación va antes, después o en el marcador [grabacion] del
+            // contenido, según «¿Dónde se muestra la grabación?» del editor.
+            if ($posicionGrabacion === 'final') echo $htmlGrabacion;
+            ?>
 
             <?php
             // Recursos interactivos de esta sesión (backend/leccion_recursos.php):
@@ -773,6 +799,52 @@ $pctProgreso = $totalHermanas > 0 ? round($totalCompletadas / $totalHermanas * 1
 
 <script>
   const CSRF_TOKEN = <?= json_encode(csrf_token()) ?>;
+
+  // Colapsables con check («Ya lo revisé»): el admin los inserta con ☑ en el
+  // editor; cada usuario marca los que ya revisó (backend/leccion_check_guardar.php).
+  (function () {
+    const colapsables = document.querySelectorAll('.pf-contenido-html details.pf-colapsable-check[data-pf-check]');
+    if (!colapsables.length) return;
+    const puedeMarcar = <?= json_encode((bool) $usuario && $tieneAcceso) ?>;
+    const marcados = new Set(<?= json_encode($usuario && $tieneAcceso ? leccion_checks_de($conn, (int) $usuario['id'], (int) $leccionId) : []) ?>);
+    function pintar(boton, marcado) {
+      boton.setAttribute('aria-pressed', marcado ? 'true' : 'false');
+      boton.classList.toggle('btn-success', marcado);
+      boton.classList.toggle('btn-outline-secondary', !marcado);
+      boton.innerHTML = marcado ? '<i class="bi bi-check-circle-fill me-1"></i>Revisado' : '<i class="bi bi-circle me-1"></i>Ya lo revisé';
+      boton.closest('details').classList.toggle('pf-colapsable-check-hecho', marcado);
+    }
+    colapsables.forEach(function (details) {
+      const summary = details.querySelector(':scope > summary');
+      if (!summary || !puedeMarcar) return;
+      const id = details.getAttribute('data-pf-check');
+      const boton = document.createElement('button');
+      boton.type = 'button';
+      boton.className = 'btn btn-sm pf-colapsable-check-btn';
+      boton.title = 'Márcalo cuando sientas que ya revisaste y aprendiste este recurso';
+      summary.appendChild(boton);
+      pintar(boton, marcados.has(id));
+      boton.addEventListener('click', function (e) {
+        // El botón vive dentro del <summary>: sin esto también abriría/cerraría.
+        e.preventDefault();
+        e.stopPropagation();
+        const nuevo = boton.getAttribute('aria-pressed') !== 'true';
+        pintar(boton, nuevo);
+        boton.disabled = true;
+        fetch('backend/leccion_check_guardar.php', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ leccion_id: <?= (int) $leccionId ?>, check_id: id, marcado: nuevo ? '1' : '0', csrf_token: CSRF_TOKEN }),
+          credentials: 'same-origin',
+        }).then(function (r) { return r.json(); }).then(function (d) {
+          if (!d || !d.success) throw new Error((d && d.message) || 'No se pudo guardar.');
+        }).catch(function (err) {
+          pintar(boton, !nuevo);
+          alert(err.message || 'No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.');
+        }).finally(function () { boton.disabled = false; });
+      });
+    });
+  })();
 
   // El audio no lleva una URL hasta que el usuario pulsa reproducir. En ese
   // momento el <audio> apunta al endpoint protegido: el navegador solicita

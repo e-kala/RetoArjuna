@@ -25,11 +25,24 @@ function sesiones_evento_asegurar_esquema(mysqli $conn): void
         'sesion_zona' => 'VARCHAR(64) NULL',
         'zoom_url' => 'VARCHAR(500) NULL',
         'grabacion_url' => 'VARCHAR(500) NULL',
+        // Dónde se pinta el bloque «Grabación de esta sesión»: antes o
+        // después del contenido, o donde el admin escribió [grabacion].
+        'grabacion_posicion' => "VARCHAR(10) NOT NULL DEFAULT 'final'",
     ];
     foreach ($nuevas as $col => $def) {
         if (!isset($columnas[$col])) $conn->query("ALTER TABLE lecciones ADD COLUMN IF NOT EXISTS $col $def");
     }
     $listo = true;
+}
+
+/** Posiciones válidas del bloque de grabación (valor => etiqueta). */
+function sesiones_grabacion_posiciones(): array
+{
+    return [
+        'inicio' => 'Antes del contenido',
+        'final' => 'Después del contenido',
+        'marcador' => 'Donde escriba [grabacion] en el contenido',
+    ];
 }
 
 /** Zonas que se ofrecen al capturar una sesión (identificador => etiqueta). */

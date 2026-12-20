@@ -1134,6 +1134,15 @@ body.pf-pdf-vista-amplia { overflow: hidden !important; }
   outline: none;
 }
 .pf-colapsable-embed .pf-colapsable-body-editable { margin-top: 10px; }
+/* Colapsable con check («Ya lo revisé», ver content/leccion.php). */
+.pf-colapsable-check > summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pf-colapsable-check > summary::before { content: '▸'; transition: transform .15s; }
+.pf-colapsable-check[open] > summary::before { transform: rotate(90deg); }
+.pf-colapsable-check > summary::-webkit-details-marker { display: none; }
+.pf-colapsable-check > summary { list-style: none; }
+.pf-colapsable-check-btn { margin-left: auto; font-weight: 600; white-space: nowrap; }
+.pf-colapsable-check-hecho { border-color: #9fd3ae; background: #f2fbf4; }
+.pf-editor-superficie .pf-colapsable-check > summary::after { content: '☑ con check'; margin-left: auto; font-size: 12px; font-weight: 600; color: #198754; }
 .pf-colapsable-embed .pf-colapsable-body-editable > :last-child { margin-bottom: 0; }
 /* Las listas del cuerpo se arman a mano con <ul>/<ol>/<li> reales (ver
    leccion_form.php/contenido_form.php) — dentro del editor, el CSS propio

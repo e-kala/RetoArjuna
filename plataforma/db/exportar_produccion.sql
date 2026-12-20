@@ -1026,6 +1026,7 @@ CREATE TABLE IF NOT EXISTS `lecciones` (
   `sesion_zona` varchar(64) DEFAULT NULL,
   `zoom_url` varchar(500) DEFAULT NULL,
   `grabacion_url` varchar(500) DEFAULT NULL,
+  `grabacion_posicion` varchar(10) NOT NULL DEFAULT 'final',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_leccion_orden` (`curso_id`,`orden`),
   UNIQUE KEY `uq_leccion_orden_evento` (`evento_id`,`orden`),
@@ -3382,4 +3383,16 @@ CREATE TABLE IF NOT EXISTS `servidor_concurrencia` (
   `visitantes` smallint(5) unsigned DEFAULT NULL,
   `acciones` int(10) unsigned DEFAULT NULL,
   PRIMARY KEY (`momento`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Colapsables con check («Ya lo revisé») marcados por cada usuario (backend/leccion_checks.php).
+CREATE TABLE IF NOT EXISTS `leccion_checks` (
+  `usuario_id` int(10) unsigned NOT NULL,
+  `leccion_id` int(10) unsigned NOT NULL,
+  `check_id` varchar(40) NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`usuario_id`,`leccion_id`,`check_id`),
+  KEY `idx_leccion_checks_leccion` (`leccion_id`),
+  CONSTRAINT `fk_leccion_checks_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_leccion_checks_leccion` FOREIGN KEY (`leccion_id`) REFERENCES `lecciones` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

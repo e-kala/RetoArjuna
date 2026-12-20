@@ -556,12 +556,16 @@ window.PfEditor = (function () {
     });
   }
 
-  function crearNodoColapsable() {
+  // conCheck: colapsable que el usuario puede marcar como «Ya lo revisé»
+  // en la lección publicada. data-pf-check es su identificador estable (se
+  // guarda por usuario en leccion_checks), por eso se genera una sola vez.
+  function crearNodoColapsable(conCheck) {
     const details = document.createElement('details');
-    details.className = 'pf-colapsable-embed';
+    details.className = 'pf-colapsable-embed' + (conCheck ? ' pf-colapsable-check' : '');
+    if (conCheck) details.setAttribute('data-pf-check', 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
     details.setAttribute('open', '');
     const summary = document.createElement('summary');
-    summary.textContent = 'Título del colapsable';
+    summary.textContent = conCheck ? 'Título del recurso' : 'Título del colapsable';
     const cuerpo = document.createElement('div');
     cuerpo.className = 'pf-colapsable-body-editable';
     cuerpo.innerHTML = '<p><br></p>';
@@ -817,7 +821,7 @@ window.PfEditor = (function () {
     if (!opciones.csrfToken) throw new Error('PfEditor.crear: falta "csrfToken".');
     const contexto = opciones.contexto === 'admin' ? 'admin' : 'foro';
     const cap = Object.assign({
-      video: false, colapsables: false, audio: false, adjuntos: false,
+      video: false, colapsables: false, colapsablesCheck: false, audio: false, adjuntos: false,
       tamanoAlineacion: false, familiasFuente: false, colorTexto: false, copiarFormato: false, undoRedo: false, codeBlock: false,
       // Recortar/ajustar una imagen (alto fijo + qué parte se ve + ancho).
       // No en landings (tienen su propia barra) ni en correos.
@@ -1243,9 +1247,9 @@ window.PfEditor = (function () {
     }
 
     // --- Colapsable ---
-    function insertarColapsable() {
+    function insertarColapsable(conCheck) {
       historial.registrarCheckpoint();
-      const nodo = crearNodoColapsable();
+      const nodo = crearNodoColapsable(conCheck === true);
       insertarNodoEnCursor(raiz, nodo);
       historial.registrarCheckpoint();
       dispararTextChange();
@@ -1357,6 +1361,14 @@ window.PfEditor = (function () {
           return;
         }
       }
+      // Espacio en el título: el <summary> abre/cierra el colapsable con
+      // Espacio (igual que con Enter) en vez de escribir el espacio. Se
+      // escribe a mano y se cancela el comportamiento nativo.
+      if (e.key === ' ' && !e.ctrlKey && !e.metaKey && !e.altKey && nodoDeIslaActual('summary')) {
+        e.preventDefault();
+        document.execCommand('insertText', false, ' ');
+        return;
+      }
       const resumen = e.key === 'Enter' ? nodoDeIslaActual('summary') : null;
       if (resumen) {
         e.preventDefault();
@@ -1386,6 +1398,16 @@ window.PfEditor = (function () {
           return;
         }
       }
+    });
+
+    // Firefox abre/cierra el <summary> al soltar Espacio (keyup) y algunos
+    // navegadores lo hacen con un click sintético (detail === 0): se
+    // cancelan ambos mientras se edita el título.
+    raiz.addEventListener('keyup', function (e) {
+      if (e.key === ' ' && nodoDeIslaActual('summary')) e.preventDefault();
+    });
+    raiz.addEventListener('click', function (e) {
+      if (e.detail === 0 && e.target.closest && e.target.closest('summary') && raiz.contains(e.target)) e.preventDefault();
     });
 
     // Botón "×" de cada colapsable — delegado desde raiz porque los
@@ -2010,7 +2032,8 @@ window.PfEditor = (function () {
       const grupoEmbeds = agregarGrupo();
       if (cap.audio) agregarBoton(grupoEmbeds, '🔊', 'Subir audio', subirAudioProtegido);
       if (cap.adjuntos) agregarBoton(grupoEmbeds, '📎', 'Adjuntar archivo', subirArchivoAdjunto);
-      if (cap.colapsables) agregarBoton(grupoEmbeds, '▾', 'Insertar sección colapsable (Ctrl+Enter dentro del cuerpo para salir)', insertarColapsable);
+      if (cap.colapsables) agregarBoton(grupoEmbeds, '▾', 'Insertar sección colapsable (Ctrl+Enter dentro del cuerpo para salir)', function () { insertarColapsable(false); });
+      if (cap.colapsablesCheck) agregarBoton(grupoEmbeds, '☑', 'Insertar colapsable con check: el usuario lo marca como «Ya lo revisé»', function () { insertarColapsable(true); });
     }
 
     if (cap.undoRedo) {

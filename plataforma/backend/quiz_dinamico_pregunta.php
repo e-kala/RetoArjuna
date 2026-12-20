@@ -29,6 +29,7 @@ if ((int)$sesion['pregunta_actual_id'] !== $preguntaId) {
     exit;
 }
 $valorInicial = null;
+$cambio = null;
 if (!empty($sesion['proceso_id'])) {
     $cambio = quiz_dinamico_cambio_propio($conn, $usuarioId, (int) $sesion['proceso_id']);
     // La vista previa (solo admins) también funciona con Wizards sin publicar.
@@ -132,6 +133,8 @@ echo json_encode([
     'pregunta_extra' => $preguntaExtra,
     'pregunta' => [
         'cambios' => $cambiosUsuario,
+        // Cambio con el que se trabaja: se muestra fijo arriba durante todo el recorrido.
+        'cambio_actual' => !empty($cambio) ? ['id' => (int) $cambio['id'], 'cambio' => (string) $cambio['cambio'], 'area' => (string) $cambio['area']] : null,
         'id' => (int) $pregunta['id'],
         'tipo' => $pregunta['tipo'],
         'enunciado' => $pregunta['enunciado'],

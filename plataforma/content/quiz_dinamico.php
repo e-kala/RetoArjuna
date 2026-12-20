@@ -120,7 +120,7 @@ if ($sesionIdParam) {
 ?>
 <div class="container" style="margin-top: 143px; margin-bottom: 60px; max-width:720px;">
   <?php if ($cambioWizard && !$sesionCompletadaId): ?>
-    <p class="small mb-2"><strong>Cambio seleccionado:</strong> <?= htmlspecialchars($cambioWizard['cambio']) ?></p>
+    <p class="small mb-2" id="wzCambioSeleccionado"><strong>Cambio seleccionado:</strong> <?= htmlspecialchars($cambioWizard['cambio']) ?></p>
     <?php if (!$embebido && !$esVistaPrevia): ?>
       <a class="btn btn-link btn-sm px-0 mb-2" href="<?= htmlspecialchars(BASE_URL) ?>/panel/dashboard.php?action=mis_quizzes&amp;cambio=<?= $cambioId ?>">← Volver a mi cambio</a>
     <?php endif; ?>
@@ -305,6 +305,13 @@ if ($sesionIdParam) {
   <?php endif; ?>
 </div>
 
+<style>
+  /* Barra «Trabajando en»: fija arriba durante todo el recorrido (foco).
+     overflow:hidden en un ancestro anula sticky; clip recorta igual sin anularlo. */
+  .pf-leccion-card:has(.pf-wz-foco) { overflow: clip; }
+  .pf-wz-foco { position: sticky; top: 80px; z-index: 5; }
+  .pf-wz-foco .alert { box-shadow: 0 5px 18px rgba(0,0,0,.08); overflow-wrap: anywhere; }
+</style>
 <script src="assets/quiz_voz.js?v=4"></script>
 <script>
 (function(){
@@ -600,11 +607,14 @@ if ($sesionIdParam) {
     }).then(r => r.json()).then(d => {
       if (!d.success) { mostrar(d.message || 'No se pudo elegir el cambio.', false); return; }
       CAMBIO_ID = Number(d.cambio_id) || CAMBIO_ID;
+      let elegido = null;
       lista.querySelectorAll('[data-cambio-id]').forEach(b => {
         const c = { id: b.dataset.cambioId, actual: Number(b.dataset.cambioId) === cambioId,
           cambio: b.querySelector('.flex-grow-1').firstChild.textContent.trim(), area: (b.querySelector('.text-muted.small')?.textContent || '').replace(/^·\s*/, '') };
+        if (c.actual) elegido = c;
         b.outerHTML = itemCambio(c);
       });
+      pintarFocoCambio(elegido);
       if (!ES_EMBEBIDO && REQUIERE_CAMBIO) {
         const u = new URL(location.href); u.searchParams.set('cambio', CAMBIO_ID); history.replaceState(null, '', u);
       }
@@ -613,13 +623,50 @@ if ($sesionIdParam) {
       .finally(() => lista.querySelectorAll('[data-cambio-id]').forEach(b => { b.disabled = false; }));
   }
 
+  // Barra fija «Trabajando en: …» con el cambio elegido (o null si no hay).
+  function htmlFocoCambio(c){
+    if (!c) return '';
+    return '<div class="alert alert-warning border-warning py-2 px-3 mb-0 d-flex align-items-center gap-2">' +
+      '<i class="bi bi-bullseye" aria-hidden="true"></i><div class="small"><span class="text-muted">Trabajando en:</span> ' +
+      '<strong>' + escapeHtml(c.cambio) + '</strong>' + (c.area ? ' <span class="text-muted">· ' + escapeHtml(c.area) + '</span>' : '') + '</div></div>';
+  }
+  function pintarFocoCambio(c){
+    const foco = document.getElementById('wzFocoCambio');
+    if (!foco) return;
+    foco.innerHTML = htmlFocoCambio(c);
+    foco.classList.toggle('d-none', !c);
+    if (c) document.getElementById('wzCambioSeleccionado')?.classList.add('d-none');
+    ajustarFocoCambio();
+  }
+  // Se coloca justo debajo del menú del sitio (que se oculta/reaparece al hacer scroll).
+  function ajustarFocoCambio(){
+    const foco = document.getElementById('wzFocoCambio');
+    if (!foco) return;
+    let tope = 8;
+    const nav = document.getElementById('navbar');
+    if (nav) { const r = nav.getBoundingClientRect(); if (r.bottom > 0) tope += r.bottom; }
+    foco.style.top = tope + 'px';
+  }
+  if (!window.pfWzFocoScroll) {
+    window.pfWzFocoScroll = true;
+    let pendiente = false, final = null;
+    window.addEventListener('scroll', () => {
+      clearTimeout(final); final = setTimeout(() => window.pfWzAjustarFoco?.(), 400);
+      if (pendiente) return; pendiente = true;
+      requestAnimationFrame(() => { pendiente = false; window.pfWzAjustarFoco?.(); });
+    }, { passive: true });
+    window.addEventListener('resize', () => window.pfWzAjustarFoco?.());
+  }
+  window.pfWzAjustarFoco = ajustarFocoCambio;
+
   function pintarPregunta(sesionId, pregunta, puedeRegresar){
     audioNarracion.pause();
     const tieneTexto = pregunta.tipo === 'texto_libre' || pregunta.tipo === 'texto_corto';
     const bloqueTxt = progresoBloque.bloque && progresoBloque.total
       ? 'Bloque ' + Math.min(progresoBloque.bloque, progresoBloque.total) + ' de ' + progresoBloque.total + (progresoBloque.extra ? ' · pregunta extra' : '')
       : '';
-    let html = '<div class="card border-0 shadow-sm p-3 mb-3 pf-wz-cabecera">' +
+    let html = '<div class="pf-wz-foco mb-3' + (pregunta.cambio_actual ? '' : ' d-none') + '" id="wzFocoCambio">' + htmlFocoCambio(pregunta.cambio_actual) + '</div>' +
+      '<div class="card border-0 shadow-sm p-3 mb-3 pf-wz-cabecera">' +
       '<div class="fw-semibold mb-2">Asistente Arjuna para ' + escapeHtml(QUIZ_TITULO) + '</div>' +
       '<div class="d-flex align-items-center gap-3">' +
         '<button type="button" class="btn btn-warning rounded-circle pf-wz-play" id="btnWzPlay" style="width:52px;height:52px"' + (pregunta.narrar ? '' : ' disabled') + ' aria-label="Reproducir narración"><i class="bi bi-play-fill"></i></button>' +
@@ -690,6 +737,7 @@ if ($sesionIdParam) {
       if (btn) elegirCambioSesion(sesionId, Number(btn.dataset.cambioId));
     });
     precargarRespuesta(pregunta);
+    pintarFocoCambio(pregunta.cambio_actual || null);
 
     const btnPlay = document.getElementById('btnWzPlay');
     const estadoNarracion = document.getElementById('wzEstadoNarracion');

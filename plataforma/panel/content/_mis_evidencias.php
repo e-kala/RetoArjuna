@@ -398,17 +398,41 @@ foreach ($evidencias as $e) {
         + [['pendiente', 'Pendiente de evaluación'], ['logrado', 'Logrado'], ['parcial', 'Parcial'], ['no_demostrado', 'No demostrado']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === e.resultado_clave ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('')
         + '</select><button type="button" class="btn btn-sm pf-mp-btn" id="mpFichaAutoGuardar">Guardar resultado</button></div></div>';
     }
-    var opts = '<option value="ninguno">Sin vínculo</option>';
-    CAMBIOS.forEach(function (c) {
-      opts += '<option value="cambio:' + c.id + '">Cambio · ' + esc(c.cambio) + '</option>';
-      c.acciones.forEach(function (a) { opts += '<option value="accion:' + a.id + '">Acción · ' + esc(a.d) + '</option>'; });
-    });
-    Array.from(new Set(CAMBIOS.map(function (c) { return c.area; }))).forEach(function (a) { opts += '<option value="area:' + esc(a) + '">Área de vida · ' + esc(a) + '</option>'; });
-    h += '<div class="mb-1"><label class="text-muted d-block" for="mpFichaVinculo">Vínculo opcional con Mi proceso</label><div class="d-flex gap-2 flex-wrap"><select class="form-select form-select-sm" style="max-width:26rem" id="mpFichaVinculo">' + opts + '</select><button type="button" class="btn btn-sm pf-mp-btn" id="mpFichaVinculoGuardar">Guardar vínculo</button></div><div class="form-text">Elegir un vínculo no crea ni modifica cambios o acciones.</div></div>';
+    // Vínculo en dos pasos (categoría → elemento) para no mostrar todo Mi proceso de golpe.
+    var areas = Array.from(new Set(CAMBIOS.map(function (c) { return c.area; })));
+    var hayAcciones = CAMBIOS.some(function (c) { return c.acciones.length; });
+    function opcionesDe(tipo) {
+      if (tipo === 'area') return areas.map(function (a) { return '<option value="area:' + esc(a) + '">' + esc(a) + '</option>'; }).join('');
+      if (tipo === 'cambio') return areas.map(function (a) {
+        return '<optgroup label="' + esc(a) + '">' + CAMBIOS.filter(function (c) { return c.area === a; }).map(function (c) { return '<option value="cambio:' + c.id + '">' + esc(c.cambio) + '</option>'; }).join('') + '</optgroup>';
+      }).join('');
+      if (tipo === 'accion') return CAMBIOS.filter(function (c) { return c.acciones.length; }).map(function (c) {
+        return '<optgroup label="' + esc(c.cambio) + '">' + c.acciones.map(function (a) { return '<option value="accion:' + a.id + '">' + esc(a.d) + '</option>'; }).join('') + '</optgroup>';
+      }).join('');
+      return '';
+    }
+    h += '<div class="mb-1"><label class="text-muted d-block" for="mpFichaVinculoTipo">Vínculo opcional con Mi proceso</label>'
+      + '<div class="d-flex gap-2 flex-wrap align-items-center">'
+      + '<select class="form-select form-select-sm w-auto" id="mpFichaVinculoTipo" aria-label="Tipo de vínculo"><option value="ninguno">Sin vínculo</option>'
+      + '<option value="area"' + (areas.length ? '' : ' disabled') + '>Un área de vida</option>'
+      + '<option value="cambio"' + (CAMBIOS.length ? '' : ' disabled') + '>Un cambio</option>'
+      + '<option value="accion"' + (hayAcciones ? '' : ' disabled') + '>Una acción</option></select>'
+      + '<select class="form-select form-select-sm d-none" style="max-width:24rem" id="mpFichaVinculo" aria-label="Elemento de Mi proceso"></select>'
+      + '<button type="button" class="btn btn-sm pf-mp-btn" id="mpFichaVinculoGuardar">Guardar vínculo</button></div>'
+      + '<div class="form-text">Elegir un vínculo no crea ni modifica cambios o acciones.</div></div>';
     document.getElementById('mpFichaCuerpo').innerHTML = h;
-    var sel = document.getElementById('mpFichaVinculo'); sel.value = e.vinculo_valor; if (sel.value !== e.vinculo_valor) sel.value = 'ninguno';
+    var selTipo = document.getElementById('mpFichaVinculoTipo'), sel = document.getElementById('mpFichaVinculo');
+    function pintarVinculo(tipo) {
+      selTipo.value = tipo;
+      sel.innerHTML = opcionesDe(tipo);
+      sel.classList.toggle('d-none', tipo === 'ninguno');
+    }
+    var actual = String(e.vinculo_valor || 'ninguno'), tipoActual = actual.indexOf(':') < 0 ? 'ninguno' : actual.slice(0, actual.indexOf(':'));
+    pintarVinculo(tipoActual);
+    if (tipoActual !== 'ninguno') { sel.value = actual; if (sel.value !== actual) pintarVinculo('ninguno'); }
+    selTipo.onchange = function () { pintarVinculo(selTipo.value); };
     document.getElementById('mpFichaVinculoGuardar').onclick = function () {
-      var v = sel.value, i = v.indexOf(':'), tipo = i < 0 ? v : v.slice(0, i), ref = i < 0 ? '' : v.slice(i + 1);
+      var v = selTipo.value === 'ninguno' ? 'ninguno' : sel.value, i = v.indexOf(':'), tipo = i < 0 ? v : v.slice(0, i), ref = i < 0 ? '' : v.slice(i + 1);
       llamar({ accion: 'vincular', evidencia_id: e.id, tipo: tipo, ref_id: tipo === 'area' ? 0 : ref, area: tipo === 'area' ? ref : '' }).then(function (d) { aviso(d.message, d.success); if (d.success) location.reload(); });
     };
     var auto = document.getElementById('mpFichaAutoGuardar');

@@ -2,6 +2,18 @@
     </div>
   </div>
 
+  <button type="button" class="btn btn-warning shadow ra-admin-arriba" id="raAdminArriba" aria-label="Ir arriba" title="Ir arriba"><i class="bi bi-arrow-up"></i></button>
+  <script>
+    (function () {
+      var b = document.getElementById('raAdminArriba');
+      if (!b) return;
+      var revisar = function () { b.classList.toggle('visible', window.pageYOffset > 400); };
+      window.addEventListener('scroll', revisar, { passive: true });
+      revisar();
+      b.addEventListener('click', function () { window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    })();
+  </script>
+
   <!-- Modal de zoom para comprobantes de pago (transferencia/ventanilla/membresía).
        Un solo modal compartido por toda página de panel/admin/ — cualquier
        <a data-comprobante-zoom href="ruta/a/la/imagen"> lo abre en vez de

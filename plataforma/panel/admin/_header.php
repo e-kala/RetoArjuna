@@ -124,6 +124,35 @@ $adminVolverUrl = $adminVolverUrl ?? ra_admin_volver_url($conn, basename($_SERVE
     .pf-app-shell .ra-admin-nav a { padding: 6px 10px; font-size: .78rem; }
     .pf-app-shell .ra-admin-nav-buscador { margin: 0 2px; }
     .pf-app-shell .ra-admin-nav-buscador input { padding-top: 5px; padding-bottom: 5px; }
+    /* Cabecera con ← fija al hacer scroll (igual que la barra lateral), y la
+       barra lateral se acomoda debajo de ella. --ra-nav-alto = navbar del sitio
+       (fijo en escritorio admin; en móvil se oculta al bajar, ver navbar.php). */
+    .pf-admin-body { --ra-nav-alto: 75px; --ra-cab-alto: 58px; }
+    .ra-admin-page-header {
+      position: sticky; top: var(--ra-nav-alto); z-index: 45;
+      margin: 0 -8px 14px; padding: 8px;
+      background: var(--pf-bg); border-radius: 0 0 14px 14px;
+    }
+    .ra-admin-page-header strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .ra-admin-page-header > div { min-width: 0; }
+    .ra-admin-nav { top: calc(var(--ra-nav-alto) + var(--ra-cab-alto) + 8px); max-height: calc(100vh - var(--ra-nav-alto) - var(--ra-cab-alto) - 100px); }
+    @media (max-width: 860px) {
+      .pf-admin-body { --ra-nav-alto: 0px; }
+      .ra-admin-nav { top: calc(var(--ra-cab-alto) + 4px); }
+    }
+    .pf-app-shell.pf-admin-body { --ra-nav-alto: var(--pf-app-safe-top, 0px); --ra-cab-alto: 50px; }
+    .pf-app-shell .ra-admin-page-header { margin-left: -10px; margin-right: -10px; padding: 8px 10px; border-radius: 0; }
+    .pf-app-shell .ra-admin-nav { top: calc(var(--ra-nav-alto) + var(--ra-cab-alto)); }
+    /* Botón «Ir arriba»: aparece después de bajar un poco. */
+    .ra-admin-arriba {
+      position: fixed; right: 22px; bottom: 22px; z-index: 1040;
+      width: 46px; height: 46px; border-radius: 50%;
+      display: inline-flex; align-items: center; justify-content: center;
+      opacity: 0; visibility: hidden; transform: translateY(10px);
+      transition: opacity .2s, transform .2s, visibility .2s;
+    }
+    .ra-admin-arriba.visible { opacity: 1; visibility: visible; transform: none; }
+    .pf-app-shell .ra-admin-arriba { bottom: calc(88px + env(safe-area-inset-bottom, 0px)); right: 14px; }
   </style>
 </head>
 <body class="pf-body pf-admin-body<?= es_app_android() ? ' pf-app-shell' : '' ?>">

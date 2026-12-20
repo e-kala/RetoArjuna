@@ -317,7 +317,7 @@ if ($sesionIdParam) {
   const ES_PREVIEW = <?= $esVistaPrevia?'true':'false' ?>;
   const ES_EMBEBIDO = <?= $embebido ? 'true' : 'false' ?>;
   const REQUIERE_CAMBIO = <?= $requiereCambio ? 'true' : 'false' ?>;
-  const CAMBIO_ID = <?= $cambioId ?>;
+  let CAMBIO_ID = <?= $cambioId ?>;
   const AREAS_CAMBIO = <?= json_encode(array_values(wizard_procesos_opciones('areas')), JSON_UNESCAPED_UNICODE) ?>;
 
   // «Agregar más cambios»: formulario en línea que usa el mismo guardado de Mi proceso
@@ -576,6 +576,41 @@ if ($sesionIdParam) {
     }
   }
 
+  // «Tus cambios»: cada cambio se puede elegir como el cambio con el que se
+  // trabaja este Wizard (proceso_id de la sesión).
+  function itemCambio(c){
+    return '<button type="button" class="list-group-item list-group-item-action d-flex align-items-start gap-2' + (c.actual ? ' list-group-item-warning' : '') + '" data-cambio-id="' + Number(c.id) + '" aria-pressed="' + (c.actual ? 'true' : 'false') + '">' +
+      '<i class="bi ' + (c.actual ? 'bi-check-circle-fill text-warning' : 'bi-circle text-muted') + ' mt-1" aria-hidden="true"></i>' +
+      '<span class="flex-grow-1">' + escapeHtml(c.cambio) + ' <span class="text-muted small">· ' + escapeHtml(c.area) + '</span>' +
+      (c.actual ? ' <span class="badge text-bg-warning">Trabajando en este</span>' : '') + '</span></button>';
+  }
+
+  function elegirCambioSesion(sesionId, cambioId){
+    const lista = document.getElementById('wzListaCambios');
+    const aviso = document.getElementById('wzCambioAviso');
+    if (!lista || !cambioId) return;
+    lista.querySelectorAll('[data-cambio-id]').forEach(b => { b.disabled = true; });
+    const mostrar = (txt, ok) => { if (!aviso) return; aviso.textContent = txt; aviso.className = 'small mb-2 ' + (ok ? 'text-success' : 'text-danger'); };
+    fetch('backend/quiz_dinamico_elegir_cambio.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ sesion_id: sesionId, cambio_id: cambioId, csrf_token: CSRF_TOKEN }),
+    }).then(r => r.json()).then(d => {
+      if (!d.success) { mostrar(d.message || 'No se pudo elegir el cambio.', false); return; }
+      CAMBIO_ID = Number(d.cambio_id) || CAMBIO_ID;
+      lista.querySelectorAll('[data-cambio-id]').forEach(b => {
+        const c = { id: b.dataset.cambioId, actual: Number(b.dataset.cambioId) === cambioId,
+          cambio: b.querySelector('.flex-grow-1').firstChild.textContent.trim(), area: (b.querySelector('.text-muted.small')?.textContent || '').replace(/^·\s*/, '') };
+        b.outerHTML = itemCambio(c);
+      });
+      if (!ES_EMBEBIDO && REQUIERE_CAMBIO) {
+        const u = new URL(location.href); u.searchParams.set('cambio', CAMBIO_ID); history.replaceState(null, '', u);
+      }
+      mostrar(d.message, true);
+    }).catch(() => mostrar('No se pudo elegir el cambio. Revisa tu conexión e inténtalo de nuevo.', false))
+      .finally(() => lista.querySelectorAll('[data-cambio-id]').forEach(b => { b.disabled = false; }));
+  }
+
   function pintarPregunta(sesionId, pregunta, puedeRegresar){
     audioNarracion.pause();
     const tieneTexto = pregunta.tipo === 'texto_libre' || pregunta.tipo === 'texto_corto';
@@ -597,10 +632,11 @@ if ($sesionIdParam) {
       '<div class="small text-muted mt-2 d-none" id="wzTextoCompleto">' + (pregunta.orientacion ? escapeHtml(pregunta.orientacion) : 'Esta pregunta no tiene texto de orientación.') + (pregunta.ayuda ? '<div class="mt-1">' + escapeHtml(pregunta.ayuda) + '</div>' : '') + '</div>' +
     '</div>';
     if (Array.isArray(pregunta.cambios)) {
-      html += '<div class="card border-0 shadow-sm p-3 mb-3 pf-wz-mis-cambios"><div class="fw-semibold mb-2"><i class="bi bi-arrow-repeat me-1"></i>Tus cambios</div>' +
-        '<ul class="list-group list-group-flush mb-2" id="wzListaCambios">' +
-        (pregunta.cambios.length ? pregunta.cambios.map(c => '<li class="list-group-item px-0">' + escapeHtml(c.cambio) + ' <span class="text-muted small">· ' + escapeHtml(c.area) + '</span>' + (c.actual ? ' <span class="badge text-bg-warning">Trabajando en este</span>' : '') + '</li>').join('') : '<li class="list-group-item px-0 text-muted small" id="wzSinCambios">Aún no tienes cambios registrados.</li>') +
-        '</ul><div id="wzAgregarCambio"></div></div>';
+      html += '<div class="card border-0 shadow-sm p-3 mb-3 pf-wz-mis-cambios"><div class="fw-semibold mb-1"><i class="bi bi-arrow-repeat me-1"></i>Tus cambios</div>' +
+        '<div class="small text-muted mb-2">Toca el cambio con el que quieres trabajar en este Wizard.</div>' +
+        '<div class="list-group mb-2" id="wzListaCambios">' +
+        (pregunta.cambios.length ? pregunta.cambios.map(itemCambio).join('') : '<div class="list-group-item text-muted small" id="wzSinCambios">Aún no tienes cambios registrados.</div>') +
+        '</div><div class="small d-none" id="wzCambioAviso" role="status"></div><div id="wzAgregarCambio"></div></div>';
     }
     html += '<div class="card border-0 shadow-sm p-3 mb-3">';
     if (pregunta.orientacion) html += '<div class="alert alert-light border mb-3 pf-quiz-orientacion"><i class="bi bi-compass me-1"></i>' + escapeHtml(pregunta.orientacion) + '</div>';
@@ -645,10 +681,11 @@ if ($sesionIdParam) {
     contenedorEnCurso.innerHTML = html;
     montarAgregarCambio(document.getElementById('wzAgregarCambio'), nuevo => {
       document.getElementById('wzSinCambios')?.remove();
-      const li = document.createElement('li');
-      li.className = 'list-group-item px-0';
-      li.innerHTML = escapeHtml(nuevo.cambio) + ' <span class="text-muted small">· ' + escapeHtml(nuevo.area) + '</span>';
-      document.getElementById('wzListaCambios').appendChild(li);
+      document.getElementById('wzListaCambios').insertAdjacentHTML('beforeend', itemCambio(nuevo));
+    });
+    document.getElementById('wzListaCambios')?.addEventListener('click', ev => {
+      const btn = ev.target.closest('[data-cambio-id]');
+      if (btn) elegirCambioSesion(sesionId, Number(btn.dataset.cambioId));
     });
     precargarRespuesta(pregunta);
 

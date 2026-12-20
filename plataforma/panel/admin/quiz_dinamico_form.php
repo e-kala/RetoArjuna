@@ -226,7 +226,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'confi
                 // avanzar. El autoguardado no la bloquea (se están escribiendo).
                 if(!$esAutosave){
                     foreach($preguntasGuardadas as $n=>$pg){
-                        if(in_array($pg['tipo'],$tiposConOpciones,true)&&empty($pg['opciones'])){
+                        if(in_array($pg['tipo'],$tiposConOpciones,true)&&empty($pg['opciones'])&&empty($pg['mostrar_cambios'])){
                             throw new RuntimeException('La pregunta '.($n+1).' («'.mb_strimwidth((string)$pg['enunciado'],0,60,'…').'») es de opciones pero no tiene ninguna: agrégale opciones o cámbiala a texto.');
                         }
                     }
@@ -268,7 +268,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'confi
 
 $preguntas = $id ? quiz_dinamico_preguntas($conn, $id) : [];
 $preguntasSinOpciones = [];
-foreach ($preguntas as $n => $pg) if (in_array($pg['tipo'], $tiposConOpciones, true) && empty($pg['opciones'])) $preguntasSinOpciones[] = $n + 1;
+foreach ($preguntas as $n => $pg) if (in_array($pg['tipo'], $tiposConOpciones, true) && empty($pg['opciones']) && empty($pg['mostrar_cambios'])) $preguntasSinOpciones[] = $n + 1;
 // El JS trabaja con temp_id estables: para preguntas ya existentes se usa
 // su id real (como string) como temp_id, así los selects de "siguiente
 // pregunta" funcionan igual para preguntas nuevas y existentes.
@@ -381,7 +381,8 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
             <?php endforeach; ?>
           </ul>
         <?php endif; ?>
-        <?php if (!in_array($p['tipo'], $tiposRamaPorOpcion, true)): ?><div class="small text-muted mb-2">Siguiente: <?= htmlspecialchars($destino($p['siguiente_pregunta_id'])) ?></div><?php endif; ?>
+        <?php if (in_array($p['tipo'], $tiposConOpciones, true) && empty($p['opciones']) && !empty($p['mostrar_cambios'])): ?><div class="small my-2"><span class="badge text-bg-warning">Opciones</span> los cambios de la persona (menú de cambios dentro de la pregunta)</div><?php endif; ?>
+        <?php if (!in_array($p['tipo'], $tiposRamaPorOpcion, true) || empty($p['opciones'])): ?><div class="small text-muted mb-2">Siguiente: <?= htmlspecialchars($destino($p['siguiente_pregunta_id'])) ?></div><?php endif; ?>
         <hr class="my-2">
         <input type="hidden" name="pregunta_existente_id[]" value="<?=(int)$p['id']?>">
         <input type="hidden" class="ia-adaptativa-valor" name="pregunta_existente_ia_adaptativa[]" value="<?=(int)($p['ia_adaptativa']??0)?>">

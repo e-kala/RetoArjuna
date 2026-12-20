@@ -610,7 +610,7 @@ if ($sesionIdParam) {
       const op = sel.querySelector('option[value="' + cambioId + '"]');
       pintarFocoCambio(op ? { id: cambioId, cambio: op.dataset.cambio, area: op.dataset.area } : null);
       const campo = document.getElementById('respuestaTexto');
-      if (op && campo && campo.dataset.llenaConCambio === '1' && (!campo.value || campo.dataset.autollenado === '1')) {
+      if (op && campo && campo.dataset.llenaConCambio === '1' && (campo.type === 'hidden' || !campo.value || campo.dataset.autollenado === '1')) {
         campo.value = op.dataset.cambio; campo.dataset.autollenado = '1';
       }
       if (!ES_EMBEBIDO && REQUIERE_CAMBIO) {
@@ -683,8 +683,12 @@ if ($sesionIdParam) {
       pregunta.tipo = 'texto_corto';
       pregunta.comoTexto = true;
     }
+    // Pregunta de opciones cuyas opciones son los cambios de la persona (sin
+    // opciones propias + menú de cambios): el desplegable ES la respuesta, dentro
+    // de la pregunta, en vez de mostrar el menú y además un campo de texto.
+    const preguntaDeCambio = Boolean(pregunta.comoTexto && Array.isArray(pregunta.cambios));
     audioNarracion.pause();
-    const tieneTexto = pregunta.tipo === 'texto_libre' || pregunta.tipo === 'texto_corto';
+    const tieneTexto = !preguntaDeCambio && (pregunta.tipo === 'texto_libre' || pregunta.tipo === 'texto_corto');
     const bloqueTxt = progresoBloque.bloque && progresoBloque.total
       ? 'Bloque ' + Math.min(progresoBloque.bloque, progresoBloque.total) + ' de ' + progresoBloque.total + (progresoBloque.extra ? ' · pregunta extra' : '')
       : '';
@@ -703,16 +707,17 @@ if ($sesionIdParam) {
       '</div>' +
       '<div class="small text-muted mt-2 d-none" id="wzTextoCompleto">' + (pregunta.orientacion ? escapeHtml(pregunta.orientacion) : 'Esta pregunta no tiene texto de orientación.') + (pregunta.ayuda ? '<div class="mt-1">' + escapeHtml(pregunta.ayuda) + '</div>' : '') + '</div>' +
     '</div>';
+    let selectorCambiosHtml = '';
     if (Array.isArray(pregunta.cambios)) {
       const hayActual = pregunta.cambios.some(c => c.actual);
-      html += '<div class="card border-0 shadow-sm p-3 mb-3 pf-wz-mis-cambios">' +
-        '<label class="form-label fw-semibold" for="wzSelCambio">¿Con qué cambio quieres continuar?</label>' +
-        '<select class="form-select" id="wzSelCambio">' +
+      selectorCambiosHtml = (preguntaDeCambio ? '' : '<label class="form-label fw-semibold" for="wzSelCambio">¿Con qué cambio quieres continuar?</label>') +
+        '<select class="form-select" id="wzSelCambio"' + (preguntaDeCambio ? ' aria-label="Tu cambio"' : '') + '>' +
         '<option value=""' + (hayActual ? '' : ' selected') + '>' + (pregunta.cambios.length ? 'Selecciona uno de tus cambios activos' : 'Aún no tienes cambios activos: elige «Otro»') + '</option>' +
         pregunta.cambios.map(opcionCambio).join('') +
         '<option value="__nuevo">Otro: crear un cambio nuevo…</option></select>' +
         '<div class="form-text">Este Wizard se trabajará con el cambio que elijas.</div>' +
-        '<div class="small d-none" id="wzCambioAviso" role="status"></div><div class="mt-2" id="wzAgregarCambio"></div></div>';
+        '<div class="small d-none" id="wzCambioAviso" role="status"></div><div class="mt-2" id="wzAgregarCambio"></div>';
+      if (!preguntaDeCambio) html += '<div class="card border-0 shadow-sm p-3 mb-3 pf-wz-mis-cambios">' + selectorCambiosHtml + '</div>';
     }
     html += '<div class="card border-0 shadow-sm p-3 mb-3">';
     if (pregunta.orientacion) html += '<div class="alert alert-light border mb-3 pf-quiz-orientacion"><i class="bi bi-compass me-1"></i>' + escapeHtml(pregunta.orientacion) + '</div>';
@@ -720,6 +725,9 @@ if ($sesionIdParam) {
     if (pregunta.ayuda) html += '<p class="text-muted">' + escapeHtml(pregunta.ayuda) + '</p>';
     if (pregunta.tipo === 'texto_libre') {
       html += '<textarea class="form-control mb-3" id="respuestaTexto" rows="4"' + (pregunta.valor_inicial != null ? ' maxlength="2000"' : '') + '></textarea>';
+      html += '<button class="btn btn-primary" id="btnResponder" style="background:#f7931e;border-color:#f7931e;">Continuar</button>';
+    } else if (preguntaDeCambio) {
+      html += '<div class="mb-3 pf-wz-mis-cambios">' + selectorCambiosHtml + '</div><input type="hidden" id="respuestaTexto">';
       html += '<button class="btn btn-primary" id="btnResponder" style="background:#f7931e;border-color:#f7931e;">Continuar</button>';
     } else if (pregunta.tipo === 'texto_corto') {
       html += '<input class="form-control mb-3" id="respuestaTexto" type="text" autocomplete="off"' + (pregunta.valor_inicial != null ? ' maxlength="2000"' : '') + '>';
@@ -751,7 +759,7 @@ if ($sesionIdParam) {
       html += '<div class="mt-3"><button type="button" class="btn btn-link text-muted px-0" id="btnRegresarPregunta">← Regresar</button></div>';
     }
     html += '</div>';
-    if (VOZ_DISPONIBLE && (pregunta.tipo === 'texto_libre' || pregunta.tipo === 'texto_corto')) {
+    if (VOZ_DISPONIBLE && tieneTexto) {
       html += '<div class="mt-2"><button type="button" class="btn btn-outline-primary" id="btnRespuestaVoz"><i class="bi bi-mic"></i> Responder hablando</button></div>';
     }
     contenedorEnCurso.innerHTML = html;
@@ -857,7 +865,15 @@ if ($sesionIdParam) {
 
     const btnResponder = document.getElementById('btnResponder');
     if (btnResponder) {
-      btnResponder.onclick = () => { if (vozActiva) vozActiva.cerrar(); enviarRespuesta(sesionId, pregunta.id, null, document.getElementById('respuestaTexto').value, []); };
+      btnResponder.onclick = () => {
+        if (preguntaDeCambio && !document.getElementById('respuestaTexto').value) {
+          const aviso = document.getElementById('wzCambioAviso');
+          if (aviso) { aviso.textContent = 'Elige tu cambio (o «Otro» para crear uno) antes de continuar.'; aviso.className = 'small mt-2 text-danger'; }
+          document.getElementById('wzSelCambio')?.focus();
+          return;
+        }
+        if (vozActiva) vozActiva.cerrar(); enviarRespuesta(sesionId, pregunta.id, null, document.getElementById('respuestaTexto').value, []);
+      };
     }
     document.getElementById('btnResponderLista')?.addEventListener('click', () => {
       enviarRespuesta(sesionId, pregunta.id, document.getElementById('respuestaLista').value, null, []);

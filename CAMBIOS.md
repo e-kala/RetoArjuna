@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 12:15 | Wizard: la IA se puede activar aunque el Wizard tenga el «para qué» vinculado (con IA, al terminar se pide confirmar «¿Lo guardamos en Mi proceso?»; sin IA sigue igual); la tarjeta de cambios dentro de una pregunta ahora es el mismo desplegable «¿Con qué cambio quieres continuar?» con «Otro» (078b2eb) | ✅ | ✅ |
 | 11:30 | Wizard: barra fija «Trabajando en: …» con el cambio elegido, visible durante todo el recorrido (al hacer scroll queda arriba; se actualiza si se cambia desde «Tus cambios»; también en el panel de la lección y en vista previa) (aff0e28) | ✅ | ✅ |
 | 11:05 | Wizard: la vista previa del admin muestra el selector «¿Con qué cambio quieres continuar?» (con sus propios cambios y «Otro») igual que el recorrido real; la vista previa no escribe en Mi proceso (575a8ab) | ✅ | ✅ |
 | 10:40 | Editor de Wizard con sesiones (protegido): «Preguntas y ramas» se abre sola y muestra la estructura completa en solo lectura (tipo, enunciado, ayuda, opciones y a dónde lleva cada una); antes solo se veían los interruptores de IA y parecía vacío (ce0877b) | ✅ | ✅ |

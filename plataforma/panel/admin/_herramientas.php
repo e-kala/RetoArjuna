@@ -11,6 +11,7 @@ function ra_admin_herramientas(): array
         ['href' => 'eventos.php', 'icono' => 'bi-calendar-event', 'titulo' => 'Eventos', 'texto' => 'Encuentros en línea y presenciales'],
         ['href' => 'rutas.php', 'icono' => 'bi-signpost-split', 'titulo' => 'Rutas de aprendizaje', 'texto' => 'Recorridos ordenados de cursos y eventos'],
         ['href' => 'quiz_dinamico.php', 'icono' => 'bi-diagram-3', 'titulo' => 'Wizards', 'texto' => 'Formularios guiados con IA para lecciones'],
+        ['href' => 'wizard_funciones.php', 'icono' => 'bi-tags', 'titulo' => 'Funciones del discernimiento', 'texto' => 'Catálogo versionado de funciones para Wizards e instrumentos'],
         ['href' => 'asistente_arjuna.php', 'icono' => 'bi-stars', 'titulo' => 'Asistente Arjuna', 'texto' => 'Contexto, reglas y tono de la IA guía'],
         ['href' => 'lista_espera_eventos.php', 'icono' => 'bi-envelope-paper', 'titulo' => 'Lista de espera', 'texto' => 'Correos suscritos a próximos eventos'],
         ['href' => 'productos.php', 'icono' => 'bi-shop', 'titulo' => 'Productos', 'texto' => 'Tienda física y digital'],

@@ -144,6 +144,12 @@ function quiz_dinamico_asegurar_esquema(mysqli $conn): void
         ['quiz_dinamico_preguntas', 'orientar_pregunta', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN orientar_pregunta TINYINT(1) NOT NULL DEFAULT 0 AFTER narracion_texto"],
         // Muestra al usuario la lista de sus cambios (con «Agregar más cambios») en esta pregunta.
         ['quiz_dinamico_preguntas', 'mostrar_cambios', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN IF NOT EXISTS mostrar_cambios TINYINT(1) NOT NULL DEFAULT 0"],
+        // 3a Actualización: identidad y versión. Una sesión fija el Wizard, la
+        // versión y la lección/sesión donde empezó; un clon recuerda su origen.
+        ['quiz_dinamico', 'version', "ALTER TABLE quiz_dinamico ADD COLUMN IF NOT EXISTS version INT UNSIGNED NOT NULL DEFAULT 1"],
+        ['quiz_dinamico', 'clonado_de_id', "ALTER TABLE quiz_dinamico ADD COLUMN IF NOT EXISTS clonado_de_id INT UNSIGNED DEFAULT NULL"],
+        ['quiz_dinamico_sesiones', 'quiz_version', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN IF NOT EXISTS quiz_version INT UNSIGNED DEFAULT NULL"],
+        ['quiz_dinamico_sesiones', 'leccion_id', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN IF NOT EXISTS leccion_id INT UNSIGNED DEFAULT NULL"],
         ['quiz_dinamico_preguntas', 'orientacion_texto', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN orientacion_texto TEXT DEFAULT NULL AFTER orientar_pregunta"],
         ['quiz_dinamico_sesiones', 'consentimiento_ia_at', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN consentimiento_ia_at DATETIME DEFAULT NULL AFTER completada_at"],
         ['quiz_dinamico_sesiones', 'es_preview', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN es_preview TINYINT(1) NOT NULL DEFAULT 0 AFTER estado"],
@@ -204,8 +210,12 @@ function quiz_dinamico_de_contenido(mysqli $conn, string $tipo, int $contenidoId
 function quiz_dinamico_acceso_cambio(mysqli $conn, int $quizId, array $usuario): bool
 {
     require_once __DIR__ . '/leccion_instrumento.php';
+    // También cuentan las lecciones donde este Wizard fue sustituido: quien ya
+    // lo había iniciado puede terminarlo (3a Actualización, sustitución).
+    $sustituciones = $conn->query("SHOW TABLES LIKE 'quiz_dinamico_sustituciones'")->num_rows > 0;
     $stmt = $conn->prepare("SELECT qc.tipo_contenido, qc.contenido_id FROM quiz_dinamico_contenidos qc
-        JOIN quiz_dinamico q ON q.id=qc.quiz_id AND q.estado='publicado' WHERE qc.quiz_id=?");
+        JOIN quiz_dinamico q ON q.id=qc.quiz_id AND q.estado='publicado' WHERE qc.quiz_id=?"
+        . ($sustituciones ? " UNION SELECT 'leccion', x.leccion_id FROM quiz_dinamico_sustituciones x JOIN quiz_dinamico q2 ON q2.id=x.quiz_anterior_id AND q2.estado='publicado' WHERE x.quiz_anterior_id=" . (int) $quizId : ''));
     $stmt->bind_param('i', $quizId);
     $stmt->execute();
     $contenidos = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
@@ -462,7 +472,7 @@ function quiz_dinamico_limpiar_previews(mysqli $conn, int $quizId, ?int $usuario
 
 function quiz_dinamico_iniciar_sesion(mysqli $conn, int $usuarioId, int $quizId, bool $consentimientoIa = false, bool $esPreview = false, ?int $procesoId = null, ?int $sesionBaseId = null): int
 {
-    $stmt = $conn->prepare('SELECT pregunta_inicial_id, ia_activa, pregunta_para_que_id FROM quiz_dinamico WHERE id = ?');
+    $stmt = $conn->prepare('SELECT pregunta_inicial_id, ia_activa, pregunta_para_que_id, version FROM quiz_dinamico WHERE id = ?');
     $stmt->bind_param('i', $quizId);
     $stmt->execute();
     $configuracion = $stmt->get_result()->fetch_assoc() ?: [];
@@ -488,6 +498,19 @@ function quiz_dinamico_iniciar_sesion(mysqli $conn, int $usuarioId, int $quizId,
     $stmt->bind_param('iiiissii', $usuarioId, $quizId, $preguntaInicial, $previewValor, $consentimientoSql, $iaEstado, $procesoId, $preguntaParaQue);
     $stmt->execute();
     $sesionId = $stmt->insert_id;
+    $stmt->close();
+    // Versión del Wizard y lección/sesión de origen: la lección solo se
+    // guarda si es inequívoca (el Wizard está vigente en una sola lección).
+    $versionQuiz = (int) ($configuracion['version'] ?? 1);
+    $stmt = $conn->prepare("SELECT MIN(contenido_id), COUNT(*) FROM quiz_dinamico_contenidos WHERE quiz_id=? AND tipo_contenido='leccion'");
+    $stmt->bind_param('i', $quizId);
+    $stmt->execute();
+    [$leccionOrigen, $totalLecciones] = $stmt->get_result()->fetch_row();
+    $stmt->close();
+    $leccionOrigen = (int) $totalLecciones === 1 ? (int) $leccionOrigen : null;
+    $stmt = $conn->prepare('UPDATE quiz_dinamico_sesiones SET quiz_version=?, leccion_id=? WHERE id=?');
+    $stmt->bind_param('iii', $versionQuiz, $leccionOrigen, $sesionId);
+    $stmt->execute();
     $stmt->close();
     if ($sesionBaseId) {
         $stmt = $conn->prepare('UPDATE quiz_dinamico_sesiones SET sesion_base_id=? WHERE id=?');

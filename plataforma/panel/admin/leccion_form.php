@@ -10,6 +10,7 @@ require_once __DIR__ . '/../../backend/uploads.php';
 require_once __DIR__ . '/../../foro/backend/foro_helpers.php';
 require_once __DIR__ . '/../../backend/preventa_notificaciones.php';
 require_once __DIR__ . '/../../backend/quiz_dinamico.php';
+require_once __DIR__ . '/../../backend/wizard_ubicaciones.php';
 require_once __DIR__ . '/../../backend/eventos_recurrentes.php';
 require_once __DIR__ . '/../../backend/leccion_instrumento.php';
 require_once __DIR__ . '/../../backend/sesiones_evento.php';
@@ -92,7 +93,13 @@ if ($id) {
     $leccion['orden'] = (int) $max + 1;
 }
 
-$quizzesDinamicos = $conn->query("SELECT id, titulo, estado FROM quiz_dinamico ORDER BY titulo")->fetch_all(MYSQLI_ASSOC);
+wizard_ubicaciones_asegurar_esquema($conn);
+// Cada Wizard con el curso/evento al que ya pertenece (si lo tiene): uno de
+// otro curso/evento no se puede elegir aquí (hay que clonarlo).
+$quizzesDinamicos = $conn->query("SELECT q.id, q.titulo, q.estado,
+    (SELECT GROUP_CONCAT(DISTINCT COALESCE(CONCAT('curso:', l.curso_id), CONCAT('evento:', l.evento_id))) FROM quiz_dinamico_contenidos qc JOIN lecciones l ON l.id=qc.contenido_id WHERE qc.quiz_id=q.id AND qc.tipo_contenido='leccion') AS padres
+    FROM quiz_dinamico q ORDER BY q.titulo")->fetch_all(MYSQLI_ASSOC);
+$clavePadreLeccion = ($cursoId ? 'curso:' . $cursoId : 'evento:' . $eventoId);
 $quizzesDinamicosVinculados = [];
 if ($id) {
     $stmt = $conn->prepare("SELECT quiz_id FROM quiz_dinamico_contenidos WHERE tipo_contenido = 'leccion' AND contenido_id = ?");
@@ -228,20 +235,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') !== 'elimi
                 $stmtSesion->close();
             }
 
-            // Los wizards dinámicos pertenecen a esta lección concreta. El
-            // reemplazo es idempotente y también funciona en autoguardado.
-            $quizzesSeleccionados = array_values(array_unique(array_filter(array_map('intval', $_POST['quiz_dinamico_ids'] ?? []))));
-            $stmtQuiz = $conn->prepare("DELETE FROM quiz_dinamico_contenidos WHERE tipo_contenido = 'leccion' AND contenido_id = ?");
-            $stmtQuiz->bind_param('i', $leccionId);
-            $stmtQuiz->execute();
-            $stmtQuiz->close();
-            if ($quizzesSeleccionados) {
-                $stmtQuiz = $conn->prepare("INSERT INTO quiz_dinamico_contenidos (quiz_id, tipo_contenido, contenido_id) VALUES (?, 'leccion', ?)");
-                foreach ($quizzesSeleccionados as $quizSeleccionadoId) {
-                    $stmtQuiz->bind_param('ii', $quizSeleccionadoId, $leccionId);
-                    $stmtQuiz->execute();
+            // Un solo Wizard vigente por lección/sesión (3a Actualización).
+            // Cambiarlo por otro es una sustitución explícita: se registra y
+            // quien ya había empezado el anterior puede terminarlo.
+            $avisoWizard = null;
+            if (array_key_exists('quiz_dinamico_id', $_POST)) {
+                $quizElegido = (int) $_POST['quiz_dinamico_id'];
+                $vigenteActual = wizard_vigente_de_leccion($conn, (int) $leccionId);
+                if ($quizElegido === 0) {
+                    if ($vigenteActual) wizard_desvincular($conn, (int) $vigenteActual['id'], (int) $leccionId);
+                } elseif (!$vigenteActual || (int) $vigenteActual['id'] !== $quizElegido) {
+                    $resultadoWizard = wizard_vincular($conn, $quizElegido, (int) $leccionId, true, (int) ($_SESSION['usuario_perfil_id'] ?? 0) ?: null);
+                    if (!$resultadoWizard['ok']) $avisoWizard = $resultadoWizard['mensaje'];
                 }
-                $stmtQuiz->close();
             }
 
             // El instrumento se guarda con la lección. Desactivado (instrumento_activo=0)
@@ -316,7 +322,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') !== 'elimi
                 // (sin redirect) para poder seguir editando; solo "Guardar y
                 // publicar" regresa al listado, como antes.
                 $respuesta = ['success' => true, 'leccion_id' => $leccionId, 'estado_publicacion' => $estadoPublicacion, 'preventa_notificados' => $preventaNotificados];
-                if ($accionPublicacion === 'publicar') {
+                if ($avisoWizard !== null) {
+                    // La lección sí se guardó; el Wizard elegido no. Se queda en
+                    // el editor y el aviso se muestra arriba al recargar.
+                    $_SESSION['aviso_wizard_leccion'] = $avisoWizard;
+                    $respuesta['aviso_wizard'] = $avisoWizard;
+                    if ($accionPublicacion === 'publicar') $respuesta['redirect'] = 'leccion_form.php?' . ($esEvento ? 'evento_id' : 'curso_id') . '=' . $padreId . '&id=' . $leccionId;
+                } elseif ($accionPublicacion === 'publicar') {
                     $respuesta['redirect'] = $volverUrl;
                 }
                 echo json_encode($respuesta);
@@ -345,6 +357,7 @@ $sesionFinCampos = sesiones_desde_origen($leccion['sesion_fin'] ?? null, $sesion
 include __DIR__ . '/_header.php';
 ?>
 <h1 class="h4 mb-3"><?= htmlspecialchars($pageTitle) ?> — <?= htmlspecialchars($padre['titulo']) ?></h1>
+<?php if (!empty($_SESSION['aviso_wizard_leccion'])): ?><div class="alert alert-warning">La <?= $nombreElemento ?> se guardó, pero el Wizard no se cambió: <?= htmlspecialchars($_SESSION['aviso_wizard_leccion']) ?></div><?php unset($_SESSION['aviso_wizard_leccion']); endif; ?>
 <?php if ($error): ?><div class="alert alert-danger"><?= htmlspecialchars($error) ?></div><?php endif; ?>
 <form method="post" class="row g-3" data-ajax-form id="formLeccion">
   <?= csrf_field() ?>
@@ -441,23 +454,23 @@ include __DIR__ . '/_header.php';
 
   <div class="col-12">
     <details class="pf-editor-collapsible">
-      <summary><strong>🧭 Wizards</strong><span>Selecciona los formularios guiados que aparecerán dentro de esta <?= $nombreElemento ?></span></summary>
+      <summary><strong>🧭 Wizards</strong><span>El Wizard vigente de esta <?= $nombreElemento ?> (uno por ubicación)</span></summary>
       <div class="p-3">
-        <div class="row row-cols-1 row-cols-md-3 g-2 mb-3">
-          <?php foreach ($quizzesDinamicos as $quizDinamico): ?>
-            <label class="col">
-              <span class="border rounded p-2 d-block h-100">
-                <input type="checkbox" class="form-check-input me-1" name="quiz_dinamico_ids[]" value="<?= (int) $quizDinamico['id'] ?>" <?= in_array((int) $quizDinamico['id'], $quizzesDinamicosVinculados, true) ? 'checked' : '' ?>>
-                <?= htmlspecialchars($quizDinamico['titulo']) ?>
-                <small class="text-muted">(<?= htmlspecialchars($quizDinamico['estado']) ?>)</small>
-              </span>
-            </label>
+        <?php $vigenteLeccionId = $quizzesDinamicosVinculados ? (int) end($quizzesDinamicosVinculados) : 0; ?>
+        <label class="form-label" for="quizDinamicoVigente">Wizard vigente de esta <?= $nombreElemento ?></label>
+        <select class="form-select mb-2" name="quiz_dinamico_id" id="quizDinamicoVigente" data-vigente-inicial="<?= $vigenteLeccionId ?>">
+          <option value="0">— Sin Wizard —</option>
+          <?php foreach ($quizzesDinamicos as $quizDinamico):
+            $padresQuiz = array_filter(explode(',', (string) $quizDinamico['padres']));
+            $deOtro = $padresQuiz && !in_array($clavePadreLeccion, $padresQuiz, true); ?>
+            <option value="<?= (int) $quizDinamico['id'] ?>" <?= (int) $quizDinamico['id'] === $vigenteLeccionId ? 'selected' : '' ?> <?= $deOtro && (int) $quizDinamico['id'] !== $vigenteLeccionId ? 'disabled' : '' ?>>ID <?= (int) $quizDinamico['id'] ?> · <?= htmlspecialchars($quizDinamico['titulo']) ?> (<?= htmlspecialchars($quizDinamico['estado']) ?>)<?= $deOtro ? ' — ya pertenece a otro curso/evento' : '' ?></option>
           <?php endforeach; ?>
-          <?php if (!$quizzesDinamicos): ?><p class="text-muted mb-0">Aún no hay wizards creados.</p><?php endif; ?>
-        </div>
+        </select>
+        <div class="form-text mb-2" id="quizDinamicoAviso">Una lección o sesión tiene un solo Wizard vigente; puede convivir con el instrumento interactivo. Un Wizard de otro curso o evento se clona primero (recibe un ID nuevo). Si cambias el vigente por otro, quien ya había empezado el anterior lo puede terminar; las respuestas nunca pasan al nuevo.</div>
+        <?php if (!$quizzesDinamicos): ?><p class="text-muted mb-0">Aún no hay wizards creados.</p><?php endif; ?>
         <div class="d-flex gap-2 flex-wrap">
           <a href="quiz_dinamico_form.php" target="_blank" class="btn btn-sm btn-outline-primary">+ Crear wizard</a>
-          <a href="quiz_dinamico.php" target="_blank" class="btn btn-sm btn-outline-secondary">Administrar wizards</a>
+          <a href="quiz_dinamico.php" target="_blank" class="btn btn-sm btn-outline-secondary">Abrir módulo de Wizards (clonar, vincular, sustituir)</a>
         </div>
       </div>
     </details>
@@ -591,6 +604,7 @@ include __DIR__ . '/_header.php';
   });
 
   function actualizarTrasGuardar(data) {
+    if (data.aviso_wizard) $.notify('El Wizard no se cambió: ' + data.aviso_wizard, { className: 'error', position: 'top right', autoHide: false });
     document.getElementById('leccionIdOculto').value = data.leccion_id;
     const badge = document.getElementById('badgeEstadoPublicacion');
     badge.textContent = data.estado_publicacion === 'publicado' ? 'Publicado' : 'Borrador';

@@ -35,6 +35,20 @@ if (empty($wizard['pregunta_inicial_id'])) {
     echo json_encode(['success' => false, 'message' => 'Agrega y guarda una pregunta inicial antes de probar el Wizard.']);
     exit;
 }
+// Un Wizard sustituido ya no abre recorridos nuevos; quien lo tenía en curso
+// puede terminarlo (backend/wizard_ubicaciones.php).
+require_once __DIR__ . '/wizard_ubicaciones.php';
+if (!$esPreview && (int) ($_POST['base_sesion_id'] ?? 0) === 0 && wizard_solo_sustituido($conn, $quizId)) {
+    $stmt = $conn->prepare("SELECT 1 FROM quiz_dinamico_sesiones WHERE quiz_id=? AND usuario_id=? AND es_preview=0 AND estado='en_progreso' LIMIT 1");
+    $stmt->bind_param('ii', $quizId, $usuarioId);
+    $stmt->execute();
+    $tieneEnCurso = (bool) $stmt->get_result()->fetch_row();
+    $stmt->close();
+    if (!$tieneEnCurso) {
+        echo json_encode(['success' => false, 'message' => 'Este Wizard fue sustituido por uno nuevo. Ábrelo desde su lección o sesión.']);
+        exit;
+    }
+}
 $consentimientoIa = ($_POST['consentimiento_ia'] ?? '') === '1';
 // «Editar mis respuestas»: parte de una sesión terminada; si ya se había
 // autorizado la IA en ella, no se vuelve a pedir.

@@ -2354,6 +2354,8 @@ CREATE TABLE IF NOT EXISTS `quiz_dinamico` (
   `ia_max_preguntas` smallint unsigned NOT NULL DEFAULT 6,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `version` int unsigned NOT NULL DEFAULT 1,
+  `clonado_de_id` int unsigned DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -2431,6 +2433,8 @@ CREATE TABLE IF NOT EXISTS `quiz_dinamico_sesiones` (
   `ia_error` varchar(500) DEFAULT NULL,
   `ia_paso_pendiente_json` mediumtext DEFAULT NULL,
   `ia_variables_json` mediumtext DEFAULT NULL,
+  `quiz_version` int unsigned DEFAULT NULL,
+  `leccion_id` int unsigned DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_qds_usuario_quiz` (`usuario_id`,`quiz_id`),
   CONSTRAINT `fk_qds_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE,
@@ -3395,4 +3399,57 @@ CREATE TABLE IF NOT EXISTS `leccion_checks` (
   KEY `idx_leccion_checks_leccion` (`leccion_id`),
   CONSTRAINT `fk_leccion_checks_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_leccion_checks_leccion` FOREIGN KEY (`leccion_id`) REFERENCES `lecciones` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 3a Actualización Wizards (backend/wizard_ubicaciones.php, backend/wizard_funciones.php).
+-- El catálogo inicial de funciones lo siembra el código al primer uso.
+CREATE TABLE IF NOT EXISTS `quiz_dinamico_sustituciones` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `leccion_id` int unsigned NOT NULL,
+  `quiz_anterior_id` int unsigned NOT NULL,
+  `quiz_nuevo_id` int unsigned NOT NULL,
+  `admin_id` int unsigned DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_qds_leccion` (`leccion_id`),
+  KEY `idx_qds_anterior` (`quiz_anterior_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `wizard_funciones` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `clave` varchar(60) NOT NULL,
+  `nombre_publico` varchar(120) NOT NULL,
+  `orden` int NOT NULL DEFAULT 0,
+  `estado_normativo` enum('normativa','no_canonizada') NOT NULL DEFAULT 'normativa',
+  `referencia_documento` varchar(255) DEFAULT NULL,
+  `version` varchar(20) NOT NULL DEFAULT '1.0',
+  `activo` tinyint(1) NOT NULL DEFAULT 1,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_wf_clave` (`clave`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `wizard_funciones_versiones` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `version` varchar(20) NOT NULL,
+  `vigente_desde` date NOT NULL,
+  `nota` varchar(500) DEFAULT NULL,
+  `snapshot_json` mediumtext NOT NULL,
+  `creado_por` int unsigned DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_wfv_version` (`version`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `recurso_funciones` (
+  `recurso_tipo` enum('wizard','instrumento') NOT NULL,
+  `recurso_id` int unsigned NOT NULL,
+  `funcion_id` int unsigned NOT NULL,
+  `principal` tinyint(1) NOT NULL DEFAULT 0,
+  `catalogo_version` varchar(20) NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`recurso_tipo`,`recurso_id`,`funcion_id`),
+  KEY `idx_rf_funcion` (`funcion_id`),
+  CONSTRAINT `fk_rf_funcion` FOREIGN KEY (`funcion_id`) REFERENCES `wizard_funciones` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

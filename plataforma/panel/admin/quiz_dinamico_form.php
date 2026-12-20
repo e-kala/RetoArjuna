@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__.'/../../backend/auth.php';
 require_once __DIR__.'/../../backend/quiz_dinamico.php';
+require_once __DIR__.'/../../backend/wizard_ubicaciones.php';
 require_role('admin'); requerir_csrf_form();
 quiz_dinamico_asegurar_esquema($conn);
 
@@ -8,6 +9,11 @@ $id=(int)($_GET['id']??$_POST['id']??0);
 $quiz=['titulo'=>'','descripcion'=>'','estado'=>'borrador','ia_activa'=>0,'ia_objetivo'=>'','ia_reglas'=>'','ia_max_preguntas'=>6];
 if($id){$s=$conn->prepare('SELECT * FROM quiz_dinamico WHERE id=?');$s->bind_param('i',$id);$s->execute();$quiz=$s->get_result()->fetch_assoc()?:$quiz;$s->close();}
 $bloqueado = $id ? quiz_dinamico_tiene_sesiones($conn, $id) : false;
+wizard_ubicaciones_asegurar_esquema($conn);
+$funcionesQuiz = $id ? recurso_funciones_de($conn, 'wizard', $id) : ['principal' => null, 'secundarias' => []];
+// Con sesiones, la función ya asignada forma parte de la definición protegida:
+// para cambiarla se clona el Wizard. Si aún no tiene, sí se puede asignar.
+$funcionesBloqueadas = $bloqueado && $funcionesQuiz['principal'];
 $iaConfigurada = defined('OPENAI_API_KEY') && config_esta_lista((string)OPENAI_API_KEY) && trim((string)OPENAI_API_KEY) !== '';
 $tiposPreguntaValidos=['opcion_unica','opcion_multiple','lista','texto_corto','texto_libre','numero','fecha'];
 $tiposConOpciones=['opcion_unica','opcion_multiple','lista'];
@@ -62,6 +68,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'vincu
             $s->execute();
             $id=$id?:$s->insert_id;
             $s->close();
+            if(!$funcionesBloqueadas && array_key_exists('funcion_principal',$_POST)){
+                recurso_funciones_guardar($conn,'wizard',(int)$id,(int)($_POST['funcion_principal']??0)?:null,(array)($_POST['funcion_secundarias']??[]));
+            }
 
             if(!$bloqueado){
                 // Reemplazo total de preguntas/opciones (igual que
@@ -243,17 +252,27 @@ $preguntaInicialActual = $id ? (string) ($quiz['pregunta_inicial_id'] ?? '') : '
 $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
 ?>
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-  <h1 class="h4 mb-0"><?=htmlspecialchars($pageTitle)?></h1>
+  <div><h1 class="h4 mb-0"><?=htmlspecialchars($pageTitle)?><?php if($id):?> <span class="badge text-bg-light border fw-normal align-middle">ID <?=$id?> · versión <?=(int)($quiz['version']??1)?></span><?php endif;?></h1>
+  <?php if($id): $ubicQuiz=wizard_ubicaciones_de($conn,$id);?><div class="small text-muted mt-1"><?php if(!empty($quiz['clonado_de_id'])):?>Clon de ID <?=(int)$quiz['clonado_de_id']?> · <?php endif;?><?php if($ubicQuiz):?>Vigente en: <?=htmlspecialchars(implode(' · ',array_map(fn($u)=>($u['curso_id']!==null?$u['curso_titulo']:$u['evento_titulo']).' › '.$u['leccion_titulo'],$ubicQuiz)))?><?php else:?>Sin destino<?php endif;?> · <a href="quiz_dinamico.php">Vincular o clonar en el módulo de Wizards</a></div><?php endif;?></div>
   <a id="btnVistaPreviaWizard" class="btn btn-outline-primary <?=$id?'':'d-none'?>" target="_blank" rel="noopener" href="../../index.php?action=quiz_dinamico&id=<?=$id?>&preview=1"><i class="bi bi-eye me-1"></i>Vista previa</a>
 </div>
 <?php if(!empty($error)):?><div class="alert alert-danger"><?=htmlspecialchars($error)?></div><?php endif;?>
 <?php if(!$iaConfigurada):?><div class="alert alert-info"><strong>La estructura de IA está lista, pero falta la clave del entorno.</strong> Los Wizards seguirán guardando respuestas; sus resúmenes quedarán pendientes hasta definir <code>OPENAI_API_KEY</code> en el <code>config.local.php</code> privado del servidor.</div><?php endif;?>
-<?php if($bloqueado):?><div class="alert alert-warning">Este Wizard ya tiene sesiones registradas: su estructura y rutas quedan bloqueadas para proteger el historial. Sí puedes activar la orientación con IA y ajustar sus reglas por pregunta.</div><?php endif;?>
+<?php if(isset($_GET['clonado'])):?><div class="alert alert-success">Clon creado con el ID <?=$id?>. Está en borrador y sin curso ni lección: adáptalo y después vincúlalo desde el <a href="quiz_dinamico.php">módulo de Wizards</a>.</div><?php endif;?>
+<?php if($bloqueado):?><div class="alert alert-warning">Este Wizard ya tiene sesiones registradas: su estructura y rutas quedan bloqueadas para proteger el historial. Sí puedes activar la orientación con IA y ajustar sus reglas por pregunta. Para cambiar preguntas, rutas o su función, <strong>clónalo</strong> (ID nuevo); las sesiones existentes conservan este ID y versión.</div><?php endif;?>
 
 <form method="post" data-ajax-form class="row g-3" id="formQuiz"><?=csrf_field()?><input type="hidden" name="id" value="<?=$id?>">
 <div class="col-12"><div class="accordion" id="acordeonWizardConfig"><div class="accordion-item"><h2 class="accordion-header"><button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#secGeneral" aria-expanded="true" aria-controls="secGeneral">Datos generales</button></h2><div id="secGeneral" class="accordion-collapse collapse show" data-bs-parent="#acordeonWizardConfig"><div class="accordion-body"><div class="row g-3"><div class="col-md-8"><label class="form-label">Título</label><input class="form-control" name="titulo" required value="<?=htmlspecialchars($quiz['titulo'])?>"></div>
 <div class="col-md-4"><label class="form-label">Estado</label><select class="form-select" name="estado"><option value="borrador" <?=$quiz['estado']==='borrador'?'selected':''?>>Borrador</option><option value="publicado" <?=$quiz['estado']==='publicado'?'selected':''?>>Publicado</option></select></div>
 <div class="col-12"><label class="form-label">Descripción</label><textarea class="form-control" rows="3" name="descripcion"><?=htmlspecialchars($quiz['descripcion'])?></textarea></div>
+<div class="col-12"><div class="border rounded p-3"><div class="fw-semibold mb-2"><i class="bi bi-tags me-1"></i>Funciones del discernimiento <a class="small fw-normal ms-2" href="wizard_funciones.php" target="_blank">Catálogo</a></div>
+<?php if($funcionesBloqueadas): $nombresF=array_column(wizard_funciones_catalogo($conn,true),'nombre_publico','id');?>
+  <p class="mb-1">Principal: <strong><?=htmlspecialchars($nombresF[$funcionesQuiz['principal']]??'')?></strong><?php if($funcionesQuiz['secundarias']):?> · Secundarias: <?=htmlspecialchars(implode(', ',array_map(fn($f)=>$nombresF[$f]??'',$funcionesQuiz['secundarias'])))?><?php endif;?></p>
+  <div class="form-text">Protegidas porque el Wizard ya tiene sesiones. Para cambiarlas, clónalo.</div>
+<?php else:?>
+  <?=recurso_funciones_campos_html($conn,$funcionesQuiz['principal'],$funcionesQuiz['secundarias'],'funcion')?>
+<?php endif;?>
+</div></div>
 </div></div></div></div><div class="accordion-item"><h2 class="accordion-header"><button class="accordion-button<?= (int)($quiz['ia_activa']??0)===1 ? '' : ' collapsed' ?>" type="button" data-bs-toggle="collapse" data-bs-target="#secIA" aria-expanded="<?= (int)($quiz['ia_activa']??0)===1 ? 'true' : 'false' ?>" aria-controls="secIA">Inteligencia artificial</button></h2><div id="secIA" class="accordion-collapse collapse<?= (int)($quiz['ia_activa']??0)===1 ? ' show' : '' ?>" data-bs-parent="#acordeonWizardConfig"><div class="accordion-body"><div class="row g-3"><div class="col-12">
   <div class="card border-primary-subtle p-3">
     <div class="form-check form-switch">

@@ -261,7 +261,7 @@ if ($sesionIdParam) {
         <div class="form-text">No es un chat ni una evaluación médica. La IA usará tus respuestas para adaptar las siguientes preguntas de este ejercicio.</div>
       </div>
     <?php endif; ?>
-    <?php if ($requiereCambio && !$cambioWizard && $opcionesCambio): ?>
+    <?php if ($requiereCambio && !$cambioWizard && ($opcionesCambio || $permiteNuevoCambio)): ?>
       <div class="mb-3">
         <?php if ($menuAreaInicio): $areasOpc = array_values(array_unique(array_column($opcionesCambio, 'area'))); ?>
           <label class="form-label fw-semibold" for="quizAreaId">Área de tu vida</label>
@@ -269,10 +269,11 @@ if ($sesionIdParam) {
         <?php endif; ?>
         <label class="form-label fw-semibold" for="quizCambioId">¿Con qué cambio quieres continuar?</label>
         <select class="form-select" id="quizCambioId">
-          <option value="">Selecciona uno de tus cambios activos</option>
+          <option value=""><?= $opcionesCambio ? 'Selecciona uno de tus cambios activos' : 'Aún no tienes cambios activos: elige «Otro»' ?></option>
           <?php foreach ($opcionesCambio as $opcion): $dc = $destinosCambio[(int) $opcion['id']] ?? null; ?>
             <option value="<?= (int) $opcion['id'] ?>" data-area="<?= htmlspecialchars($opcion['area']) ?>"<?php if ($dc): ?> data-destino="<?= htmlspecialchars($dc['texto']) ?>"<?php if ($dc['url']): ?> data-url="<?= htmlspecialchars($dc['url']) ?>"<?php endif; endif; ?>><?= htmlspecialchars($opcion['cambio'] . ' · ' . $opcion['area']) ?></option>
           <?php endforeach; ?>
+          <?php if ($permiteNuevoCambio): ?><option value="__nuevo">Otro: crear un cambio nuevo…</option><?php endif; ?>
         </select>
         <div class="form-text"><?= $esParaQue ? 'Al completar el Wizard, tu para qué final se guardará en ese cambio.' : 'Cada cambio conserva su propia cadena y sus respuestas.' ?></div>
         <div class="alert alert-light border small mt-2 mb-0 d-none" id="quizDestinoCambio" aria-live="polite"><span></span>
@@ -293,7 +294,7 @@ if ($sesionIdParam) {
       <p>Necesitas un cambio activo para comenzar.</p>
       <a class="btn btn-outline-primary" href="<?= htmlspecialchars(BASE_URL) ?>/panel/dashboard.php?action=mis_quizzes">Abrir Mi proceso</a>
     <?php endif; ?>
-    <?php if (!$requiereCambio || $cambioWizard || $opcionesCambio): ?>
+    <?php if (!$requiereCambio || $cambioWizard || $opcionesCambio || $permiteNuevoCambio): ?>
       <button class="btn btn-primary" id="btnComenzarQuiz" style="background:#f7931e;border-color:#f7931e;"><?= $esVistaPrevia?'Iniciar vista previa':'Comenzar' ?></button>
     <?php endif; ?>
 
@@ -322,8 +323,9 @@ if ($sesionIdParam) {
   // «Agregar más cambios»: formulario en línea que usa el mismo guardado de Mi proceso
   // (operacion=crear_proceso). Lo comparten la pantalla de inicio y las preguntas
   // que muestran la lista de cambios. No cambia el cambio con el que se trabaja.
-  function montarAgregarCambio(cont, onCreado){
-    if (!cont) return;
+  function montarAgregarCambio(cont, onCreado, opciones){
+    if (!cont) return null;
+    opciones = opciones || {};
     cont.innerHTML = '<button type="button" class="btn btn-sm btn-outline-secondary" data-ac="abrir"><i class="bi bi-plus-lg me-1"></i>Agregar más cambios</button>' +
       '<form class="border rounded-3 bg-light p-3 mt-2 d-none" data-ac="form">' +
         '<div class="mb-2"><label class="form-label small fw-semibold">Área de tu vida</label><select class="form-select form-select-sm" data-ac="area"><option value="">Elige un área</option>' +
@@ -336,7 +338,8 @@ if ($sesionIdParam) {
     const q = k => cont.querySelector('[data-ac="' + k + '"]');
     const form = q('form'), error = q('error');
     q('abrir').onclick = () => { form.classList.remove('d-none'); q('abrir').classList.add('d-none'); q('cambio').focus(); };
-    q('cancelar').onclick = () => { form.classList.add('d-none'); q('abrir').classList.remove('d-none'); error.classList.add('d-none'); };
+    q('cancelar').onclick = () => { form.classList.add('d-none'); if (!opciones.sinBoton) q('abrir').classList.remove('d-none'); error.classList.add('d-none'); if (opciones.alCancelar) opciones.alCancelar(); };
+    if (opciones.sinBoton) q('abrir').classList.add('d-none');
     q('area').onchange = () => q('otra').classList.toggle('d-none', q('area').value !== '__otra');
     form.onsubmit = async ev => {
       ev.preventDefault();
@@ -354,17 +357,23 @@ if ($sesionIdParam) {
         const area = q('area').value === '__otra' ? q('otra').value.trim() : q('area').value;
         onCreado({ id: datos.proceso_id, cambio: q('cambio').value.trim(), area: area });
         form.reset(); q('otra').classList.add('d-none');
-        form.classList.add('d-none'); q('abrir').classList.remove('d-none');
+        form.classList.add('d-none'); if (!opciones.sinBoton) q('abrir').classList.remove('d-none');
       } catch (e) { mostrarError('Error de red al guardar el cambio.'); }
       finally { boton.disabled = false; }
     };
+    return { abrir: () => { form.classList.remove('d-none'); q('abrir').classList.add('d-none'); q('cambio').focus(); } };
   }
-  montarAgregarCambio(document.getElementById('quizAgregarCambio'), nuevo => {
-    const sel = document.getElementById('quizCambioId');
+  // En el selector de inicio, «Otro: crear un cambio nuevo…» abre el formulario en línea.
+  const selInicio = document.getElementById('quizCambioId');
+  const agregarInicio = montarAgregarCambio(document.getElementById('quizAgregarCambio'), nuevo => {
     const op = document.createElement('option');
-    op.value = nuevo.id; op.textContent = nuevo.cambio + ' · ' + nuevo.area;
-    sel.appendChild(op); sel.value = String(nuevo.id);
-  });
+    op.value = nuevo.id; op.textContent = nuevo.cambio + ' · ' + nuevo.area; op.dataset.area = nuevo.area;
+    const otro = selInicio.querySelector('option[value="__nuevo"]');
+    selInicio.insertBefore(op, otro);
+    selInicio.value = String(nuevo.id);
+    selInicio.dispatchEvent(new Event('change'));
+  }, { sinBoton: Boolean(selInicio && selInicio.querySelector('option[value="__nuevo"]')), alCancelar: () => { if (selInicio && selInicio.value === '__nuevo') { selInicio.value = ''; selInicio.dispatchEvent(new Event('change')); } } });
+  if (selInicio && agregarInicio) selInicio.addEventListener('change', () => { if (selInicio.value === '__nuevo') agregarInicio.abrir(); });
   const btnComenzar = document.getElementById('btnComenzarQuiz');
 
   // «Salir y guardar» regresa a donde se abrió el Wizard en página completa
@@ -416,7 +425,7 @@ if ($sesionIdParam) {
     const cambio = CAMBIO_ID || Number(selector?.value);
     if (REQUIERE_CAMBIO && !cambio) {
       selector?.focus();
-      alert('Selecciona un cambio antes de comenzar.');
+      alert(selector?.value === '__nuevo' ? 'Guarda primero tu cambio nuevo (o cancélalo) y después comienza.' : 'Selecciona un cambio antes de comenzar.');
       return;
     }
     btnComenzar.disabled = true;
@@ -459,7 +468,7 @@ if ($sesionIdParam) {
     const bloque = document.getElementById('quizAccionesBloque');
     if (bloque) {
       const lista = (op && ACCIONES_POR_CAMBIO[op.value]) || [];
-      bloque.classList.toggle('d-none', !(op && op.value));
+      bloque.classList.toggle('d-none', !(op && op.value && op.value !== '__nuevo'));
       const sel = document.getElementById('quizAccionId');
       sel.innerHTML = '<option value="">Sin elegir una acción</option>' + lista.map(a => '<option value="' + a.id + '">' + escapeHtml(a.descripcion) + '</option>').join('');
     }
@@ -469,7 +478,7 @@ if ($sesionIdParam) {
     cajaDestino?.querySelector('[data-destino-aqui]')?.addEventListener('click', () => { destinoAceptadoAqui = true; cajaDestino.querySelector('[data-destino-botones]').classList.add('d-none'); if (btnComenzar) btnComenzar.disabled = false; });
     const selArea = document.getElementById('quizAreaId');
     selArea?.addEventListener('change', () => {
-      Array.from(selCambio.options).forEach(o => { if (o.value) o.hidden = Boolean(selArea.value && o.dataset.area !== selArea.value); });
+      Array.from(selCambio.options).forEach(o => { if (o.value && o.value !== '__nuevo') o.hidden = Boolean(selArea.value && o.dataset.area !== selArea.value); });
       if (selCambio.selectedOptions[0]?.hidden) { selCambio.value = ''; actualizarDestino(); }
     });
   }

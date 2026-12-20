@@ -15,6 +15,8 @@ require_once __DIR__ . '/../../backend/eventos_recurrentes.php';
 require_once __DIR__ . '/../../backend/leccion_instrumento.php';
 require_once __DIR__ . '/../../backend/sesiones_evento.php';
 require_role('admin');
+require_once __DIR__ . '/../../backend/trayectoria_facilitacion.php';
+trayectoria_asegurar_esquema($conn);
 
 // Log de diagnóstico temporal — "vista previa"/"guardar borrador"/
 // autoguardado dejaron de funcionar en producción sin poder reproducirse en
@@ -233,6 +235,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') !== 'elimi
                 $stmtSesion->bind_param('ssssssii', $sesionInicio, $sesionFin, $sesionZona, $zoomGuardar, $grabacionGuardar, $grabacionPosicion, $leccionId, $padreId);
                 $stmtSesion->execute();
                 $stmtSesion->close();
+            }
+
+            // Trayectoria de facilitación: ¿esta lección es un reto obligatorio y qué evidencia pide?
+            if (array_key_exists('reto_trayectoria', $_POST)) {
+                $retoTray = (string) $_POST['reto_trayectoria'];
+                if (!isset(TRAYECTORIA_RETOS[$retoTray])) $retoTray = 'no';
+                $stmtReto = $conn->prepare('UPDATE lecciones SET reto_trayectoria=? WHERE id=?');
+                $stmtReto->bind_param('si', $retoTray, $leccionId);
+                $stmtReto->execute();
+                $stmtReto->close();
             }
 
             // Un solo Wizard vigente por lección/sesión (3a Actualización).
@@ -461,6 +473,16 @@ include __DIR__ . '/_header.php';
       <p class="text-muted small mb-0">Las preguntas de este quiz se gestionan aparte. <a href="quiz_form.php?leccion_id=<?= (int) $id ?>">Gestionar preguntas</a>.</p>
     </div>
   <?php endif; ?>
+
+  <div class="col-md-8">
+    <label class="form-label" for="retoTrayectoria">Trayectoria de facilitación</label>
+    <select class="form-select" name="reto_trayectoria" id="retoTrayectoria">
+      <?php foreach (TRAYECTORIA_RETOS as $valorReto => $etiquetaReto): ?>
+        <option value="<?= $valorReto ?>" <?= ($leccion['reto_trayectoria'] ?? 'no') === $valorReto ? 'selected' : '' ?>><?= htmlspecialchars($etiquetaReto) ?></option>
+      <?php endforeach; ?>
+    </select>
+    <div class="form-text">Solo cuenta si este curso/evento tiene la trayectoria habilitada (Admin → Trayectoria de facilitación). «Resultado validado» pide objetivo, criterio y resultado «Logrado» en el Wizard o instrumento de esta <?= $nombreElemento ?>.</div>
+  </div>
 
   <div class="col-12">
     <details class="pf-editor-collapsible">

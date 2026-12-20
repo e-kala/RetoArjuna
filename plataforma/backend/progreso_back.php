@@ -55,5 +55,15 @@ $stmt->close();
 if ($cursoId !== null) {
     verificar_y_emitir_certificado($usuarioPerfilId, $cursoId);
 }
+// Opción por evento (Trayectoria de facilitación): reconocimiento de
+// participación al marcar hechas todas las sesiones. Apagada por defecto.
+if ($eventoId !== null) {
+    try {
+        require_once __DIR__ . '/trayectoria_facilitacion.php';
+        trayectoria_reconocimiento_auto($conn, $usuarioPerfilId, $eventoId);
+    } catch (Throwable $e) {
+        error_log('trayectoria reconocimiento auto: ' . $e->getMessage());
+    }
+}
 
 echo json_encode(['success' => true]);

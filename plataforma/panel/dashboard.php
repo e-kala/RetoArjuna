@@ -130,6 +130,8 @@ $mapaContenidoPestanas += [
 try {
     if (roles_hay_acompanamiento($conn, $usuarioPerfilId)) $mapaContenidoPestanas['acompanamiento'] = 'content/acompanamiento.php';
     $rolesUsuario = roles_de($conn, $usuarioPerfilId);
+    require_once __DIR__ . '/../backend/trayectoria_facilitacion.php';
+    if (trayectoria_mostrar_pestana($conn, $usuarioPerfilId)) $mapaContenidoPestanas['trayectoria'] = 'content/trayectoria.php';
     if (isset($rolesUsuario['facilitador'])) $mapaContenidoPestanas['facilitacion'] = 'content/facilitacion.php';
     if (isset($rolesUsuario['mentor'])) $mapaContenidoPestanas['mentoria'] = 'content/mentoria.php';
     if (isset($rolesUsuario['mentor_promotores'])) $mapaContenidoPestanas['mentoria_comercial'] = 'content/mentoria_comercial.php';
@@ -200,7 +202,7 @@ if (es_peticion_ajax()) {
       ?>
         <li class="nav-item">
           <a class="btn btn-sm pf-tab-link <?= $action === $accionPestana ? 'pf-tab-activa' : 'btn-outline-secondary' ?>" data-accion="<?= $accionPestana ?>" href="?action=<?= $accionPestana ?>">
-            <?= ['inicio' => 'Empieza aquí', 'mis_eventos' => 'Mis eventos', 'mis_cursos' => 'Mis cursos', 'mis_quizzes' => 'Mi proceso', 'mis_compras' => 'Mis compras', 'reconocimientos' => 'Mis reconocimientos', 'mi_membresia' => 'Mi membresía', 'comisiones' => 'Promueve y gana', 'acompanamiento' => 'Mi acompañamiento', 'facilitacion' => 'Facilitación', 'mentoria' => 'Mentoría', 'mentoria_comercial' => 'Mentoría de promotores', 'creador' => 'Mis contenidos', 'perfil' => 'Mi perfil'][$accionPestana] ?>
+            <?= ['inicio' => 'Empieza aquí', 'mis_eventos' => 'Mis eventos', 'mis_cursos' => 'Mis cursos', 'mis_quizzes' => 'Mi proceso', 'mis_compras' => 'Mis compras', 'reconocimientos' => 'Mis reconocimientos', 'mi_membresia' => 'Mi membresía', 'comisiones' => 'Promueve y gana', 'acompanamiento' => 'Mi acompañamiento', 'trayectoria' => 'Mi trayectoria', 'facilitacion' => 'Facilitación', 'mentoria' => 'Mentoría', 'mentoria_comercial' => 'Mentoría de promotores', 'creador' => 'Mis contenidos', 'perfil' => 'Mi perfil'][$accionPestana] ?>
           </a>
         </li>
       <?php endforeach; ?>

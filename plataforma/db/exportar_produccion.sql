@@ -1027,6 +1027,7 @@ CREATE TABLE IF NOT EXISTS `lecciones` (
   `zoom_url` varchar(500) DEFAULT NULL,
   `grabacion_url` varchar(500) DEFAULT NULL,
   `grabacion_posicion` varchar(10) NOT NULL DEFAULT 'final',
+  `reto_trayectoria` varchar(12) NOT NULL DEFAULT 'no',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_leccion_orden` (`curso_id`,`orden`),
   UNIQUE KEY `uq_leccion_orden_evento` (`evento_id`,`orden`),
@@ -3596,4 +3597,61 @@ CREATE TABLE IF NOT EXISTS `leccion_instrumento_versiones` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`instrumento_id`,`version`),
   CONSTRAINT `fk_liv_instrumento` FOREIGN KEY (`instrumento_id`) REFERENCES `leccion_instrumentos` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Trayectoria de Facilitador(a) Arjuna (backend/trayectoria_facilitacion.php).
+CREATE TABLE IF NOT EXISTS `trayectoria_config` (
+  `clave` varchar(40) NOT NULL,
+  `valor` varchar(255) DEFAULT NULL,
+  PRIMARY KEY (`clave`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `trayectoria_programas` (
+  `programa_tipo` enum('curso','evento') NOT NULL,
+  `programa_id` int unsigned NOT NULL,
+  `habilitado` tinyint NOT NULL DEFAULT 1,
+  `reconocimiento_auto` tinyint NOT NULL DEFAULT 0,
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`programa_tipo`,`programa_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `trayectoria_solicitudes` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `usuario_id` int unsigned NOT NULL,
+  `programa_tipo` enum('curso','evento') NOT NULL,
+  `programa_id` int unsigned NOT NULL,
+  `estado` enum('enviada','orientacion','aceptada','practica','acreditada','asignada') NOT NULL DEFAULT 'enviada',
+  `mensaje` text DEFAULT NULL,
+  `evidencias_json` varchar(1000) NOT NULL DEFAULT '[]',
+  `consentimiento_at` datetime NOT NULL,
+  `orientacion_hito` varchar(20) DEFAULT NULL,
+  `orientacion_mensaje` text DEFAULT NULL,
+  `orientada_por` int unsigned DEFAULT NULL,
+  `orientada_at` datetime DEFAULT NULL,
+  `aceptada_por` int unsigned DEFAULT NULL,
+  `aceptada_at` datetime DEFAULT NULL,
+  `practica_nota` text DEFAULT NULL,
+  `practica_at` datetime DEFAULT NULL,
+  `rubrica_json` text DEFAULT NULL,
+  `rubrica_nota` text DEFAULT NULL,
+  `acreditada_por` int unsigned DEFAULT NULL,
+  `acreditada_at` datetime DEFAULT NULL,
+  `asignacion_id` int unsigned DEFAULT NULL,
+  `asignada_por` int unsigned DEFAULT NULL,
+  `asignada_at` datetime DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_ts_usuario` (`usuario_id`),
+  KEY `idx_ts_estado` (`estado`),
+  CONSTRAINT `fk_ts_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `trayectoria_cumplimientos` (
+  `usuario_id` int unsigned NOT NULL,
+  `programa_tipo` enum('curso','evento') NOT NULL,
+  `programa_id` int unsigned NOT NULL,
+  `otorgado_at` datetime NOT NULL,
+  PRIMARY KEY (`usuario_id`,`programa_tipo`,`programa_id`),
+  CONSTRAINT `fk_tc_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios_perfil` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

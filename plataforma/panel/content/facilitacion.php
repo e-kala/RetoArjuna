@@ -40,4 +40,21 @@ include __DIR__ . '/_roles_flash.php';
   </div></div>
 <?php endif; ?>
 
+<?php
+// Trayectoria de facilitación: Líneas de meta públicas en retos de mis programas que nadie ha corroborado.
+require_once __DIR__ . '/../../backend/trayectoria_facilitacion.php';
+$porCorroborar = [];
+try { $porCorroborar = trayectoria_por_corroborar($conn, $usuarioPerfilId); } catch (Throwable $e) { error_log('facilitacion por corroborar: ' . $e->getMessage()); }
+if ($porCorroborar): ?>
+  <div class="card border-0 shadow-sm mt-4" id="lineasPorCorroborar"><div class="card-body">
+    <h3 class="h5 mb-1">Líneas de meta por corroborar</h3>
+    <p class="small text-muted">Publicaciones públicas en lecciones marcadas como reto. Ábrela y, si es pertinente y muestra el hito, usa «Proponer como evidencia» con resultado Logrado: así cuenta para el reconocimiento de cumplimiento y la trayectoria de facilitación.</p>
+    <ul class="list-unstyled small mb-0">
+      <?php foreach ($porCorroborar as $pc): ?>
+        <li class="border-bottom py-1"><strong><?= htmlspecialchars($pc['autora']) ?></strong> · <?= htmlspecialchars($pc['leccion_titulo']) ?> <span class="text-muted">· <?= htmlspecialchars($pc['programa']) ?></span> · <a href="<?= htmlspecialchars($pc['url']) ?>">Abrir publicación ↗</a></li>
+      <?php endforeach; ?>
+    </ul>
+  </div></div>
+<?php endif; ?>
+
 <?php include __DIR__ . '/_evidencias_compartidas.php'; ?>

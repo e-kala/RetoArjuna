@@ -19,6 +19,7 @@ function ra_admin_herramientas(): array
         ['href' => 'ver_como.php', 'icono' => 'bi-person-bounding-box', 'titulo' => 'Ver como cuenta de prueba', 'texto' => 'Entra a una cuenta de prueba sin salir de tu sesión'],
         ['href' => 'grupos.php', 'icono' => 'bi-people-fill', 'titulo' => 'Grupos', 'texto' => 'Invitaciones y acceso compartido a cursos/eventos'],
         ['href' => 'roles.php', 'icono' => 'bi-person-workspace', 'titulo' => 'Roles y acompañamiento', 'texto' => 'Facilitadores, mentores, creadores y solicitudes'],
+        ['href' => 'trayectoria.php', 'icono' => 'bi-signpost-split', 'titulo' => 'Trayectoria de facilitación', 'texto' => 'Solicitudes, formación, acreditación y asignación de Facilitador(a) Arjuna'],
         ['href' => 'inactividad.php', 'icono' => 'bi-hourglass-split', 'titulo' => 'Inactividad', 'texto' => 'Cuentas dormidas y última sesión'],
         ['href' => 'pagos.php', 'icono' => 'bi-cash-coin', 'titulo' => 'Pagos', 'texto' => 'Confirmar transferencias y Stripe'],
         ['href' => 'comisiones.php', 'icono' => 'bi-share', 'titulo' => 'Comisiones', 'texto' => 'Promotores, reglas, ventas y retiros'],

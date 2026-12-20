@@ -3,6 +3,12 @@
 Un renglón por cambio, del más reciente al más antiguo. Hora del centro de México.
 Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ subido · — no subido).
 
+## 2026-12-20
+
+| Hora | Cambio | Pruebas | Producción |
+|---|---|---|---|
+| 03:50 | Lecciones: «¿Dónde se muestra la grabación?» (antes/después/[grabacion]), Espacio en el título del colapsable ya no lo abre/cierra, colapsable con check «Ya lo revisé» (612907b). En prod, head.php/dashboard.php/landing_form.php solo con ?v= (sin enlaces cortos) | ✅ | ✅ |
+
 ## 2026-12-16
 
 | Hora | Cambio | Pruebas | Producción |

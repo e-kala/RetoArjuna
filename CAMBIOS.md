@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 11:05 | Wizard: la vista previa del admin muestra el selector «¿Con qué cambio quieres continuar?» (con sus propios cambios y «Otro») igual que el recorrido real; la vista previa no escribe en Mi proceso (575a8ab) | ✅ | ✅ |
 | 10:40 | Editor de Wizard con sesiones (protegido): «Preguntas y ramas» se abre sola y muestra la estructura completa en solo lectura (tipo, enunciado, ayuda, opciones y a dónde lleva cada una); antes solo se veían los interruptores de IA y parecía vacío (ce0877b) | ✅ | ✅ |
 | 09:55 | Wizard: en la tarjeta «Tus cambios» de una pregunta cada cambio se puede tocar para elegirlo como el cambio con el que se trabaja ese Wizard (queda marcado «Trabajando en este»; también uno recién creado con «Agregar más cambios»); funciona también en la vista previa de Wizards sin publicar (298ebe3, f0f0eda) | ✅ | ✅ |
 | 09:25 | «Experiencias y aprendizajes» → ficha de evidencia: el vínculo con Mi proceso ahora se elige en dos pasos (Sin vínculo / Un área de vida / Un cambio / Una acción → luego el elemento); cambios agrupados por área y acciones por cambio (4e15804) | ✅ | ✅ |

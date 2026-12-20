@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 19:13 | Usuarios: rol de cuenta Usuario Arjuna/Administrador (Instructor retirado del desplegable) + sección Roles y acompañamiento en Opciones (0e09bcf) | ✅ | ✅ |
 | 22:55 | Wizard: «Agregar más cambios» al elegir cambio + opción por pregunta «Mostrar al usuario la lista de sus cambios» (5397b6b) | ✅ | ✅ |
 | 20:25 | plataforma/salud.php: chequeo de salud (200 OK / 503) para monitores externos | ✅ | ✅ |
 | 16:27 | Editor admin: el autoguardado espera a que cargue _autosave.js (error «reading iniciar» al editar evento) + aviso PHP de comisión programada; pf_editor.js?v=33 | ✅ | ✅ |

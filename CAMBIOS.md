@@ -3,6 +3,12 @@
 Un renglón por cambio, del más reciente al más antiguo. Hora del centro de México.
 Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ subido · — no subido).
 
+## 2026-12-22
+
+| Hora | Cambio | Pruebas | Producción |
+|---|---|---|---|
+| 09:00 | Eventos: botón «📄 Clonar» en la lista de eventos — copia el evento con sus lecciones (audios con archivo propio, materiales, videos, instrumentos, quizzes, Wizards clonados), kit promotor, regalo y su landing; todo nace oculto; con «nueva fecha de inicio» se recorren todas las sesiones (4d0d1fc) | — | — |
+
 ## 2026-12-20
 
 | Hora | Cambio | Pruebas | Producción |

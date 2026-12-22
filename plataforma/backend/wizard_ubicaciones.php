@@ -182,8 +182,12 @@ function wizard_solo_sustituido(mysqli $conn, int $quizId): bool
  * ramas, pregunta inicial, vínculo de para qué y funciones) con ID nuevo, en
  * borrador y sin destino. Nunca copia sesiones ni respuestas.
  */
-function wizard_clonar(mysqli $conn, int $quizId): int
+function wizard_clonar(mysqli $conn, int $quizId, array $opciones = []): int
 {
+    // $opciones (las usa el clonado de eventos): 'transaccion' => false cuando
+    // quien llama ya abrió una (anidarla haría commit implícito), 'titulo' y
+    // 'estado' para conservar los del original en vez de «(clon de ID X)»/borrador.
+    $propiaTransaccion = $opciones['transaccion'] ?? true;
     wizard_ubicaciones_asegurar_esquema($conn);
     $stmt = $conn->prepare('SELECT * FROM quiz_dinamico WHERE id=?');
     $stmt->bind_param('i', $quizId);
@@ -206,11 +210,11 @@ function wizard_clonar(mysqli $conn, int $quizId): int
         return $id;
     };
 
-    $conn->begin_transaction();
+    if ($propiaTransaccion) $conn->begin_transaction();
     try {
         $nuevoId = $copiarFila($conn, 'quiz_dinamico', $quiz, ['id', 'created_at', 'updated_at', 'pregunta_inicial_id', 'pregunta_para_que_id', 'operacion_pregunta_id', 'config_definida_at'], [
-            'titulo' => mb_substr($quiz['titulo'] . ' (clon de ID ' . $quizId . ')', 0, 180),
-            'estado' => 'borrador',
+            'titulo' => mb_substr($opciones['titulo'] ?? ($quiz['titulo'] . ' (clon de ID ' . $quizId . ')'), 0, 180),
+            'estado' => $opciones['estado'] ?? 'borrador',
             'version' => 1,
             'clonado_de_id' => $quizId,
         ]);
@@ -258,9 +262,9 @@ function wizard_clonar(mysqli $conn, int $quizId): int
         }
         $funciones = recurso_funciones_de($conn, 'wizard', $quizId);
         if ($funciones['principal']) recurso_funciones_guardar($conn, 'wizard', $nuevoId, $funciones['principal'], $funciones['secundarias']);
-        $conn->commit();
+        if ($propiaTransaccion) $conn->commit();
     } catch (Throwable $e) {
-        $conn->rollback();
+        if ($propiaTransaccion) $conn->rollback();
         throw $e;
     }
     return $nuevoId;

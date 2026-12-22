@@ -29,6 +29,9 @@ foreach ($eventos as $ev): ?>
           <input type="checkbox" class="form-check-input" role="switch" <?= (int) $ev['activo'] === 1 ? 'checked' : '' ?> aria-label="<?= (int) $ev['activo'] === 1 ? 'Ocultar' : 'Publicar' ?>">
         </div>
       </form>
+      <button type="button" class="btn btn-sm btn-outline-primary btn-clonar-evento" data-id="<?= (int) $ev['id'] ?>"
+              data-titulo="<?= htmlspecialchars($ev['titulo'], ENT_QUOTES) ?>" data-landing="<?= htmlspecialchars((string) ($ev['landing_nombre'] ?? ''), ENT_QUOTES) ?>"
+              title="Crea una copia oculta con sus lecciones, kit promotor y (si tiene) su landing page">📄 Clonar</button>
       <form method="post" class="d-inline" onsubmit="return confirm('¿Convertir esto a curso? El evento se ocultará (no se borra) y se creará un curso nuevo con estos datos, que podrás terminar de ajustar.');">
         <?= csrf_field() ?>
         <input type="hidden" name="id" value="<?= (int) $ev['id'] ?>">

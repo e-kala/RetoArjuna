@@ -8,14 +8,16 @@ if ($busqueda !== '') {
     $like = '%' . $busqueda . '%';
     $stmt = $conn->prepare(
         "SELECT ev.*, (SELECT COUNT(*) FROM evento_inscripciones WHERE evento_id = ev.id AND estado <> 'cancelado') AS total_inscritos,
-                (SELECT COUNT(*) FROM lecciones WHERE evento_id = ev.id) AS total_lecciones
+                (SELECT COUNT(*) FROM lecciones WHERE evento_id = ev.id) AS total_lecciones,
+                (SELECT COALESCE(NULLIF(lp.titulo_interno, ''), lp.titulo, lp.slug) FROM landing_pages lp WHERE lp.id = ev.landing_page_id) AS landing_nombre
          FROM eventos ev WHERE ev.titulo LIKE ? ORDER BY fecha_inicio DESC"
     );
     $stmt->bind_param('s', $like);
 } else {
     $stmt = $conn->prepare(
         "SELECT ev.*, (SELECT COUNT(*) FROM evento_inscripciones WHERE evento_id = ev.id AND estado <> 'cancelado') AS total_inscritos,
-                (SELECT COUNT(*) FROM lecciones WHERE evento_id = ev.id) AS total_lecciones
+                (SELECT COUNT(*) FROM lecciones WHERE evento_id = ev.id) AS total_lecciones,
+                (SELECT COALESCE(NULLIF(lp.titulo_interno, ''), lp.titulo, lp.slug) FROM landing_pages lp WHERE lp.id = ev.landing_page_id) AS landing_nombre
          FROM eventos ev ORDER BY fecha_inicio DESC"
     );
 }

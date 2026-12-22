@@ -407,6 +407,9 @@ include __DIR__ . '/_header.php';
 ?>
 <h1 class="h4 mb-3"><?= htmlspecialchars($pageTitle) ?></h1>
 <?php if ($error): ?><div class="alert alert-danger"><?= htmlspecialchars($error) ?></div><?php endif; ?>
+<?php if (!empty($_SESSION['evento_clonado_aviso'])): // armado en eventos.php solo con números y texto fijo ?>
+  <div class="alert alert-success"><?= $_SESSION['evento_clonado_aviso'] ?></div>
+<?php unset($_SESSION['evento_clonado_aviso']); endif; ?>
 
 <div class="mb-4">
   <label class="form-label fw-bold">¿Qué tipo de contenido es?</label>

@@ -131,11 +131,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'confi
                 $pOrientar=$_POST['pregunta_orientar']??[];
                 $pOrientacion=$_POST['pregunta_orientacion']??[];
                 $pMostrarCambios=$_POST['pregunta_mostrar_cambios']??[];
+                $pMostrarAcciones=$_POST['pregunta_mostrar_acciones']??[];
 
                 $mapaIdReal=[]; // temp_id (string) => id real (int)
                 $preguntaInicialTemp=trim((string)($_POST['pregunta_inicial_temp_id']??''));
 
-                $sIns=$conn->prepare('INSERT INTO quiz_dinamico_preguntas(quiz_id,tipo,enunciado,ayuda,orden,ia_adaptativa,ia_instrucciones,narrar_pregunta,narracion_texto,orientar_pregunta,orientacion_texto,mostrar_cambios) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)');
+                $sIns=$conn->prepare('INSERT INTO quiz_dinamico_preguntas(quiz_id,tipo,enunciado,ayuda,orden,ia_adaptativa,ia_instrucciones,narrar_pregunta,narracion_texto,orientar_pregunta,orientacion_texto,mostrar_cambios,mostrar_acciones) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)');
                 foreach($pTempIds as $i=>$tempId){
                     $tempId=trim((string)$tempId);
                     $enunciado=trim((string)($pEnunciados[$i]??''));
@@ -150,7 +151,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'confi
                     $orientar=(int)($pOrientar[$i]??0)===1?1:0;
                     $orientacionTexto=trim((string)($pOrientacion[$i]??''))?:null;
                     $mostrarCambios=(int)($pMostrarCambios[$i]??0)===1?1:0;
-                    $sIns->bind_param('isssiisisisi',$id,$tipoP,$enunciado,$ayuda,$orden,$iaAdaptativa,$iaInstrucciones,$narrar,$narracionTexto,$orientar,$orientacionTexto,$mostrarCambios);
+                    $mostrarAcciones=(int)($pMostrarAcciones[$i]??0)===1?1:0;
+                    $sIns->bind_param('isssiisisisii',$id,$tipoP,$enunciado,$ayuda,$orden,$iaAdaptativa,$iaInstrucciones,$narrar,$narracionTexto,$orientar,$orientacionTexto,$mostrarCambios,$mostrarAcciones);
                     $sIns->execute();
                     $mapaIdReal[$tempId]=$sIns->insert_id;
                 }
@@ -226,7 +228,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'confi
                 // avanzar. El autoguardado no la bloquea (se están escribiendo).
                 if(!$esAutosave){
                     foreach($preguntasGuardadas as $n=>$pg){
-                        if(in_array($pg['tipo'],$tiposConOpciones,true)&&empty($pg['opciones'])&&empty($pg['mostrar_cambios'])){
+                        if(in_array($pg['tipo'],$tiposConOpciones,true)&&empty($pg['opciones'])&&empty($pg['mostrar_cambios'])&&empty($pg['mostrar_acciones'])){
                             throw new RuntimeException('La pregunta '.($n+1).' («'.mb_strimwidth((string)$pg['enunciado'],0,60,'…').'») es de opciones pero no tiene ninguna: agrégale opciones o cámbiala a texto.');
                         }
                     }
@@ -238,13 +240,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'confi
                 $pIa=$_POST['pregunta_existente_ia_adaptativa']??[];
                 $pInst=$_POST['pregunta_existente_ia_instrucciones']??[];
                 $pMc=$_POST['pregunta_existente_mostrar_cambios']??[];
-                $sIa=$conn->prepare('UPDATE quiz_dinamico_preguntas SET ia_adaptativa=?,ia_instrucciones=?,mostrar_cambios=? WHERE id=? AND quiz_id=? AND sesion_id IS NULL');
+                $pMa=$_POST['pregunta_existente_mostrar_acciones']??[];
+                $sIa=$conn->prepare('UPDATE quiz_dinamico_preguntas SET ia_adaptativa=?,ia_instrucciones=?,mostrar_cambios=?,mostrar_acciones=? WHERE id=? AND quiz_id=? AND sesion_id IS NULL');
                 foreach($pIds as $i=>$preguntaExistenteId){
                     $preguntaExistenteId=(int)$preguntaExistenteId;
                     $adaptativa=(int)($pIa[$i]??0)===1?1:0;
                     $instruccion=trim((string)($pInst[$i]??''))?:null;
                     $mostrarCambios=(int)($pMc[$i]??0)===1?1:0;
-                    $sIa->bind_param('isiii',$adaptativa,$instruccion,$mostrarCambios,$preguntaExistenteId,$id);$sIa->execute();
+                    $mostrarAcciones=(int)($pMa[$i]??0)===1?1:0;
+                    $sIa->bind_param('isiiii',$adaptativa,$instruccion,$mostrarCambios,$mostrarAcciones,$preguntaExistenteId,$id);$sIa->execute();
                 }
                 $sIa->close();
             }
@@ -268,7 +272,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'confi
 
 $preguntas = $id ? quiz_dinamico_preguntas($conn, $id) : [];
 $preguntasSinOpciones = [];
-foreach ($preguntas as $n => $pg) if (in_array($pg['tipo'], $tiposConOpciones, true) && empty($pg['opciones']) && empty($pg['mostrar_cambios'])) $preguntasSinOpciones[] = $n + 1;
+foreach ($preguntas as $n => $pg) if (in_array($pg['tipo'], $tiposConOpciones, true) && empty($pg['opciones']) && empty($pg['mostrar_cambios']) && empty($pg['mostrar_acciones'])) $preguntasSinOpciones[] = $n + 1;
 // El JS trabaja con temp_id estables: para preguntas ya existentes se usa
 // su id real (como string) como temp_id, así los selects de "siguiente
 // pregunta" funcionan igual para preguntas nuevas y existentes.
@@ -285,6 +289,7 @@ $preguntasParaJs = array_map(static function ($p) {
         'orientar_pregunta' => (int)($p['orientar_pregunta']??0),
         'orientacion_texto' => $p['orientacion_texto']??'',
         'mostrar_cambios' => (int)($p['mostrar_cambios']??0),
+        'mostrar_acciones' => (int)($p['mostrar_acciones']??0),
         'siguiente_temp_id' => $p['siguiente_pregunta_id'] !== null ? (string) $p['siguiente_pregunta_id'] : '',
         'opciones' => array_map(static function ($o) {
             return [
@@ -381,7 +386,7 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
             <?php endforeach; ?>
           </ul>
         <?php endif; ?>
-        <?php if (in_array($p['tipo'], $tiposConOpciones, true) && empty($p['opciones']) && !empty($p['mostrar_cambios'])): ?><div class="small my-2"><span class="badge text-bg-warning">Opciones</span> los cambios de la persona (menú de cambios dentro de la pregunta)</div><?php endif; ?>
+        <?php if (in_array($p['tipo'], $tiposConOpciones, true) && empty($p['opciones']) && !empty($p['mostrar_cambios'])): ?><div class="small my-2"><span class="badge text-bg-warning">Opciones</span> los cambios de la persona (menú de cambios dentro de la pregunta)</div><?php elseif (in_array($p['tipo'], $tiposConOpciones, true) && empty($p['opciones']) && !empty($p['mostrar_acciones'])): ?><div class="small my-2"><span class="badge text-bg-warning">Opciones</span> las acciones de la persona (menú de acciones dentro de la pregunta)</div><?php endif; ?>
         <?php if (!in_array($p['tipo'], $tiposRamaPorOpcion, true) || empty($p['opciones'])): ?><div class="small text-muted mb-2">Siguiente: <?= htmlspecialchars($destino($p['siguiente_pregunta_id'])) ?></div><?php endif; ?>
         <hr class="my-2">
         <input type="hidden" name="pregunta_existente_id[]" value="<?=(int)$p['id']?>">
@@ -398,6 +403,12 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
           <label class="form-check-label fw-semibold">Mostrar al usuario la lista de sus cambios</label>
         </div>
         <div class="form-text">Antes de esta pregunta aparece la lista de cambios del usuario (resaltando el que está trabajando) y el botón «Agregar más cambios».</div>
+        <input type="hidden" class="mostrar-acciones-valor" name="pregunta_existente_mostrar_acciones[]" value="<?=(int)($p['mostrar_acciones']??0)?>">
+        <div class="form-check form-switch mt-3">
+          <input class="form-check-input mostrar-acciones-check" type="checkbox" <?=(int)($p['mostrar_acciones']??0)===1?'checked':''?>>
+          <label class="form-check-label fw-semibold">Mostrar al usuario la lista de sus acciones</label>
+        </div>
+        <div class="form-text">Despliega las acciones de todos sus cambios, agrupadas por cambio, para que elija una, y la opción «Agregar una acción nueva» vinculada al cambio que escoja.</div>
       </div>
     <?php endforeach; ?>
   </div>
@@ -495,6 +506,14 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
           <label class="form-check-label fw-semibold">Mostrar al usuario la lista de sus cambios</label>
         </div>
         <div class="form-text">Antes de esta pregunta aparece la lista de cambios que el usuario tiene registrados (resaltando el que está trabajando) y el botón «Agregar más cambios».</div>
+      </div>
+      <div class="col-12 border rounded p-3 bg-light-subtle">
+        <input type="hidden" class="mostrar-acciones-valor" name="pregunta_mostrar_acciones[]" value="0">
+        <div class="form-check form-switch">
+          <input class="form-check-input mostrar-acciones-check" type="checkbox">
+          <label class="form-check-label fw-semibold">Mostrar al usuario la lista de sus acciones</label>
+        </div>
+        <div class="form-text">Despliega las acciones de todos sus cambios, agrupadas por cambio, para que elija una, y la opción «Agregar una acción nueva» vinculada al cambio que escoja. En una pregunta de opciones sin opciones propias, la acción elegida es la respuesta.</div>
       </div>
       <div class="col-12 border rounded p-3 bg-light-subtle">
         <input type="hidden" class="ia-adaptativa-valor" name="pregunta_ia_adaptativa[]" value="0">
@@ -628,7 +647,7 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
     colapso.id = idColapso;
     colapso.dataset.bsParent = '#preguntas';
     const botonTitulo = row.querySelector('.pregunta-titulo');
-    if (Number(datos.ia_adaptativa || 0) === 1 || Number(datos.narrar_pregunta || 0) === 1 || Number(datos.orientar_pregunta || 0) === 1 || Number(datos.mostrar_cambios || 0) === 1) {
+    if (Number(datos.ia_adaptativa || 0) === 1 || Number(datos.narrar_pregunta || 0) === 1 || Number(datos.orientar_pregunta || 0) === 1 || Number(datos.mostrar_cambios || 0) === 1 || Number(datos.mostrar_acciones || 0) === 1) {
       colapso.classList.add('show');
       botonTitulo.classList.remove('collapsed');
       botonTitulo.setAttribute('aria-expanded', 'true');
@@ -663,6 +682,11 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
     cambiosCheck.checked = Number(datos.mostrar_cambios || 0) === 1;
     cambiosValor.value = cambiosCheck.checked ? '1' : '0';
     cambiosCheck.onchange = () => { cambiosValor.value = cambiosCheck.checked ? '1' : '0'; };
+    const accionesCheck = row.querySelector('.mostrar-acciones-check');
+    const accionesValor = row.querySelector('.mostrar-acciones-valor');
+    accionesCheck.checked = Number(datos.mostrar_acciones || 0) === 1;
+    accionesValor.value = accionesCheck.checked ? '1' : '0';
+    accionesCheck.onchange = () => { accionesValor.value = accionesCheck.checked ? '1' : '0'; };
     enunciadoInput.oninput = () => { repoblarTodosLosSelects(); actualizarTitulosPreguntas(); };
     row.querySelector('.pregunta-tipo').onchange = () => actualizarTipoVisible(row);
     row.querySelector('.quitar').onclick = () => {
@@ -705,7 +729,7 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
 <?php endif; ?>
 <?php if($bloqueado):?>
 <script>
-[['.ia-adaptativa-check','.ia-adaptativa-valor'],['.mostrar-cambios-check','.mostrar-cambios-valor']].forEach(function(par){
+[['.ia-adaptativa-check','.ia-adaptativa-valor'],['.mostrar-cambios-check','.mostrar-cambios-valor'],['.mostrar-acciones-check','.mostrar-acciones-valor']].forEach(function(par){
   document.querySelectorAll(par[0]).forEach(function(check){
     check.addEventListener('change', function(){
       const card=check.closest('.card');

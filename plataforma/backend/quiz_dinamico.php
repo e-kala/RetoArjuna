@@ -144,6 +144,8 @@ function quiz_dinamico_asegurar_esquema(mysqli $conn): void
         ['quiz_dinamico_preguntas', 'orientar_pregunta', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN orientar_pregunta TINYINT(1) NOT NULL DEFAULT 0 AFTER narracion_texto"],
         // Muestra al usuario la lista de sus cambios (con «Agregar más cambios») en esta pregunta.
         ['quiz_dinamico_preguntas', 'mostrar_cambios', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN IF NOT EXISTS mostrar_cambios TINYINT(1) NOT NULL DEFAULT 0"],
+        // Muestra las acciones de todos sus cambios (con «Agregar una acción nueva» vinculada a un cambio).
+        ['quiz_dinamico_preguntas', 'mostrar_acciones', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN IF NOT EXISTS mostrar_acciones TINYINT(1) NOT NULL DEFAULT 0 AFTER mostrar_cambios"],
         // 3a Actualización: identidad y versión. Una sesión fija el Wizard, la
         // versión y la lección/sesión donde empezó; un clon recuerda su origen.
         ['quiz_dinamico', 'version', "ALTER TABLE quiz_dinamico ADD COLUMN IF NOT EXISTS version INT UNSIGNED NOT NULL DEFAULT 1"],

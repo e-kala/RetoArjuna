@@ -613,6 +613,10 @@ if ($sesionIdParam) {
       CAMBIO_ID = Number(d.cambio_id) || CAMBIO_ID;
       const op = sel.querySelector('option[value="' + cambioId + '"]');
       pintarFocoCambio(op ? { id: cambioId, cambio: op.dataset.cambio, area: op.dataset.area } : null);
+      // El servidor suelta la acción al cambiar de cambio: el menú de acciones lo refleja.
+      const selAccion = document.getElementById('wzSelAccion');
+      const opAccion = selAccion?.selectedOptions[0];
+      if (opAccion && opAccion.dataset.cambioId && Number(opAccion.dataset.cambioId) !== Number(cambioId)) selAccion.value = '';
       const campo = document.getElementById('respuestaTexto');
       if (op && campo && campo.dataset.llenaConCambio === '1' && (campo.type === 'hidden' || !campo.value || campo.dataset.autollenado === '1')) {
         campo.value = op.dataset.cambio; campo.dataset.autollenado = '1';
@@ -642,6 +646,112 @@ if ($sesionIdParam) {
       const elegido = sel.value;
       elegirCambioSesion(sesionId, Number(elegido), () => { sel.value = previo; });
       previo = elegido;
+    });
+  }
+
+  // «Tus acciones»: desplegable con las acciones de TODOS sus cambios
+  // (agrupadas por cambio) y «Agregar una acción nueva…» vinculada al cambio
+  // que la persona elija. Elegir una acción también fija su cambio en la sesión.
+  function htmlSelectorAcciones(grupos, dentro){
+    const hayCambios = grupos.length > 0;
+    const hayActual = grupos.some(g => g.acciones.some(a => a.actual));
+    const totalAcciones = grupos.reduce((n, g) => n + g.acciones.length, 0);
+    const attr = t => escapeHtml(t).replace(/"/g, '&quot;');
+    let h = (dentro ? '' : '<label class="form-label fw-semibold" for="wzSelAccion">¿Con qué acción quieres trabajar?</label>') +
+      '<select class="form-select" id="wzSelAccion"' + (dentro ? ' aria-label="Tu acción"' : '') + '>' +
+      '<option value=""' + (hayActual ? '' : ' selected') + '>' + (totalAcciones ? 'Selecciona una de tus acciones' : (hayCambios ? 'Aún no tienes acciones: agrega una' : 'Aún no tienes cambios en Mi proceso')) + '</option>';
+    grupos.forEach(g => {
+      h += '<optgroup label="' + attr(g.cambio + ' · ' + g.area) + '">';
+      if (!g.acciones.length) h += '<option disabled>(sin acciones todavía)</option>';
+      g.acciones.forEach(a => {
+        h += '<option value="' + Number(a.id) + '" data-descripcion="' + attr(a.descripcion) + '" data-cambio-id="' + Number(g.cambio_id) + '"' + (a.actual ? ' selected' : '') + '>' +
+          escapeHtml(a.descripcion) + (a.estado ? ' (' + escapeHtml(a.estado) + ')' : '') + '</option>';
+      });
+      h += '</optgroup>';
+    });
+    if (hayCambios) h += '<option value="__nueva">＋ Agregar una acción nueva…</option>';
+    h += '</select>';
+    h += '<div class="form-text">' + (hayCambios ? 'Están las acciones de todos tus cambios, agrupadas por cambio.' : 'Para agregar acciones primero necesitas un cambio en Mi proceso.') + '</div>';
+    h += '<div class="small d-none" id="wzAccionAviso" role="status"></div>';
+    if (hayCambios) {
+      const actual = grupos.find(g => g.actual) || grupos[0];
+      h += '<form class="border rounded-3 bg-light p-3 mt-2 d-none" id="wzFormAccion">' +
+        '<div class="mb-2"><label class="form-label small fw-semibold" for="wzAccionDesc">Nueva acción</label>' +
+        '<textarea class="form-control form-control-sm" id="wzAccionDesc" rows="2" maxlength="700" placeholder="¿Qué vas a hacer?"></textarea></div>' +
+        '<div class="mb-2"><label class="form-label small fw-semibold" for="wzAccionCambio">¿A qué cambio la vinculas?</label>' +
+        '<select class="form-select form-select-sm" id="wzAccionCambio">' +
+        grupos.map(g => '<option value="' + Number(g.cambio_id) + '"' + (g === actual ? ' selected' : '') + '>' + escapeHtml(g.cambio + ' · ' + g.area) + '</option>').join('') +
+        '</select></div>' +
+        '<div class="small text-danger d-none" id="wzAccionError"></div>' +
+        '<div class="d-flex gap-2 mt-2"><button type="submit" class="btn btn-sm btn-primary" style="background:#f7931e;border-color:#f7931e;">Guardar acción</button>' +
+        '<button type="button" class="btn btn-sm btn-outline-secondary" id="wzAccionCancelar">Cancelar</button></div></form>';
+    }
+    return h;
+  }
+
+  function montarSelectorAcciones(sesionId){
+    const sel = document.getElementById('wzSelAccion');
+    if (!sel) return;
+    const form = document.getElementById('wzFormAccion');
+    const aviso = document.getElementById('wzAccionAviso');
+    const mostrar = (txt, ok) => { aviso.textContent = txt; aviso.className = 'small mt-2 ' + (ok ? 'text-success' : 'text-danger'); };
+    let previo = sel.value;
+    const aplicar = d => {
+      CAMBIO_ID = Number(d.cambio.id) || CAMBIO_ID;
+      pintarFocoCambio(d.cambio);
+      const selCambio = document.getElementById('wzSelCambio');
+      if (selCambio && selCambio.querySelector('option[value="' + Number(d.cambio.id) + '"]')) selCambio.value = String(d.cambio.id);
+      const campo = document.getElementById('respuestaTexto');
+      if (campo && campo.dataset.llenaConAccion === '1' && (campo.type === 'hidden' || !campo.value || campo.dataset.autollenado === '1')) {
+        campo.value = d.accion.descripcion; campo.dataset.autollenado = '1';
+      }
+      if (!ES_EMBEBIDO && REQUIERE_CAMBIO) {
+        const u = new URL(location.href); u.searchParams.set('cambio', CAMBIO_ID); history.replaceState(null, '', u);
+      }
+      mostrar(d.message, true);
+    };
+    const enviar = datos => fetch('backend/quiz_dinamico_elegir_accion.php', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(Object.assign({ sesion_id: sesionId, csrf_token: CSRF_TOKEN }, datos)),
+    }).then(r => r.json());
+    const cerrarForm = () => { form?.classList.add('d-none'); document.getElementById('wzAccionError')?.classList.add('d-none'); };
+    sel.addEventListener('change', () => {
+      if (sel.value === '__nueva') { form?.classList.remove('d-none'); document.getElementById('wzAccionDesc')?.focus(); return; }
+      cerrarForm();
+      if (!sel.value) { sel.value = previo; return; }
+      const elegido = sel.value;
+      sel.disabled = true;
+      enviar({ operacion: 'elegir', accion_id: elegido })
+        .then(d => { if (!d.success) { mostrar(d.message || 'No se pudo elegir la acción.', false); sel.value = previo; return; } previo = elegido; aplicar(d); })
+        .catch(() => { mostrar('No se pudo elegir la acción. Revisa tu conexión e inténtalo de nuevo.', false); sel.value = previo; })
+        .finally(() => { sel.disabled = false; });
+    });
+    document.getElementById('wzAccionCancelar')?.addEventListener('click', () => { cerrarForm(); sel.value = previo; });
+    form?.addEventListener('submit', ev => {
+      ev.preventDefault();
+      const error = document.getElementById('wzAccionError');
+      const desc = document.getElementById('wzAccionDesc').value.trim();
+      const cambioId = document.getElementById('wzAccionCambio').value;
+      if (!desc) { error.textContent = 'Escribe la acción.'; error.classList.remove('d-none'); return; }
+      const boton = form.querySelector('[type="submit"]');
+      boton.disabled = true;
+      enviar({ operacion: 'crear', descripcion: desc, cambio_id: cambioId })
+        .then(d => {
+          if (!d.success) { error.textContent = d.message || 'No se pudo guardar la acción.'; error.classList.remove('d-none'); return; }
+          const grupo = [...sel.querySelectorAll('optgroup')].find(g => g.querySelector('option[data-cambio-id="' + Number(d.cambio.id) + '"]') || g.label === d.cambio.cambio + ' · ' + d.cambio.area);
+          const op = document.createElement('option');
+          op.value = d.accion.id; op.textContent = d.accion.descripcion + ' (En consideración)';
+          op.dataset.descripcion = d.accion.descripcion; op.dataset.cambioId = d.cambio.id;
+          if (grupo) { grupo.querySelector('option[disabled]')?.remove(); grupo.appendChild(op); }
+          else sel.querySelector('option[value="__nueva"]').before(op);
+          sel.querySelector('option[value=""]').textContent = 'Selecciona una de tus acciones';
+          sel.value = String(d.accion.id); previo = sel.value;
+          form.reset(); cerrarForm();
+          aplicar(d);
+        })
+        .catch(() => { error.textContent = 'Error de red al guardar la acción.'; error.classList.remove('d-none'); })
+        .finally(() => { boton.disabled = false; });
     });
   }
 
@@ -692,8 +802,10 @@ if ($sesionIdParam) {
     // opciones propias + menú de cambios): el desplegable ES la respuesta, dentro
     // de la pregunta, en vez de mostrar el menú y además un campo de texto.
     const preguntaDeCambio = Boolean(pregunta.comoTexto && Array.isArray(pregunta.cambios));
+    // Igual con el menú de acciones: la acción elegida es la respuesta.
+    const preguntaDeAccion = Boolean(pregunta.comoTexto && !preguntaDeCambio && Array.isArray(pregunta.acciones));
     audioNarracion.pause();
-    const tieneTexto = !preguntaDeCambio && (pregunta.tipo === 'texto_libre' || pregunta.tipo === 'texto_corto');
+    const tieneTexto = !preguntaDeCambio && !preguntaDeAccion && (pregunta.tipo === 'texto_libre' || pregunta.tipo === 'texto_corto');
     const bloqueTxt = progresoBloque.bloque && progresoBloque.total
       ? 'Bloque ' + Math.min(progresoBloque.bloque, progresoBloque.total) + ' de ' + progresoBloque.total + (progresoBloque.extra ? ' · pregunta extra' : '')
       : '';
@@ -724,6 +836,8 @@ if ($sesionIdParam) {
         '<div class="small d-none" id="wzCambioAviso" role="status"></div><div class="mt-2" id="wzAgregarCambio"></div>';
       if (!preguntaDeCambio) html += '<div class="card border-0 shadow-sm p-3 mb-3 pf-wz-mis-cambios">' + selectorCambiosHtml + '</div>';
     }
+    const selectorAccionesHtml = Array.isArray(pregunta.acciones) ? htmlSelectorAcciones(pregunta.acciones, preguntaDeAccion) : '';
+    if (selectorAccionesHtml && !preguntaDeAccion) html += '<div class="card border-0 shadow-sm p-3 mb-3 pf-wz-mis-acciones">' + selectorAccionesHtml + '</div>';
     html += '<div class="card border-0 shadow-sm p-3 mb-3">';
     if (pregunta.orientacion) html += '<div class="alert alert-light border mb-3 pf-quiz-orientacion"><i class="bi bi-compass me-1"></i>' + escapeHtml(pregunta.orientacion) + '</div>';
     html += '<h2 class="h5 mb-3">' + escapeHtml(pregunta.enunciado) + '</h2>';
@@ -733,6 +847,9 @@ if ($sesionIdParam) {
       html += '<button class="btn btn-primary" id="btnResponder" style="background:#f7931e;border-color:#f7931e;">Continuar</button>';
     } else if (preguntaDeCambio) {
       html += '<div class="mb-3 pf-wz-mis-cambios">' + selectorCambiosHtml + '</div><input type="hidden" id="respuestaTexto">';
+      html += '<button class="btn btn-primary" id="btnResponder" style="background:#f7931e;border-color:#f7931e;">Continuar</button>';
+    } else if (preguntaDeAccion) {
+      html += '<div class="mb-3 pf-wz-mis-acciones">' + selectorAccionesHtml + '</div><input type="hidden" id="respuestaTexto">';
       html += '<button class="btn btn-primary" id="btnResponder" style="background:#f7931e;border-color:#f7931e;">Continuar</button>';
     } else if (pregunta.tipo === 'texto_corto') {
       html += '<input class="form-control mb-3" id="respuestaTexto" type="text" autocomplete="off"' + (pregunta.valor_inicial != null ? ' maxlength="2000"' : '') + '>';
@@ -769,7 +886,14 @@ if ($sesionIdParam) {
     }
     contenedorEnCurso.innerHTML = html;
     montarSelectorCambiosPregunta(sesionId);
+    montarSelectorAcciones(sesionId);
     precargarRespuesta(pregunta);
+    if (preguntaDeAccion) {
+      const campo = document.getElementById('respuestaTexto');
+      campo.dataset.llenaConAccion = '1';
+      const op = document.getElementById('wzSelAccion')?.selectedOptions[0];
+      if (!campo.value && op && op.dataset.descripcion) campo.value = op.dataset.descripcion;
+    }
     pintarFocoCambio(pregunta.cambio_actual || null);
     // Si la pregunta pide el cambio (menú de cambios + respuesta de texto), el
     // cambio elegido llena la respuesta; la persona puede ajustarla.
@@ -875,6 +999,12 @@ if ($sesionIdParam) {
           const aviso = document.getElementById('wzCambioAviso');
           if (aviso) { aviso.textContent = 'Elige tu cambio (o «Otro» para crear uno) antes de continuar.'; aviso.className = 'small mt-2 text-danger'; }
           document.getElementById('wzSelCambio')?.focus();
+          return;
+        }
+        if (preguntaDeAccion && !document.getElementById('respuestaTexto').value) {
+          const aviso = document.getElementById('wzAccionAviso');
+          if (aviso) { aviso.textContent = 'Elige una de tus acciones (o agrega una nueva) antes de continuar.'; aviso.className = 'small mt-2 text-danger'; }
+          document.getElementById('wzSelAccion')?.focus();
           return;
         }
         if (vozActiva) vozActiva.cerrar(); enviarRespuesta(sesionId, pregunta.id, null, document.getElementById('respuestaTexto').value, []);

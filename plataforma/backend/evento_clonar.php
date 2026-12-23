@@ -91,7 +91,10 @@ function evento_clonar_recorrer(?string $fecha, int $segundos, int $dias): ?stri
 }
 
 /**
- * @param array $opciones titulo (string), fecha_inicio ('Y-m-d\TH:i' o ''), con_landing (bool), admin_id (int)
+ * @param array $opciones titulo (string), fecha_inicio ('Y-m-d\TH:i' o ''), admin_id (int),
+ *   lecciones (int[]|null: ids a copiar; null = todas),
+ *   partes (string[]|null: materiales, instrumentos, quizzes, wizards, kit, regalo, landing; null = todas).
+ *   Los audios siempre viajan con su lección: están incrustados en su texto.
  * @return array{evento_id:int, landing_id:?int, lecciones:int, wizards:int}
  */
 function evento_clonar(mysqli $conn, int $eventoId, array $opciones): array
@@ -102,6 +105,14 @@ function evento_clonar(mysqli $conn, int $eventoId, array $opciones): array
     $titulo = trim((string) ($opciones['titulo'] ?? ''));
     if ($titulo === '') $titulo = $ev['titulo'] . ' (copia)';
     $titulo = mb_substr($titulo, 0, 255);
+
+    $todasLasPartes = ['materiales', 'instrumentos', 'quizzes', 'wizards', 'kit', 'regalo', 'landing'];
+    $partes = isset($opciones['partes']) && is_array($opciones['partes'])
+        ? array_intersect($todasLasPartes, $opciones['partes']) : $todasLasPartes;
+    if (array_key_exists('con_landing', $opciones) && !$opciones['con_landing']) $partes = array_diff($partes, ['landing']);
+    $quiere = static fn(string $p): bool => in_array($p, $partes, true);
+    $leccionesElegidas = isset($opciones['lecciones']) && is_array($opciones['lecciones'])
+        ? array_map('intval', $opciones['lecciones']) : null;
 
     // Todas las fechas se recorren la misma diferencia que la fecha de inicio
     // (así se conservan la duración del evento y la distancia entre sesiones).
@@ -145,6 +156,9 @@ function evento_clonar(mysqli $conn, int $eventoId, array $opciones): array
 
         // ── Lecciones y todo lo que cuelga de ellas ──
         $lecciones = evento_clonar_filas($conn, 'SELECT * FROM lecciones WHERE evento_id = ? ORDER BY orden, id', $eventoId);
+        if ($leccionesElegidas !== null) {
+            $lecciones = array_values(array_filter($lecciones, static fn($l) => in_array((int) $l['id'], $leccionesElegidas, true)));
+        }
         $mapaLecciones = [];
         $wizards = 0;
         foreach ($lecciones as $l) {
@@ -172,14 +186,14 @@ function evento_clonar(mysqli $conn, int $eventoId, array $opciones): array
             }
             $lecciones[array_search($l['id'], array_column($lecciones, 'id'))]['_texto'] = $texto;
 
-            foreach (['leccion_materiales', 'leccion_videos'] as $t) {
+            if ($quiere('materiales')) foreach (['leccion_materiales', 'leccion_videos'] as $t) {
                 foreach (evento_clonar_filas($conn, "SELECT * FROM {$t} WHERE leccion_id = ?", $viejaId) as $f) {
                     evento_clonar_insertar($conn, $t, $f, ['id', 'created_at'], ['leccion_id' => $nuevaLeccion]);
                 }
             }
 
             // Instrumento: nace en versión 1 con su instantánea y sus funciones.
-            foreach (evento_clonar_filas($conn, 'SELECT * FROM leccion_instrumentos WHERE leccion_id = ?', $viejaId) as $ins) {
+            if ($quiere('instrumentos')) foreach (evento_clonar_filas($conn, 'SELECT * FROM leccion_instrumentos WHERE leccion_id = ?', $viejaId) as $ins) {
                 $nuevoIns = evento_clonar_insertar($conn, 'leccion_instrumentos', $ins, ['id', 'created_at', 'updated_at'], ['leccion_id' => $nuevaLeccion, 'version' => 1]);
                 if ($hayKit['leccion_instrumento_versiones']) {
                     $conn->query('INSERT IGNORE INTO leccion_instrumento_versiones (instrumento_id, version, documento_json, objetivo_pedagogico, criterio_observable)
@@ -190,7 +204,7 @@ function evento_clonar(mysqli $conn, int $eventoId, array $opciones): array
             }
 
             // Quiz clásico.
-            foreach (evento_clonar_filas($conn, 'SELECT * FROM quizzes WHERE leccion_id = ?', $viejaId) as $q) {
+            if ($quiere('quizzes')) foreach (evento_clonar_filas($conn, 'SELECT * FROM quizzes WHERE leccion_id = ?', $viejaId) as $q) {
                 $nuevoQuiz = evento_clonar_insertar($conn, 'quizzes', $q, ['id', 'created_at'], ['leccion_id' => $nuevaLeccion]);
                 foreach (evento_clonar_filas($conn, 'SELECT * FROM quiz_preguntas WHERE quiz_id = ? ORDER BY orden, id', (int) $q['id']) as $p) {
                     $nuevaPregunta = evento_clonar_insertar($conn, 'quiz_preguntas', $p, ['id'], ['quiz_id' => $nuevoQuiz]);
@@ -201,7 +215,7 @@ function evento_clonar(mysqli $conn, int $eventoId, array $opciones): array
             }
 
             // Wizard vigente de la lección: se clona conservando título y estado.
-            $vinculo = evento_clonar_filas($conn, "SELECT qc.quiz_id, q.titulo, q.estado FROM quiz_dinamico_contenidos qc JOIN quiz_dinamico q ON q.id = qc.quiz_id
+            $vinculo = !$quiere('wizards') ? null : evento_clonar_filas($conn, "SELECT qc.quiz_id, q.titulo, q.estado FROM quiz_dinamico_contenidos qc JOIN quiz_dinamico q ON q.id = qc.quiz_id
                 WHERE qc.tipo_contenido = 'leccion' AND qc.contenido_id = ? ORDER BY qc.id DESC LIMIT 1", $viejaId)[0] ?? null;
             if ($vinculo) {
                 $nuevoWizard = wizard_clonar($conn, (int) $vinculo['quiz_id'], ['transaccion' => false, 'titulo' => $vinculo['titulo'], 'estado' => $vinculo['estado']]);
@@ -229,6 +243,8 @@ function evento_clonar(mysqli $conn, int $eventoId, array $opciones): array
         }
 
         // ── Kit promotor y regalo ──
+        if (!$quiere('kit')) $hayKit['kit_promotor_archivos'] = $hayKit['kit_promotor_mensajes'] = $hayKit['kit_promotor_docs'] = $hayKit['kit_promotor_volantes'] = false;
+        if (!$quiere('regalo')) $hayKit['regalo_configuracion'] = false;
         if ($hayKit['kit_promotor_archivos']) {
             foreach (evento_clonar_filas($conn, "SELECT * FROM kit_promotor_archivos WHERE tipo = 'evento' AND item_id = ?", $eventoId) as $f) {
                 evento_clonar_insertar($conn, 'kit_promotor_archivos', $f, ['id', 'created_at'], [
@@ -260,7 +276,7 @@ function evento_clonar(mysqli $conn, int $eventoId, array $opciones): array
 
         // ── Landing page ──
         $landingId = null;
-        if (!empty($opciones['con_landing']) && !empty($ev['landing_page_id'])) {
+        if ($quiere('landing') && !empty($ev['landing_page_id'])) {
             $lp = evento_clonar_filas($conn, 'SELECT * FROM landing_pages WHERE id = ?', (int) $ev['landing_page_id'])[0] ?? null;
             if ($lp) {
                 $viejoSlug = preg_quote((string) $ev['slug'], '/');

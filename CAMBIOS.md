@@ -7,7 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
-| 23:22 | Wizard: nuevo interruptor por pregunta «Mostrar al usuario la lista de sus acciones» — desplegable con las acciones de todos sus cambios (agrupadas por cambio) y «＋ Agregar una acción nueva» vinculada al cambio que elija; elegir una acción también fija su cambio («Trabajando en»); en una pregunta de opciones sin opciones, la acción es la respuesta. Columna nueva `mostrar_acciones` (se crea sola) (fe4d9ac) | — | — |
+| 23:22 | Wizard: nuevo interruptor por pregunta «Mostrar al usuario la lista de sus acciones» — desplegable con las acciones de todos sus cambios (agrupadas por cambio) y «＋ Agregar una acción nueva» vinculada al cambio que elija; elegir una acción también fija su cambio («Trabajando en»); en una pregunta de opciones sin opciones, la acción es la respuesta. Columna nueva `mostrar_acciones` (se crea sola) (fe4d9ac) | ✅ | ✅ |
 | 20:46 | Clonar evento: en la ventana se elige qué lecciones copiar y qué partes (materiales y videos, instrumentos, quizzes, Wizards, kit promotor, regalo, landing); los audios siempre van con su lección (ff73bd9) | ✅ | ✅ |
 | 09:00 | Eventos: botón «📄 Clonar» en la lista de eventos — copia el evento con sus lecciones (audios con archivo propio, materiales, videos, instrumentos, quizzes, Wizards clonados), kit promotor, regalo y su landing; todo nace oculto; con «nueva fecha de inicio» se recorren todas las sesiones (4d0d1fc) | ✅ | ✅ |
 

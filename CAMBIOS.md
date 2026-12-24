@@ -7,6 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 12:25 | Analítica: las visitas de un admin o de una cuenta de prueba no se cuentan, tampoco las páginas que abrió antes de entrar; el panel de administración nunca se guarda (33cd645) | ✅ | ✅ |
 | 03:40 | Estabilidad: metodología (`METODOLOGIA.md`), migraciones (`scripts/migrar.php`) y pruebas de Wizard, comisión y analítica (`scripts/probar.php`). El tráfico ya no carga Matomo: se mide en tablas propias. En pruebas y en producción se importó el histórico (1 554 visitas, sitios 1 y 2), se cerró el respaldo del API y se sacó `matomo/` de la web. Respaldo SQL fuera de `public_html` (8 568 725 bytes en cada entorno). | ✅ | ✅ |
 
 ## 2026-12-22

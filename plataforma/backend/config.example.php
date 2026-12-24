@@ -115,19 +115,15 @@
 // firebase-private/openai-wizard.env con únicamente OPENAI_API_KEY y
 // OPENAI_MODEL. conexion.php lo detecta sin exponerlo por HTTP.
 
-// --- Analítica Matomo (self-hosted) ---
-// Cada entorno (local/pruebas.arjuna.mx/producción) tiene su PROPIA
-// instalación de Matomo (matomo/ vive fuera de git, ver .gitignore) — nunca
-// copiar la URL/Site ID de un entorno a otro, el tracking de local jamás
-// debe apuntar al Matomo de producción ni viceversa. Si no se definen estas
-// 2 líneas, matomo_snippet() (backend/matomo.php) no imprime nada — el
-// sitio funciona igual sin analítica instalada.
-// define('MATOMO_URL', 'https://arjuna.mx/matomo/'); // termina en /, sin protocolo fijo (funciona http y https)
+// --- Analítica propia ---
+// El sitio ya no carga Matomo. El número de sitio separa los datos:
+// 1 producción, 2 pruebas, 0 local. Si no se define, se deduce del host
+// (pruebas → 2, localhost → 0, cualquier otro → 1).
+// define('ANALITICA_SITIO', '1');
+// Mientras un entorno no haya importado y cerrado Matomo, se pueden dejar
+// estas tres líneas: el tablero completa con el API los días que aún no
+// están en nuestras tablas. Al correr analitica_importar_matomo.php --cerrar
+// dejan de usarse y se pueden borrar.
+// define('MATOMO_URL', 'https://arjuna.mx/matomo/');
 // define('MATOMO_SITE_ID', '1');
-// Para ver las estadísticas dentro del panel (panel/admin/estadisticas.php):
-// token de un usuario de Matomo con acceso de SOLO LECTURA ("view") al sitio.
-// Se crea en Matomo → Ajustes personales → Seguridad → Tokens de autenticación.
-// Solo lo usa el servidor (nunca se manda al navegador). Opcional:
-// MATOMO_API_URL si el servidor debe hablarle a Matomo por otra URL.
 // define('MATOMO_TOKEN', '...');
-// define('MATOMO_API_URL', 'https://arjuna.mx/matomo/');

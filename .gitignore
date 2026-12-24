@@ -16,9 +16,6 @@ plataforma/backend/.deploy_estado.json
 plataforma/uploads/*/*
 !plataforma/uploads/*/.htaccess
 
-# Matomo (analítica self-hosted) — herramienta de terceros con su propia BD,
-# config y ciclo de actualización, no código de RetoArjuna. Vive físicamente
-# dentro del proyecto (para desplegarse junto con el resto por rsync/FTP) pero
-# nunca entra a git — mismo criterio que config.local.php: infraestructura
-# propia de cada entorno (local/pruebas/producción), no algo versionado.
+# Matomo ya no forma parte de la plataforma (2026-12-24). Si un entorno todavía
+# tiene la carpeta mientras se importa el histórico, no entra a git.
 /matomo/

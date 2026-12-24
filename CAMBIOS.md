@@ -3,6 +3,12 @@
 Un renglón por cambio, del más reciente al más antiguo. Hora del centro de México.
 Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ subido · — no subido).
 
+## 2026-12-24
+
+| Hora | Cambio | Pruebas | Producción |
+|---|---|---|---|
+| 03:40 | Estabilidad: metodología (`METODOLOGIA.md`), migraciones (`scripts/migrar.php`) y pruebas de Wizard, comisión y analítica (`scripts/probar.php`). El tráfico ya no carga Matomo: se mide en tablas propias. En pruebas y en producción se importó el histórico (1 554 visitas, sitios 1 y 2), se cerró el respaldo del API y se sacó `matomo/` de la web. Respaldo SQL fuera de `public_html` (8 568 725 bytes en cada entorno). | ✅ | ✅ |
+
 ## 2026-12-22
 
 | Hora | Cambio | Pruebas | Producción |

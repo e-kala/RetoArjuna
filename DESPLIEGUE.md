@@ -63,6 +63,28 @@ Antes de reemplazar cada archivo descarga la versión remota a
 `/tmp/retoarjuna-deploy-backups/`, verifica el archivo subido con SHA-256 y
 restaura lo ya reemplazado si ocurre un error.
 
+## Retirar Matomo
+
+Hecho el 2026-12-24 en pruebas y en producción. Este orden queda como
+referencia por si hay que repetirlo en otro entorno.
+
+El código nuevo mide el tráfico en tablas propias. El histórico sigue en la
+base de Matomo de cada servidor hasta que se importe. No borrar la carpeta
+`matomo/` antes de este orden:
+
+1. Subir el código y correr `php scripts/migrar.php` contra la base de ese
+   entorno.
+2. `php scripts/analitica_importar_matomo.php` (lee `matomo/config/config.ini.php`
+   de ese servidor y no imprime la clave).
+3. Revisar Admin → Métricas: las visitas anteriores siguen ahí.
+4. `php scripts/analitica_importar_matomo.php --cerrar`
+5. Respaldar la base de Matomo fuera de `public_html`.
+6. Borrar la carpeta `matomo/` y quitar `MATOMO_URL`, `MATOMO_SITE_ID` y
+   `MATOMO_TOKEN` del `config.local.php` de ese entorno.
+
+Hasta el paso 4, el tablero completa con el API de Matomo los días que aún
+no están importados. El navegador ya no carga `matomo.js`.
+
 Las bases de datos **no se seleccionan desde este script**. Cada entorno debe
 conservar su propio `config.local.php` remoto:
 

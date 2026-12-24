@@ -115,17 +115,19 @@ function metricas_servidor_tomar_foto(): void
     $conSesion = (int) ($fila['con_sesion'] ?? 0);
     $activos = (int) ($fila['activos'] ?? 0);
 
-    // Visitantes totales (con y sin sesión) según Matomo, si está configurado.
+    // Visitantes totales (con y sin sesión) de la medición propia.
     $visitantes = null;
     $acciones = null;
-    require_once __DIR__ . '/matomo.php';
-    if (matomo_api_configurado()) {
-        $r = matomo_api_lote(['live' => ['method' => 'Live.getCounters', 'lastMinutes' => $ventana]], 60, true);
-        $c = $r['datos']['live'][0] ?? null;
-        if (is_array($c)) {
-            $visitantes = (int) ($c['visitors'] ?? $c['visits'] ?? 0);
-            $acciones = (int) ($c['actions'] ?? 0);
-        }
+    require_once __DIR__ . '/analitica.php';
+    $sitio = analitica_sitio();
+    $stmtV = $conn->prepare('SELECT COUNT(DISTINCT visitante), COUNT(*) FROM analitica_visitas WHERE sitio = ? AND creado_at >= NOW() - INTERVAL ? MINUTE');
+    $stmtV->bind_param('ii', $sitio, $ventana);
+    $stmtV->execute();
+    $conteo = $stmtV->get_result()->fetch_row();
+    $stmtV->close();
+    if ($conteo) {
+        $visitantes = (int) $conteo[0];
+        $acciones = (int) $conteo[1];
     }
 
     $momento = date('Y-m-d H:i:00', intdiv(time(), METRICAS_SERVIDOR_FOTO_SEG) * METRICAS_SERVIDOR_FOTO_SEG);

@@ -5,8 +5,9 @@ require_once __DIR__ . '/../../backend/metricas.php';
 require_once __DIR__ . '/../../backend/matomo.php';
 require_once __DIR__ . '/../../backend/metricas_servidor.php';
 
-// Tablero de métricas: negocio (datos propios, backend/metricas.php) +
-// tráfico web (Matomo por API, backend/matomo.php — nunca se expone el token).
+// Tablero de métricas: negocio (backend/metricas.php) + tráfico propio
+// (backend/analitica.php). matomo.php queda cargado por el respaldo del
+// histórico, hasta que ese entorno importe y cierre Matomo.
 metricas_asegurar_esquema($conn);
 
 $periodos = ['7' => '7 días', '30' => '30 días', '90' => '90 días', '365' => '12 meses'];
@@ -35,34 +36,20 @@ $cursos = metricas_cursos($conn);
 $constancia = metricas_constancia($conn);
 $proceso = metricas_mi_proceso($conn, $desde, $hasta);
 
-// --- Matomo (una sola petición, cacheada 10 min) ---
-$rangoMatomo = "$desde,$hasta";
-$matomo = matomo_api_lote([
-    'resumen' => ['method' => 'VisitsSummary.get', 'period' => 'range', 'date' => $rangoMatomo],
-    'resumen_ant' => ['method' => 'VisitsSummary.get', 'period' => 'range', 'date' => "$antDesde,$antHasta"],
-    'acciones' => ['method' => 'Actions.get', 'period' => 'range', 'date' => $rangoMatomo],
-    'por_dia' => ['method' => 'VisitsSummary.get', 'period' => 'day', 'date' => $rangoMatomo],
-    'canales' => ['method' => 'Referrers.getReferrerType', 'period' => 'range', 'date' => $rangoMatomo],
-    'sitios' => ['method' => 'Referrers.getAll', 'period' => 'range', 'date' => $rangoMatomo, 'filter_limit' => 10],
-    'paginas' => ['method' => 'Actions.getPageTitles', 'period' => 'range', 'date' => $rangoMatomo, 'flat' => 1, 'filter_limit' => 10],
-    // Sin filter_pattern: el firewall del hosting responde 403 a cualquier petición que lo lleve.
-    // Se piden todas las URLs y las landings se separan abajo por su ?slug=.
-    'landings' => ['method' => 'Actions.getPageUrls', 'period' => 'range', 'date' => $rangoMatomo, 'flat' => 1, 'filter_limit' => 2000],
-    'dispositivos' => ['method' => 'DevicesDetection.getType', 'period' => 'range', 'date' => $rangoMatomo, 'filter_limit' => 6],
-    'paises' => ['method' => 'UserCountry.getCountry', 'period' => 'range', 'date' => $rangoMatomo, 'filter_limit' => 8],
-    'vivo' => ['method' => 'Live.getCounters', 'lastMinutes' => 30],
-], 600, isset($_GET['actualizar']));
-$md = $matomo['datos'];
-$matomoOk = !$matomo['error'];
+// --- Tráfico propio. El histórico de Matomo entra al importarlo; mientras
+// no se cierre, los días que aún no tenemos se completan con su API. ---
+$trafico = analitica_trafico($conn, $desde, $hasta);
+$traficoAnt = analitica_trafico($conn, $antDesde, $antHasta);
+$matomo = ['datos' => $trafico['datos'], 'error' => $trafico['error'], 'generado' => $trafico['generado']];
+$md = $trafico['datos'];
+$matomoOk = $trafico['ok'];
 $visitas = (int) ($md['resumen']['nb_visits'] ?? 0);
-$visitasAnt = (int) ($md['resumen_ant']['nb_visits'] ?? 0);
+$visitasAnt = (int) ($traficoAnt['datos']['resumen']['nb_visits'] ?? 0);
 
-// Visitas por landing (por slug en la URL).
 $visitasLanding = [];
 foreach ((array) ($md['landings'] ?? []) as $fila) {
-    $q = (string) parse_url('http://x' . ($fila['label'] ?? ''), PHP_URL_QUERY);
-    parse_str(html_entity_decode($q), $params);
-    if (($params['action'] ?? '') === 'landing' && !empty($params['slug'])) $visitasLanding[$params['slug']] = ($visitasLanding[$params['slug']] ?? 0) + (int) ($fila['nb_visits'] ?? 0);
+    $slug = analitica_slug_landing((string) ($fila['label'] ?? ''));
+    if ($slug !== null) $visitasLanding[$slug] = ($visitasLanding[$slug] ?? 0) + (int) ($fila['nb_visits'] ?? 0);
 }
 
 $mN = static fn($v) => number_format((float) $v, 0, '.', ',');
@@ -97,8 +84,6 @@ if ($agrupar > 1) {
 }
 $maxVisitas = max(1, ...array_column($serie, 'visitas'));
 $maxRegistros = max(1, ...array_column($serie, 'registros'));
-
-$matomoWeb = defined('MATOMO_URL') && MATOMO_URL !== '' ? MATOMO_URL : '';
 
 $pageTitle = 'Métricas';
 include __DIR__ . '/_header.php';
@@ -135,9 +120,7 @@ include __DIR__ . '/_header.php';
   <a href="#resumen">Resumen</a><a href="#landings">Ventas por landing</a><a href="#fuentes">Redes</a><a href="#cursos">Avance en cursos</a><a href="#constancia">Constancia</a><a href="#proceso">Mi Proceso</a><a href="#me-gusta">Me gusta</a><a href="#simultaneos">Usuarios simultáneos</a><a href="#trafico">Tráfico web</a>
 </nav>
 
-<?php if ($matomo['error'] === 'no_configurado'): ?>
-  <div class="alert alert-info py-2 small">El tráfico web (visitas, de dónde llegan, dispositivos) viene de Matomo y aún no está conectado en este entorno: falta <code>MATOMO_TOKEN</code> en la configuración del servidor. Lo demás funciona igual.</div>
-<?php elseif ($matomo['error']): ?>
+<?php if ($matomo['error']): ?>
   <div class="alert alert-warning py-2 small">No se pudieron leer los datos de Matomo: <?= $mH($matomo['error']) ?></div>
 <?php endif; ?>
 
@@ -146,7 +129,7 @@ include __DIR__ . '/_header.php';
   <div class="row g-3 mb-3">
     <?php
     $kpis = [
-        ['Visitas al sitio', $matomoOk ? $mN($visitas) : '—', $matomoOk ? $mCambio($visitas, $visitasAnt) : '', 'Matomo'],
+        ['Visitas al sitio', $matomoOk ? $mN($visitas) : '—', $matomoOk ? $mCambio($visitas, $visitasAnt) : '', 'medición propia'],
         ['Registros nuevos', $mN($resumen['registros']), $mCambio($resumen['registros'], $resumenAnt['registros']), $matomoOk && $visitas ? number_format($resumen['registros'] / $visitas * 100, 1) . '% de las visitas' : ''],
         ['Personas activas', $mN($resumen['activos']), $mCambio($resumen['activos'], $resumenAnt['activos']), 'entraron con su cuenta'],
         ['Ventas', $mN($resumen['ventas']), $mCambio($resumen['ventas'], $resumenAnt['ventas']), $mN($resumen['compradores_nuevos']) . ' compran por primera vez'],
@@ -370,23 +353,21 @@ $pico = $sim['pico'];
       </div>
     <?php endforeach; ?>
   </div>
-  <p class="text-muted small mb-0">«Con sesión» = tiene la plataforma abierta en alguna pestaña (señal en los últimos 5 min); «a la vista» = la pestaña está visible. Los visitantes totales (con y sin cuenta) vienen de Matomo. Mediciones desde <?= $mH($mFecha(substr((string) $sim['desde_registro'], 0, 10))) ?>; los ratos sin nadie con sesión no generan foto y cuentan como 0.</p>
+  <p class="text-muted small mb-0">«Con sesión» = tiene la plataforma abierta en alguna pestaña (señal en los últimos 5 min); «a la vista» = la pestaña está visible. Los visitantes totales (con y sin cuenta) salen de la medición propia. Mediciones desde <?= $mH($mFecha(substr((string) $sim['desde_registro'], 0, 10))) ?>; los ratos sin nadie con sesión no generan foto y cuentan como 0.</p>
   <?php endif; ?>
 </section>
 
 <section id="trafico" class="card p-3 mb-4">
   <div class="d-flex justify-content-between flex-wrap gap-2 mb-1">
-    <h2 class="h5 mb-0">Tráfico web <span class="text-muted small fw-normal">(Matomo)</span></h2>
+    <h2 class="h5 mb-0">Tráfico web</h2>
     <div class="small d-flex gap-3 align-items-center">
       <?php if ($matomoOk): ?>
-        <span><span class="d-inline-block rounded-circle bg-success" style="width:8px;height:8px"></span> <?php $enVivo = (int) ($md['vivo'][0]['visitors'] ?? 0); ?><?= $mN($enVivo) ?> <?= $enVivo === 1 ? 'persona' : 'personas' ?> en el sitio (últimos 30 min)</span>
-        <a href="?<?= $mH(http_build_query(array_merge($_GET, ['actualizar' => 1]))) ?>">Actualizar</a>
+        <span><span class="d-inline-block rounded-circle bg-success" style="width:8px;height:8px"></span> <?php $enVivo = (int) $trafico['en_vivo']; ?><?= $mN($enVivo) ?> <?= $enVivo === 1 ? 'persona' : 'personas' ?> en el sitio (últimos 30 min)</span>
       <?php endif; ?>
-      <?php if ($matomoWeb): ?><a href="<?= $mH($matomoWeb) ?>" target="_blank" rel="noopener">Abrir Matomo completo <i class="bi bi-box-arrow-up-right"></i></a><?php endif; ?>
     </div>
   </div>
   <?php if (!$matomoOk): ?>
-    <p class="text-muted small mb-0">Sin datos de Matomo en este entorno.</p>
+    <p class="text-muted small mb-0">Aún no hay páginas vistas en este periodo.</p>
   <?php else:
     $tiempo = (int) ($md['resumen']['avg_time_on_site'] ?? 0);
     $mini = [
@@ -405,7 +386,7 @@ $pico = $sim['pico'];
           <?php endforeach; ?>
           </tbody></table></div>
     <?php }; ?>
-    <p class="text-muted small mb-3">Datos actualizados cada 10 minutos (último: <?= date('H:i', $matomo['generado']) ?>).</p>
+    <p class="text-muted small mb-3">Medición propia<?= analitica_meta($conn, 'matomo_reemplazado') === '1' ? '. El histórico de Matomo ya está importado.' : '. Los días anteriores siguen saliendo de Matomo hasta importarlos en este servidor.' ?></p>
     <div class="row g-3 mb-3">
       <?php foreach ($mini as [$t, $v]): ?><div class="col-6 col-md-3"><div class="text-muted small"><?= $t ?></div><div class="fw-bold fs-5"><?= $v ?></div></div><?php endforeach; ?>
     </div>

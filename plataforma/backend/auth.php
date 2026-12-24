@@ -136,6 +136,17 @@ function login_user(int $usuarioPerfilId): void
         return;
     }
 
+    if ($row['rol'] === 'admin' || (int) $row['es_prueba'] === 1) {
+        try {
+            require_once __DIR__ . '/analitica.php';
+            $sitio = analitica_sitio();
+            analitica_olvidar($conn, $sitio, analitica_visitante($sitio), (int) $row['id']);
+            analitica_marcar_exclusion();
+        } catch (Throwable $e) {
+            // Entrar no depende de la medición.
+        }
+    }
+
     session_regenerate_id(true);
     $_SESSION['login'] = true;
     $_SESSION['usuario_perfil_id'] = (int) $row['id'];

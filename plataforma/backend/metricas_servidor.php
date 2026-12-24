@@ -48,6 +48,15 @@ function metricas_servidor_registrar(?bool $visible = true): void
         $conn = $GLOBALS['conn'] ?? null;
         $usuarioId = (int) ($_SESSION['usuario_perfil_id'] ?? 0);
         if (!$conn instanceof mysqli || $usuarioId <= 0) return;
+        if (($_SESSION['rol'] ?? '') === 'admin' || (int) ($_SESSION['es_prueba'] ?? 0) === 1) {
+            metricas_servidor_asegurar_esquema($conn);
+            $stmt = $conn->prepare('DELETE FROM servidor_en_linea WHERE usuario_id = ?');
+            $stmt->bind_param('i', $usuarioId);
+            $stmt->execute();
+            $stmt->close();
+            metricas_servidor_agendar_foto();
+            return;
+        }
         $ahora = time();
         $clave = $visible ? 'ms_latido_visible' : 'ms_latido';
         if (session_status() === PHP_SESSION_ACTIVE && ($ahora - (int) ($_SESSION[$clave] ?? 0)) < 60) {
@@ -109,9 +118,11 @@ function metricas_servidor_tomar_foto(): void
     metricas_servidor_asegurar_esquema($conn);
     $ventana = METRICAS_SERVIDOR_VENTANA_MIN;
     $fila = $conn->query("SELECT
-            SUM(ultimo_latido >= NOW() - INTERVAL $ventana MINUTE) AS con_sesion,
-            SUM(ultimo_visible IS NOT NULL AND ultimo_visible >= NOW() - INTERVAL $ventana MINUTE) AS activos
-        FROM servidor_en_linea")->fetch_assoc();
+            SUM(s.ultimo_latido >= NOW() - INTERVAL $ventana MINUTE) AS con_sesion,
+            SUM(s.ultimo_visible IS NOT NULL AND s.ultimo_visible >= NOW() - INTERVAL $ventana MINUTE) AS activos
+        FROM servidor_en_linea s
+        JOIN usuarios_perfil u ON u.id = s.usuario_id
+        WHERE u.rol <> 'admin' AND u.es_prueba = 0")->fetch_assoc();
     $conSesion = (int) ($fila['con_sesion'] ?? 0);
     $activos = (int) ($fila['activos'] ?? 0);
 
@@ -180,7 +191,9 @@ function metricas_servidor_resumen(mysqli $conn, string $desde, string $hasta): 
 
     $res['desde_registro'] = $conn->query("SELECT MIN(momento) FROM servidor_concurrencia")->fetch_row()[0] ?? null;
     $ventana = METRICAS_SERVIDOR_VENTANA_MIN;
-    $res['ahora'] = $conn->query("SELECT SUM(ultimo_latido >= NOW() - INTERVAL $ventana MINUTE) AS con_sesion,
-        SUM(ultimo_visible IS NOT NULL AND ultimo_visible >= NOW() - INTERVAL $ventana MINUTE) AS activos FROM servidor_en_linea")->fetch_assoc();
+    $res['ahora'] = $conn->query("SELECT SUM(s.ultimo_latido >= NOW() - INTERVAL $ventana MINUTE) AS con_sesion,
+        SUM(s.ultimo_visible IS NOT NULL AND s.ultimo_visible >= NOW() - INTERVAL $ventana MINUTE) AS activos
+        FROM servidor_en_linea s JOIN usuarios_perfil u ON u.id = s.usuario_id
+        WHERE u.rol <> 'admin' AND u.es_prueba = 0")->fetch_assoc();
     return $res;
 }

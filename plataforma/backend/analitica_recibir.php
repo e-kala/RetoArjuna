@@ -24,7 +24,15 @@ $hostOrigen = strtolower((string) (parse_url($origen, PHP_URL_HOST) ?: parse_url
 if ($host === '' || $hostOrigen === '' || $hostOrigen !== preg_replace('/:\d+$/', '', $host)) {
     exit;
 }
-if (analitica_excluir_visita()) {
+$rutaEntrada = (string) ($_POST['ruta'] ?? '');
+if (analitica_excluir_visita() || analitica_ruta_reservada($rutaEntrada)) {
+    analitica_marcar_exclusion();
+    try {
+        $sitio = analitica_sitio();
+        analitica_olvidar($conn, $sitio, analitica_visitante($sitio), (int) ($_SESSION['usuario_perfil_id'] ?? 0));
+    } catch (Throwable $e) {
+        // Medir no debe romper la visita.
+    }
     exit;
 }
 

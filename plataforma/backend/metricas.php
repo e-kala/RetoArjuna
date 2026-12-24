@@ -46,6 +46,7 @@ function metricas_asegurar_esquema(mysqli $conn): void
 function metricas_registrar_actividad(mysqli $conn): void
 {
     if (empty($_SESSION['usuario_perfil_id'])) return;
+    if (($_SESSION['rol'] ?? '') === 'admin' || (int) ($_SESSION['es_prueba'] ?? 0) === 1) return;
     $hoy = date('Y-m-d');
     if (($_SESSION['ra_actividad_dia'] ?? '') === $hoy) return;
     $_SESSION['ra_actividad_dia'] = $hoy;

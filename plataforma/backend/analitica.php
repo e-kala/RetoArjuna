@@ -70,8 +70,17 @@ function analitica_visitante(int $sitio): string
     return hash('sha256', $semilla . '|' . $sitio . '|arjuna-analitica-v1');
 }
 
+/** El panel administrativo no es una visita pública, aunque la sesión no se reconozca. */
+function analitica_ruta_reservada(string $ruta): bool
+{
+    $path = (string) (parse_url($ruta, PHP_URL_PATH) ?? $ruta);
+    return (bool) preg_match('#/panel/(?:admin(?:/|$)|index\.php$)#', $path);
+}
+
 function analitica_excluir_visita(): bool
 {
+    if (($_COOKIE['arjuna_sin_analitica'] ?? '') === '1') return true;
+    if (($_SESSION['rol'] ?? '') === 'admin' || (int) ($_SESSION['es_prueba'] ?? 0) === 1) return true;
     global $conn;
     $id = (int) ($_SESSION['usuario_perfil_id'] ?? 0);
     if ($id <= 0 || !($conn instanceof mysqli)) return false;
@@ -87,6 +96,44 @@ function analitica_excluir_visita(): bool
     return $u && ($u['rol'] === 'admin' || (int) $u['es_prueba'] === 1);
 }
 
+/** El navegador donde entró un admin o una cuenta de prueba deja de medirse un año. */
+function analitica_marcar_exclusion(): void
+{
+    if (headers_sent()) return;
+    setcookie('arjuna_sin_analitica', '1', [
+        'expires' => time() + 31536000,
+        'path' => '/',
+        'secure' => !empty($_SERVER['HTTPS']),
+        'httponly' => false,
+        'samesite' => 'Lax',
+    ]);
+}
+
+/**
+ * Borra lo ya guardado de esta sesión y, si hay cuenta, todo lo de esa cuenta.
+ * Hace falta al entrar: el id de sesión cambia y, si no, las páginas de antes
+ * del ingreso se quedarían contadas.
+ */
+function analitica_olvidar(mysqli $conn, int $sitio, string $visitante, int $usuarioId = 0): void
+{
+    if ($visitante !== '') {
+        $stmt = $conn->prepare('DELETE FROM analitica_visitas WHERE sitio = ? AND visitante = ?');
+        $stmt->bind_param('is', $sitio, $visitante);
+        $stmt->execute();
+        $stmt->close();
+        $stmt = $conn->prepare('DELETE FROM analitica_en_linea WHERE sitio = ? AND visitante = ?');
+        $stmt->bind_param('is', $sitio, $visitante);
+        $stmt->execute();
+        $stmt->close();
+    }
+    if ($usuarioId > 0) {
+        $stmt = $conn->prepare('DELETE FROM analitica_visitas WHERE usuario_id = ?');
+        $stmt->bind_param('i', $usuarioId);
+        $stmt->execute();
+        $stmt->close();
+    }
+}
+
 /**
  * Guarda una página vista. $peticion: ruta, titulo, referer, ua, excluir (bool),
  * usuario_id (int|null), sitio (int|null), ahora (string Y-m-d H:i:s|null).
@@ -98,7 +145,7 @@ function analitica_registrar(mysqli $conn, array $peticion): bool
     $ua = (string) ($peticion['ua'] ?? '');
     if (analitica_es_bot($ua)) return false;
     $ruta = analitica_limpiar_ruta((string) ($peticion['ruta'] ?? '/'));
-    if (str_contains($ruta, 'analitica_recibir.php')) return false;
+    if (analitica_ruta_reservada($ruta) || str_contains($ruta, 'analitica_recibir.php')) return false;
     $sitio = (int) ($peticion['sitio'] ?? analitica_sitio());
     $visitante = (string) ($peticion['visitante'] ?? analitica_visitante($sitio));
     $ahora = (string) ($peticion['ahora'] ?? date('Y-m-d H:i:s'));
@@ -128,7 +175,17 @@ function analitica_registrar(mysqli $conn, array $peticion): bool
 function analitica_snippet(): void
 {
     if (analitica_excluir_visita()) {
+        analitica_marcar_exclusion();
         echo "<script>document.cookie = 'arjuna_sin_analitica=1; path=/; max-age=31536000; SameSite=Lax';</script>\n";
+        try {
+            global $conn;
+            if ($conn instanceof mysqli) {
+                $sitio = analitica_sitio();
+                analitica_olvidar($conn, $sitio, analitica_visitante($sitio), (int) ($_SESSION['usuario_perfil_id'] ?? 0));
+            }
+        } catch (Throwable $e) {
+            // Medir no debe romper la página.
+        }
         return;
     }
     $url = SITE_URL . '/backend/analitica_recibir.php';

@@ -3747,3 +3747,40 @@ CREATE TABLE IF NOT EXISTS analitica_archivo_pais (
   fuente VARCHAR(20) NOT NULL DEFAULT 'matomo',
   PRIMARY KEY (sitio, dia, pais, fuente)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Cierre del Wizard configurable y omisión de una pregunta sin guardar «paso».
+ALTER TABLE quiz_dinamico
+  ADD COLUMN IF NOT EXISTS ia_generar_resumen TINYINT(1) NOT NULL DEFAULT 1 AFTER ia_max_preguntas,
+  ADD COLUMN IF NOT EXISTS ia_generar_preguntas TINYINT(1) NOT NULL DEFAULT 1 AFTER ia_generar_resumen,
+  ADD COLUMN IF NOT EXISTS mostrar_respuestas TINYINT(1) NOT NULL DEFAULT 1 AFTER ia_generar_preguntas;
+ALTER TABLE quiz_dinamico_preguntas
+  ADD COLUMN IF NOT EXISTS permite_omitir TINYINT(1) NOT NULL DEFAULT 0 AFTER mostrar_acciones;
+ALTER TABLE quiz_dinamico_respuestas
+  ADD COLUMN IF NOT EXISTS omitida TINYINT(1) NOT NULL DEFAULT 0 AFTER texto_respuesta;
+
+-- Propuesta de acciones al cerrar el Wizard. No se escribe en Mi proceso hasta que la persona confirma.
+ALTER TABLE quiz_dinamico_sesiones
+  ADD COLUMN IF NOT EXISTS ia_propuesta_json MEDIUMTEXT NULL AFTER ia_preguntas_json,
+  ADD COLUMN IF NOT EXISTS ia_propuesta_estado ENUM('no_aplica','pendiente','confirmada','descartada') NOT NULL DEFAULT 'no_aplica' AFTER ia_propuesta_json;
+
+-- Narración, pausa, retoma, salto de bloque y modalidad de presentación del Wizard.
+ALTER TABLE quiz_dinamico
+  ADD COLUMN IF NOT EXISTS presentacion ENUM('formulario','conversacion','hibrida') NOT NULL DEFAULT 'formulario' AFTER mostrar_respuestas;
+ALTER TABLE quiz_dinamico_preguntas
+  ADD COLUMN IF NOT EXISTS narracion_modo ENUM('esencia','literal') NOT NULL DEFAULT 'esencia' AFTER narracion_texto,
+  ADD COLUMN IF NOT EXISTS solo_informativa TINYINT(1) NOT NULL DEFAULT 0 AFTER permite_omitir,
+  ADD COLUMN IF NOT EXISTS objetivo_bloque TEXT NULL AFTER solo_informativa,
+  ADD COLUMN IF NOT EXISTS criterio_avance TEXT NULL AFTER objetivo_bloque,
+  ADD COLUMN IF NOT EXISTS permite_cubierto TINYINT(1) NOT NULL DEFAULT 0 AFTER criterio_avance,
+  ADD COLUMN IF NOT EXISTS bloque_protegido TINYINT(1) NOT NULL DEFAULT 0 AFTER permite_cubierto;
+ALTER TABLE quiz_dinamico_sesiones
+  ADD COLUMN IF NOT EXISTS pausa_texto_hash CHAR(64) NULL AFTER ia_propuesta_estado,
+  ADD COLUMN IF NOT EXISTS retoma_pendiente TINYINT(1) NOT NULL DEFAULT 0 AFTER pausa_texto_hash;
+
+-- Niveles de IA por bloque, etapa terminal, tarjeta comparativa (2026-12-25).
+ALTER TABLE quiz_dinamico_preguntas
+  ADD COLUMN IF NOT EXISTS ia_nivel ENUM('protegido','personalizado','conversacion','bifurcacion') NULL DEFAULT NULL AFTER ia_adaptativa,
+  ADD COLUMN IF NOT EXISTS etapa_terminal TINYINT(1) NOT NULL DEFAULT 0 AFTER bloque_protegido,
+  ADD COLUMN IF NOT EXISTS comparar_json TEXT NULL AFTER etapa_terminal;
+ALTER TABLE quiz_dinamico_sesiones
+  ADD COLUMN IF NOT EXISTS tarjetas_json MEDIUMTEXT NULL AFTER retoma_pendiente;

@@ -20,7 +20,7 @@ $preguntaId = (int) ($_POST['pregunta_id'] ?? 0);
 $usuarioId = (int) $_SESSION['usuario_perfil_id'];
 
 $stmt = $conn->prepare(
-    "SELECT s.pregunta_actual_id, q.titulo AS quiz_titulo, p.enunciado, p.ayuda, p.tipo, p.narrar_pregunta, p.narracion_texto, p.orientar_pregunta, p.orientacion_texto
+    "SELECT s.pregunta_actual_id, q.titulo AS quiz_titulo, p.enunciado, p.ayuda, p.tipo, p.narrar_pregunta, p.narracion_texto, p.narracion_modo, p.orientar_pregunta, p.orientacion_texto
      FROM quiz_dinamico_sesiones s
      JOIN quiz_dinamico q ON q.id = s.quiz_id
      JOIN quiz_dinamico_preguntas p ON p.id = s.pregunta_actual_id
@@ -45,14 +45,23 @@ if (!wizard_voz_realtime_disponible()) {
 }
 
 $narrar = (int) $sesion['narrar_pregunta'] === 1;
+$yaNarrada = (int) ($_POST['ya_narrada'] ?? 0) === 1;
+$modoLiteral = ($sesion['narracion_modo'] ?? 'esencia') === 'literal';
 $textoNarrado = trim((string) ($sesion['narracion_texto'] ?? '')) ?: $sesion['enunciado'];
+$textoNarrado = implode(' ', array_column(wizard_narracion_segmentos($textoNarrado) ?: [['texto' => $textoNarrado]], 'texto'));
 $orientacion = (int) $sesion['orientar_pregunta'] === 1 ? trim((string) $sesion['orientacion_texto']) : '';
-$pasoOrientar = ($narrar && $orientacion !== '')
-    ? "Antes de preguntar, explica con tus palabras lo que se pretende con esta pregunta: «{$orientacion}»."
-    : '';
-$pasoNarrar = $narrar
-    ? "1) " . ($pasoOrientar !== '' ? $pasoOrientar . ' Luego n' : 'N') . "arra esta pregunta de forma cálida y breve, en esencia: «{$textoNarrado}»."
-    : "1) No narres la pregunta en voz alta: el estudiante ya la lee en pantalla. Espera a que responda.";
+if (!$narrar || $yaNarrada) {
+    $pasoNarrar = "1) No narres la pregunta. Escucharla y responder son acciones distintas, y no debes repetir una narración que ya pudo reproducirse. Espera la respuesta hablada.";
+} elseif ($modoLiteral) {
+    $pasoNarrar = "1) Lee en voz alta, palabra por palabra, solo este texto: «{$textoNarrado}». No lo reformules y no menciones pausas.";
+} else {
+    $pasoNarrar = "1) Explica con tus palabras, en una frase breve, la esencia de: «{$textoNarrado}». No lo leas literal.";
+}
+if ($orientacion !== '' && $narrar && !$yaNarrada) {
+    $pasoNarrar .= $modoLiteral
+        ? " Antes, lee también esta orientación tal cual: «{$orientacion}»."
+        : " Antes, explica con tus palabras esta orientación: «{$orientacion}».";
+}
 $instrucciones = "Eres Arjuna, guía del Wizard «{$sesion['quiz_titulo']}». Pregunta actual: «{$sesion['enunciado']}»."
     . ($sesion['ayuda'] ? " Contexto de ayuda: «{$sesion['ayuda']}»." : '') . "\n"
     . $pasoNarrar . "\n"

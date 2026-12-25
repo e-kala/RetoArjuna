@@ -88,6 +88,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'confi
     $iaObjetivo=trim((string)($_POST['ia_objetivo']??''));
     $iaReglas=trim((string)($_POST['ia_reglas']??''));
     $iaMaxPreguntas=max(1,min(20,(int)($_POST['ia_max_preguntas']??6)));
+    if (isset($_POST['cierre_configurado'])) {
+        $iaGenerarResumen = isset($_POST['ia_generar_resumen']) ? 1 : 0;
+        $iaGenerarPreguntas = isset($_POST['ia_generar_preguntas']) ? 1 : 0;
+        $mostrarRespuestas = isset($_POST['mostrar_respuestas']) ? 1 : 0;
+    } else {
+        $iaGenerarResumen = 1;
+        $iaGenerarPreguntas = 1;
+        $mostrarRespuestas = 1;
+    }
+    $presentacion = (string) ($_POST['presentacion'] ?? 'formulario');
+    if (!in_array($presentacion, ['formulario', 'conversacion', 'hibrida'], true)) $presentacion = 'formulario';
 
     if($titulo===''){
         $error='El título es obligatorio.';
@@ -95,11 +106,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'confi
         $conn->begin_transaction();
         try{
             if($id){
-                $s=$conn->prepare('UPDATE quiz_dinamico SET titulo=?,descripcion=?,estado=?,ia_activa=?,ia_objetivo=?,ia_reglas=?,ia_max_preguntas=? WHERE id=?');
-                $s->bind_param('sssissii',$titulo,$descripcion,$estado,$iaActiva,$iaObjetivo,$iaReglas,$iaMaxPreguntas,$id);
+                $s=$conn->prepare('UPDATE quiz_dinamico SET titulo=?,descripcion=?,estado=?,ia_activa=?,ia_objetivo=?,ia_reglas=?,ia_max_preguntas=?,ia_generar_resumen=?,ia_generar_preguntas=?,mostrar_respuestas=?,presentacion=? WHERE id=?');
+                $s->bind_param('sssissiiiisi',$titulo,$descripcion,$estado,$iaActiva,$iaObjetivo,$iaReglas,$iaMaxPreguntas,$iaGenerarResumen,$iaGenerarPreguntas,$mostrarRespuestas,$presentacion,$id);
             } else {
-                $s=$conn->prepare('INSERT INTO quiz_dinamico(titulo,descripcion,estado,ia_activa,ia_objetivo,ia_reglas,ia_max_preguntas) VALUES(?,?,?,?,?,?,?)');
-                $s->bind_param('sssissi',$titulo,$descripcion,$estado,$iaActiva,$iaObjetivo,$iaReglas,$iaMaxPreguntas);
+                $s=$conn->prepare('INSERT INTO quiz_dinamico(titulo,descripcion,estado,ia_activa,ia_objetivo,ia_reglas,ia_max_preguntas,ia_generar_resumen,ia_generar_preguntas,mostrar_respuestas,presentacion) VALUES(?,?,?,?,?,?,?,?,?,?,?)');
+                $s->bind_param('sssissiiiis',$titulo,$descripcion,$estado,$iaActiva,$iaObjetivo,$iaReglas,$iaMaxPreguntas,$iaGenerarResumen,$iaGenerarPreguntas,$mostrarRespuestas,$presentacion);
             }
             $s->execute();
             $id=$id?:$s->insert_id;
@@ -128,15 +139,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'confi
                 $pIaInstrucciones=$_POST['pregunta_ia_instrucciones']??[];
                 $pNarrar=$_POST['pregunta_narrar']??[];
                 $pNarracionTexto=$_POST['pregunta_narracion']??[];
+                $pNarracionModo=$_POST['pregunta_narracion_modo']??[];
+                $pInformativa=$_POST['pregunta_solo_informativa']??[];
+                $pObjetivo=$_POST['pregunta_objetivo']??[];
+                $pCriterio=$_POST['pregunta_criterio']??[];
+                $pCubierto=$_POST['pregunta_permite_cubierto']??[];
+                $pProtegido=$_POST['pregunta_bloque_protegido']??[];
                 $pOrientar=$_POST['pregunta_orientar']??[];
                 $pOrientacion=$_POST['pregunta_orientacion']??[];
                 $pMostrarCambios=$_POST['pregunta_mostrar_cambios']??[];
                 $pMostrarAcciones=$_POST['pregunta_mostrar_acciones']??[];
+                $pOmitir=$_POST['pregunta_permite_omitir']??[];
+                $pNivel=$_POST['pregunta_ia_nivel']??[];
+                $pTerminal=$_POST['pregunta_etapa_terminal']??[];
+                $pComparar=$_POST['pregunta_comparar']??[];
+                $compararPorTemp=[];
 
                 $mapaIdReal=[]; // temp_id (string) => id real (int)
                 $preguntaInicialTemp=trim((string)($_POST['pregunta_inicial_temp_id']??''));
 
-                $sIns=$conn->prepare('INSERT INTO quiz_dinamico_preguntas(quiz_id,tipo,enunciado,ayuda,orden,ia_adaptativa,ia_instrucciones,narrar_pregunta,narracion_texto,orientar_pregunta,orientacion_texto,mostrar_cambios,mostrar_acciones) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)');
+                $sIns=$conn->prepare('INSERT INTO quiz_dinamico_preguntas(quiz_id,tipo,enunciado,ayuda,orden,ia_adaptativa,ia_instrucciones,narrar_pregunta,narracion_texto,narracion_modo,orientar_pregunta,orientacion_texto,mostrar_cambios,mostrar_acciones,permite_omitir,solo_informativa,objetivo_bloque,criterio_avance,permite_cubierto,bloque_protegido,ia_nivel,etapa_terminal) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
                 foreach($pTempIds as $i=>$tempId){
                     $tempId=trim((string)$tempId);
                     $enunciado=trim((string)($pEnunciados[$i]??''));
@@ -148,11 +170,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'confi
                     $iaInstrucciones=trim((string)($pIaInstrucciones[$i]??''))?:null;
                     $narrar=(int)($pNarrar[$i]??0)===1?1:0;
                     $narracionTexto=trim((string)($pNarracionTexto[$i]??''))?:null;
+                    $narracionModo=($pNarracionModo[$i]??'')==='literal'?'literal':'esencia';
+                    $soloInformativa=(int)($pInformativa[$i]??0)===1?1:0;
+                    $objetivoBloque=trim((string)($pObjetivo[$i]??''))?:null;
+                    $criterioAvance=trim((string)($pCriterio[$i]??''))?:null;
+                    $permiteCubierto=(int)($pCubierto[$i]??0)===1?1:0;
+                    $bloqueProtegido=(int)($pProtegido[$i]??0)===1?1:0;
                     $orientar=(int)($pOrientar[$i]??0)===1?1:0;
                     $orientacionTexto=trim((string)($pOrientacion[$i]??''))?:null;
                     $mostrarCambios=(int)($pMostrarCambios[$i]??0)===1?1:0;
                     $mostrarAcciones=(int)($pMostrarAcciones[$i]??0)===1?1:0;
-                    $sIns->bind_param('isssiisisisii',$id,$tipoP,$enunciado,$ayuda,$orden,$iaAdaptativa,$iaInstrucciones,$narrar,$narracionTexto,$orientar,$orientacionTexto,$mostrarCambios,$mostrarAcciones);
+                    $permiteOmitir=(int)($pOmitir[$i]??0)===1?1:0;
+                    $iaNivel=in_array($pNivel[$i]??'',array_keys(wizard_ia_niveles()),true)?$pNivel[$i]:($iaAdaptativa?'bifurcacion':'protegido');
+                    $iaAdaptativa=$iaNivel==='protegido'?0:1;
+                    $etapaTerminal=(int)($pTerminal[$i]??0)===1?1:0;
+                    $compararPorTemp[$tempId]=(string)($pComparar[$i]??'');
+                    $sIns->bind_param('isssiisissisiiiissiisi',$id,$tipoP,$enunciado,$ayuda,$orden,$iaAdaptativa,$iaInstrucciones,$narrar,$narracionTexto,$narracionModo,$orientar,$orientacionTexto,$mostrarCambios,$mostrarAcciones,$permiteOmitir,$soloInformativa,$objetivoBloque,$criterioAvance,$permiteCubierto,$bloqueProtegido,$iaNivel,$etapaTerminal);
                     $sIns->execute();
                     $mapaIdReal[$tempId]=$sIns->insert_id;
                 }
@@ -195,6 +228,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'confi
                     $sUpdP->execute();
                 }
                 $sUpdP->close();
+
+                // Tarjeta comparativa: sus fuentes llegan por temp_id y se traducen a ids reales.
+                $sCmp=$conn->prepare('UPDATE quiz_dinamico_preguntas SET comparar_json=? WHERE id=?');
+                foreach($compararPorTemp as $tempId=>$cmpJson){
+                    if(!isset($mapaIdReal[$tempId]))continue;
+                    $propia=$mapaIdReal[$tempId];
+                    $cmp=wizard_comparar_normalizar($cmpJson,static fn(string $f)=>(isset($mapaIdReal[$f])&&$mapaIdReal[$f]!==$propia)?(int)$mapaIdReal[$f]:null);
+                    $sCmp->bind_param('si',$cmp,$propia);$sCmp->execute();
+                }
+                $sCmp->close();
 
                 // 2a pasada: fijar siguiente_pregunta_id de cada opción
                 $sUpdOp=$conn->prepare('UPDATE quiz_dinamico_opciones SET siguiente_pregunta_id=? WHERE id=?');
@@ -241,14 +284,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'confi
                 $pInst=$_POST['pregunta_existente_ia_instrucciones']??[];
                 $pMc=$_POST['pregunta_existente_mostrar_cambios']??[];
                 $pMa=$_POST['pregunta_existente_mostrar_acciones']??[];
-                $sIa=$conn->prepare('UPDATE quiz_dinamico_preguntas SET ia_adaptativa=?,ia_instrucciones=?,mostrar_cambios=?,mostrar_acciones=? WHERE id=? AND quiz_id=? AND sesion_id IS NULL');
+                $pOm=$_POST['pregunta_existente_permite_omitir']??[];
+                $pNarrar=$_POST['pregunta_existente_narrar']??[];
+                $pNarracionTexto=$_POST['pregunta_existente_narracion']??[];
+                $pNarracionModo=$_POST['pregunta_existente_narracion_modo']??[];
+                $pInformativa=$_POST['pregunta_existente_solo_informativa']??[];
+                $pObjetivo=$_POST['pregunta_existente_objetivo']??[];
+                $pCriterio=$_POST['pregunta_existente_criterio']??[];
+                $pCubierto=$_POST['pregunta_existente_permite_cubierto']??[];
+                $pProtegido=$_POST['pregunta_existente_bloque_protegido']??[];
+                $pNivel=$_POST['pregunta_existente_ia_nivel']??[];
+                $pTerminal=$_POST['pregunta_existente_etapa_terminal']??[];
+                $pComparar=$_POST['pregunta_existente_comparar']??[];
+                $idsDelQuiz=array_map(static fn($pp)=>(int)$pp['id'],quiz_dinamico_preguntas($conn,$id));
+                $sIa=$conn->prepare('UPDATE quiz_dinamico_preguntas SET ia_adaptativa=?,ia_instrucciones=?,mostrar_cambios=?,mostrar_acciones=?,permite_omitir=?,narrar_pregunta=?,narracion_texto=?,narracion_modo=?,solo_informativa=?,objetivo_bloque=?,criterio_avance=?,permite_cubierto=?,bloque_protegido=?,ia_nivel=?,etapa_terminal=?,comparar_json=? WHERE id=? AND quiz_id=? AND sesion_id IS NULL');
                 foreach($pIds as $i=>$preguntaExistenteId){
                     $preguntaExistenteId=(int)$preguntaExistenteId;
                     $adaptativa=(int)($pIa[$i]??0)===1?1:0;
                     $instruccion=trim((string)($pInst[$i]??''))?:null;
                     $mostrarCambios=(int)($pMc[$i]??0)===1?1:0;
                     $mostrarAcciones=(int)($pMa[$i]??0)===1?1:0;
-                    $sIa->bind_param('isiiii',$adaptativa,$instruccion,$mostrarCambios,$mostrarAcciones,$preguntaExistenteId,$id);$sIa->execute();
+                    $permiteOmitir=(int)($pOm[$i]??0)===1?1:0;
+                    $narrar=(int)($pNarrar[$i]??0)===1?1:0;
+                    $narracionTexto=trim((string)($pNarracionTexto[$i]??''))?:null;
+                    $narracionModo=($pNarracionModo[$i]??'')==='literal'?'literal':'esencia';
+                    $soloInformativa=(int)($pInformativa[$i]??0)===1?1:0;
+                    $objetivoBloque=trim((string)($pObjetivo[$i]??''))?:null;
+                    $criterioAvance=trim((string)($pCriterio[$i]??''))?:null;
+                    $permiteCubierto=(int)($pCubierto[$i]??0)===1?1:0;
+                    $bloqueProtegido=(int)($pProtegido[$i]??0)===1?1:0;
+                    $iaNivel=in_array($pNivel[$i]??'',array_keys(wizard_ia_niveles()),true)?$pNivel[$i]:($adaptativa?'bifurcacion':'protegido');
+                    $adaptativa=$iaNivel==='protegido'?0:1;
+                    $etapaTerminal=(int)($pTerminal[$i]??0)===1?1:0;
+                    $comparar=wizard_comparar_normalizar((string)($pComparar[$i]??''),static fn(string $f)=>(in_array((int)$f,$idsDelQuiz,true)&&(int)$f!==$preguntaExistenteId)?(int)$f:null);
+                    $sIa->bind_param('isiiiississiisisii',$adaptativa,$instruccion,$mostrarCambios,$mostrarAcciones,$permiteOmitir,$narrar,$narracionTexto,$narracionModo,$soloInformativa,$objetivoBloque,$criterioAvance,$permiteCubierto,$bloqueProtegido,$iaNivel,$etapaTerminal,$comparar,$preguntaExistenteId,$id);$sIa->execute();
                 }
                 $sIa->close();
             }
@@ -286,10 +355,20 @@ $preguntasParaJs = array_map(static function ($p) {
         'ia_instrucciones' => $p['ia_instrucciones']??'',
         'narrar_pregunta' => (int)($p['narrar_pregunta']??0),
         'narracion_texto' => $p['narracion_texto']??'',
+        'narracion_modo' => ($p['narracion_modo'] ?? 'esencia') === 'literal' ? 'literal' : 'esencia',
+        'solo_informativa' => (int)($p['solo_informativa']??0),
+        'objetivo_bloque' => $p['objetivo_bloque']??'',
+        'criterio_avance' => $p['criterio_avance']??'',
+        'permite_cubierto' => (int)($p['permite_cubierto']??0),
+        'bloque_protegido' => (int)($p['bloque_protegido']??0),
+        'ia_nivel' => wizard_ia_nivel($p),
+        'etapa' => wizard_etapa_de($p),
+        'comparar_json' => (string)($p['comparar_json']??''),
         'orientar_pregunta' => (int)($p['orientar_pregunta']??0),
         'orientacion_texto' => $p['orientacion_texto']??'',
         'mostrar_cambios' => (int)($p['mostrar_cambios']??0),
         'mostrar_acciones' => (int)($p['mostrar_acciones']??0),
+        'permite_omitir' => (int)($p['permite_omitir']??0),
         'siguiente_temp_id' => $p['siguiente_pregunta_id'] !== null ? (string) $p['siguiente_pregunta_id'] : '',
         'opciones' => array_map(static function ($o) {
             return [
@@ -300,6 +379,37 @@ $preguntasParaJs = array_map(static function ($p) {
     ];
 }, $preguntas);
 $preguntaInicialActual = $id ? (string) ($quiz['pregunta_inicial_id'] ?? '') : '';
+// Piezas del editor compartidas por el modo completo (plantilla) y el bloqueado.
+$htmlNivelIa = static function (array $p, string $nombre): string {
+    $actual = $p ? wizard_ia_nivel($p) : 'protegido';
+    $h = '<label class="form-label small fw-semibold mb-1">Intervención de Arjuna (IA) en este bloque</label>'
+        . '<select class="form-select form-select-sm ia-nivel-select" name="' . $nombre . '">';
+    foreach (wizard_ia_niveles() as $k => [$t, $d]) $h .= '<option value="' . $k . '" data-ayuda="' . htmlspecialchars($d) . '"' . ($k === $actual ? ' selected' : '') . '>' . htmlspecialchars($t) . '</option>';
+    return $h . '</select><div class="form-text ia-nivel-ayuda mb-2">' . htmlspecialchars(wizard_ia_niveles()[$actual][1]) . '</div>';
+};
+$htmlEtapa = static function (array $p, string $prefijo): string {
+    $actual = wizard_etapa_de($p);
+    $h = '<label class="form-label small fw-semibold mb-1">Tipo de etapa</label><select class="form-select form-select-sm etapa-select">';
+    foreach (wizard_etapas() as $k => [$t, $d]) $h .= '<option value="' . $k . '" data-ayuda="' . htmlspecialchars($d) . '"' . ($k === $actual ? ' selected' : '') . '>' . htmlspecialchars($t) . '</option>';
+    $h .= '</select><div class="form-text etapa-ayuda mb-2">' . htmlspecialchars(wizard_etapas()[$actual][1]) . '</div>';
+    foreach (['informativa' => 'solo_informativa', 'cubierto' => 'permite_cubierto', 'protegido' => 'bloque_protegido', 'terminal' => 'etapa_terminal'] as $clase => $col) {
+        $h .= '<input type="hidden" class="' . $clase . '-valor" name="' . $prefijo . $col . '[]" value="' . (int) ($p[$col] ?? 0) . '">';
+    }
+    return $h;
+};
+$htmlComparar = static function (array $p, string $nombre): string {
+    return '<div class="comparar-config border rounded p-2 mt-3">'
+        . '<input type="hidden" class="comparar-valor" name="' . $nombre . '" value="' . htmlspecialchars((string) ($p['comparar_json'] ?? '')) . '">'
+        . '<div class="form-check form-switch"><input class="form-check-input comparar-check" type="checkbox"><label class="form-check-label fw-semibold">Mostrar una tarjeta comparativa antes de la pregunta</label></div>'
+        . '<div class="form-text">Arjuna junta lo que la persona dijo en otros bloques y lo pone lado a lado. Distingue citas textuales de interpretaciones, no inventa (si falta información el campo queda vacío) y la persona puede corregir lo interpretado.</div>'
+        . '<div class="comparar-detalle d-none mt-2">'
+        . '<label class="form-label small mb-1">Qué se compara (un aspecto por renglón)</label>'
+        . '<textarea class="form-control form-control-sm comparar-campos mb-2" rows="3" placeholder="Cómo me veo&#10;Qué experimento&#10;Cómo considero participar"></textarea>'
+        . '<div class="row g-2">'
+        . implode('', array_map(static fn ($n) => '<div class="col-12 col-md-6"><input class="form-control form-control-sm comparar-titulo mb-1" placeholder="' . ($n === 1 ? 'Primera perspectiva' : ($n === 2 ? 'Segunda perspectiva' : 'Perspectiva ' . $n . ' (opcional)')) . '"><select multiple size="4" class="form-select form-select-sm comparar-fuentes" aria-label="Respuestas de la perspectiva ' . $n . '"></select></div>', [1, 2, 3]))
+        . '</div><div class="form-text">Para cada perspectiva elige de qué respuestas sale (Ctrl o Cmd para elegir varias). Se necesitan al menos dos para comparar.</div>'
+        . '</div></div>';
+};
 
 $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
 ?>
@@ -333,7 +443,29 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
       <input class="form-check-input" type="checkbox" role="switch" name="ia_activa" id="iaActiva" <?= (int)($quiz['ia_activa']??0)===1?'checked':'' ?>>
       <label class="form-check-label fw-semibold" for="iaActiva">Usar IA durante el recorrido y al finalizar</label>
     </div>
-    <div class="form-text mb-2">Las preguntas que marques como adaptativas pueden interpretar la respuesta y crear la siguiente pregunta. Al terminar también genera el resumen y actualiza el perfil.</div>
+    <div class="form-text mb-2">Las preguntas que marques como adaptativas pueden interpretar la respuesta y crear la siguiente pregunta. Al terminar también puede generar el resumen.</div>
+    <input type="hidden" name="cierre_configurado" value="1">
+    <div class="form-check form-switch mt-3">
+      <input class="form-check-input" type="checkbox" role="switch" name="ia_generar_resumen" id="iaGenerarResumen" <?= (int)($quiz['ia_generar_resumen']??1)===1?'checked':'' ?>>
+      <label class="form-check-label" for="iaGenerarResumen">Generar resumen personal al terminar</label>
+    </div>
+    <div class="form-check form-switch">
+      <input class="form-check-input" type="checkbox" role="switch" name="ia_generar_preguntas" id="iaGenerarPreguntas" <?= (int)($quiz['ia_generar_preguntas']??1)===1?'checked':'' ?>>
+      <label class="form-check-label" for="iaGenerarPreguntas">Generar preguntas para seguir avanzando</label>
+    </div>
+    <div class="form-check form-switch mb-3">
+      <input class="form-check-input" type="checkbox" role="switch" name="mostrar_respuestas" id="mostrarRespuestas" <?= (int)($quiz['mostrar_respuestas']??1)===1?'checked':'' ?>>
+      <label class="form-check-label" for="mostrarRespuestas">Mostrar las respuestas guardadas al terminar</label>
+    </div>
+    <div class="form-text mb-2">Si apagas las preguntas para seguir avanzando, el recorrido termina en el resumen o en las respuestas, sin abrir otra exploración.</div>
+    <label class="form-label small" for="presentacion">Cómo se presenta el recorrido</label>
+    <select class="form-select mb-3" id="presentacion" name="presentacion">
+      <?php $presentacionActual = (string) ($quiz['presentacion'] ?? 'formulario'); ?>
+      <option value="formulario" <?= $presentacionActual === 'formulario' ? 'selected' : '' ?>>Formulario</option>
+      <option value="conversacion" <?= $presentacionActual === 'conversacion' ? 'selected' : '' ?>>Conversación guiada</option>
+      <option value="hibrida" <?= $presentacionActual === 'hibrida' ? 'selected' : '' ?>>Híbrida: conversación y formulario</option>
+    </select>
+    <div class="form-text mb-2">Formulario es el recorrido de siempre. Conversación muestra el historial y permite preguntar sin avanzar. Híbrida hace las dos cosas. Las opciones y los menús de cambios siguen disponibles.</div>
     <label class="form-label small" for="iaObjetivo">Objetivo de la reflexión para la IA</label>
     <textarea class="form-control" rows="2" id="iaObjetivo" name="ia_objetivo" placeholder="Ejemplo: ayudar al usuario a identificar un cambio concreto y su siguiente paso."><?=htmlspecialchars((string)($quiz['ia_objetivo']??''))?></textarea>
     <label class="form-label small mt-3" for="iaReglas">Reglas y especificaciones del recorrido</label>
@@ -391,10 +523,7 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
         <hr class="my-2">
         <input type="hidden" name="pregunta_existente_id[]" value="<?=(int)$p['id']?>">
         <input type="hidden" class="ia-adaptativa-valor" name="pregunta_existente_ia_adaptativa[]" value="<?=(int)($p['ia_adaptativa']??0)?>">
-        <div class="form-check form-switch mb-2">
-          <input class="form-check-input ia-adaptativa-check" type="checkbox" <?=(int)($p['ia_adaptativa']??0)===1?'checked':''?>>
-          <label class="form-check-label fw-semibold">Evaluar esta respuesta con IA</label>
-        </div>
+        <?= $htmlNivelIa($p, 'pregunta_existente_ia_nivel[]') ?>
         <label class="form-label small">Instrucciones específicas para crear la siguiente pregunta</label>
         <textarea class="form-control" rows="2" name="pregunta_existente_ia_instrucciones[]" placeholder="Qué debe identificar o preguntar después, dentro de las reglas generales."><?=htmlspecialchars((string)($p['ia_instrucciones']??''))?></textarea>
         <input type="hidden" class="mostrar-cambios-valor" name="pregunta_existente_mostrar_cambios[]" value="<?=(int)($p['mostrar_cambios']??0)?>">
@@ -403,12 +532,36 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
           <label class="form-check-label fw-semibold">Mostrar al usuario la lista de sus cambios</label>
         </div>
         <div class="form-text">Antes de esta pregunta aparece la lista de cambios del usuario (resaltando el que está trabajando) y el botón «Agregar más cambios».</div>
+        <input type="hidden" class="omitir-valor" name="pregunta_existente_permite_omitir[]" value="<?=(int)($p['permite_omitir']??0)?>">
+        <div class="form-check form-switch mt-3">
+          <input class="form-check-input omitir-check" type="checkbox" <?=(int)($p['permite_omitir']??0)===1?'checked':''?>>
+          <label class="form-check-label fw-semibold">Permitir omitir esta pregunta</label>
+        </div>
+        <div class="form-text">En una pregunta de texto aparece «Pasar». En la última, «Terminar sin añadir nada». «paso» escrito o dicho también la omite y no entra en el resumen.</div>
+        <input type="hidden" class="narrar-valor" name="pregunta_existente_narrar[]" value="<?=(int)($p['narrar_pregunta']??0)?>">
+        <div class="form-check form-switch mt-3">
+          <input class="form-check-input narrar-check" type="checkbox" <?=(int)($p['narrar_pregunta']??0)===1?'checked':''?>>
+          <label class="form-check-label fw-semibold">Arjuna narra esta pregunta</label>
+        </div>
+        <label class="form-label small mt-2">Cómo la dice la voz en vivo</label>
+        <select class="form-select form-select-sm mb-2" name="pregunta_existente_narracion_modo[]">
+          <option value="esencia" <?= ($p['narracion_modo'] ?? 'esencia') !== 'literal' ? 'selected' : '' ?>>Con sus palabras</option>
+          <option value="literal" <?= ($p['narracion_modo'] ?? '') === 'literal' ? 'selected' : '' ?>>Literalmente</option>
+        </select>
+        <label class="form-label small">Texto que narra</label>
+        <textarea class="form-control" rows="2" name="pregunta_existente_narracion[]" placeholder="[Pausa de 3 segundos] no se pronuncia."><?=htmlspecialchars((string)($p['narracion_texto']??''))?></textarea>
+        <div class="mt-3"><?= $htmlEtapa($p, 'pregunta_existente_') ?></div>
+        <label class="form-label small mt-2">Objetivo de este bloque</label>
+        <textarea class="form-control mb-2" rows="2" name="pregunta_existente_objetivo[]"><?=htmlspecialchars((string)($p['objetivo_bloque']??''))?></textarea>
+        <label class="form-label small">Información necesaria para avanzar</label>
+        <textarea class="form-control mb-2" rows="2" name="pregunta_existente_criterio[]"><?=htmlspecialchars((string)($p['criterio_avance']??''))?></textarea>
         <input type="hidden" class="mostrar-acciones-valor" name="pregunta_existente_mostrar_acciones[]" value="<?=(int)($p['mostrar_acciones']??0)?>">
         <div class="form-check form-switch mt-3">
           <input class="form-check-input mostrar-acciones-check" type="checkbox" <?=(int)($p['mostrar_acciones']??0)===1?'checked':''?>>
           <label class="form-check-label fw-semibold">Mostrar al usuario la lista de sus acciones</label>
         </div>
         <div class="form-text">Despliega las acciones de todos sus cambios, agrupadas por cambio, para que elija una, y la opción «Agregar una acción nueva» vinculada al cambio que escoja.</div>
+        <?= $htmlComparar($p, 'pregunta_existente_comparar[]') ?>
       </div>
     <?php endforeach; ?>
   </div>
@@ -454,6 +607,73 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
 </form>
 <?php endif; ?>
 
+<script>
+// Selectores «Intervención de Arjuna» y «Tipo de etapa», y tarjeta comparativa (los dos modos del editor).
+function wzBloqueDe(el){ return el.closest('.quiz-pregunta') || el.closest('.card'); }
+function wzSincronizarNivel(sel){
+  const b = wzBloqueDe(sel); if (!b) return;
+  const h = b.querySelector('.ia-adaptativa-valor'); if (h) h.value = sel.value === 'protegido' ? '0' : '1';
+  const a = b.querySelector('.ia-nivel-ayuda'); if (a) a.textContent = sel.selectedOptions[0]?.dataset.ayuda || '';
+}
+function wzSincronizarEtapa(sel){
+  const b = wzBloqueDe(sel); if (!b) return;
+  const v = sel.value;
+  [['.informativa-valor','informativa'],['.cubierto-valor','opcional'],['.protegido-valor','obligatoria'],['.terminal-valor','terminal']].forEach(function(par){
+    const h = b.querySelector(par[0]); if (h) h.value = v === par[1] ? '1' : '0';
+  });
+  const a = b.querySelector('.etapa-ayuda'); if (a) a.textContent = sel.selectedOptions[0]?.dataset.ayuda || '';
+}
+function wzCompararGuardar(box){
+  const activa = box.querySelector('.comparar-check').checked;
+  box.querySelector('.comparar-detalle').classList.toggle('d-none', !activa);
+  const datos = { activa: activa ? 1 : 0,
+    campos: box.querySelector('.comparar-campos').value.split('\n').map(t => t.trim()).filter(Boolean),
+    perspectivas: [] };
+  const titulos = box.querySelectorAll('.comparar-titulo');
+  box.querySelectorAll('.comparar-fuentes').forEach(function(sel, i){
+    const fuentes = Array.from(sel.selectedOptions).map(o => o.value);
+    if (fuentes.length) datos.perspectivas.push({ titulo: titulos[i].value.trim(), fuentes: fuentes });
+  });
+  box.querySelector('.comparar-valor').value = activa ? JSON.stringify(datos) : '';
+}
+// fuentes(): [{id, texto}] con las demás preguntas del Wizard.
+function wzCompararMontar(box, fuentes){
+  let datos = {};
+  try { datos = JSON.parse(box.querySelector('.comparar-valor').value || '{}') || {}; } catch (e) { datos = {}; }
+  box.querySelector('.comparar-check').checked = !!datos.activa;
+  box.querySelector('.comparar-campos').value = (datos.campos || []).join('\n');
+  const titulos = box.querySelectorAll('.comparar-titulo');
+  (datos.perspectivas || []).forEach(function(per, i){ if (titulos[i]) titulos[i].value = per.titulo || ''; });
+  box._fuentes = fuentes;
+  box._elegidas = [0, 1, 2].map(i => ((datos.perspectivas || [])[i]?.fuentes || []).map(String));
+  wzCompararRefrescar(box);
+  box.querySelector('.comparar-detalle').classList.toggle('d-none', !datos.activa);
+  box.addEventListener('input', () => wzCompararGuardar(box));
+  box.addEventListener('change', function(e){
+    if (e.target.matches('.comparar-fuentes')) {
+      const i = Array.from(box.querySelectorAll('.comparar-fuentes')).indexOf(e.target);
+      box._elegidas[i] = Array.from(e.target.selectedOptions).map(o => o.value);
+    }
+    wzCompararGuardar(box);
+  });
+}
+function wzCompararRefrescar(box){
+  const lista = box._fuentes ? box._fuentes() : [];
+  box.querySelectorAll('.comparar-fuentes').forEach(function(sel, i){
+    const elegidas = (box._elegidas && box._elegidas[i]) || [];
+    sel.innerHTML = '';
+    lista.forEach(function(f){
+      const o = document.createElement('option');
+      o.value = String(f.id); o.textContent = f.texto; o.selected = elegidas.includes(String(f.id));
+      sel.appendChild(o);
+    });
+  });
+}
+document.addEventListener('change', function(e){
+  if (e.target.matches('.ia-nivel-select')) wzSincronizarNivel(e.target);
+  if (e.target.matches('.etapa-select')) wzSincronizarEtapa(e.target);
+});
+</script>
 <?php if(!$bloqueado):?>
 <template id="tplPregunta">
   <div class="accordion-item quiz-pregunta">
@@ -482,7 +702,7 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
       </div>
       <div class="col-12">
         <label class="form-label small">Enunciado</label>
-        <input class="form-control" name="pregunta_enunciado[]" required placeholder="¿Qué quieres preguntar?">
+        <textarea class="form-control" name="pregunta_enunciado[]" rows="2" required placeholder="¿Qué quieres preguntar? Puede ser un texto largo; usa **negritas** y saltos de línea."></textarea>
         <input type="hidden" name="pregunta_temp_id[]" class="pregunta-temp-id">
       </div>
       <div class="col-12">
@@ -514,14 +734,19 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
           <label class="form-check-label fw-semibold">Mostrar al usuario la lista de sus acciones</label>
         </div>
         <div class="form-text">Despliega las acciones de todos sus cambios, agrupadas por cambio, para que elija una, y la opción «Agregar una acción nueva» vinculada al cambio que escoja. En una pregunta de opciones sin opciones propias, la acción elegida es la respuesta.</div>
+        <?= $htmlComparar([], 'pregunta_comparar[]') ?>
+      </div>
+      <div class="col-12 border rounded p-3 bg-light-subtle">
+        <input type="hidden" class="omitir-valor" name="pregunta_permite_omitir[]" value="0">
+        <div class="form-check form-switch">
+          <input class="form-check-input omitir-check" type="checkbox">
+          <label class="form-check-label fw-semibold">Permitir omitir esta pregunta</label>
+        </div>
+        <div class="form-text">En una pregunta de texto aparece «Pasar». En la última, «Terminar sin añadir nada». Escribir o decir «paso» también la omite y no entra en el resumen.</div>
       </div>
       <div class="col-12 border rounded p-3 bg-light-subtle">
         <input type="hidden" class="ia-adaptativa-valor" name="pregunta_ia_adaptativa[]" value="0">
-        <div class="form-check form-switch">
-          <input class="form-check-input ia-adaptativa-check" type="checkbox">
-          <label class="form-check-label fw-semibold">Evaluar esta respuesta con IA</label>
-        </div>
-        <div class="form-text mb-2">La IA evaluará la respuesta y podrá contextualizar la siguiente pregunta o crear una nueva.</div>
+        <?= $htmlNivelIa([], 'pregunta_ia_nivel[]') ?>
         <label class="form-label small">Instrucciones específicas para el siguiente paso</label>
         <textarea class="form-control" rows="2" name="pregunta_ia_instrucciones[]" placeholder="Ejemplo: identifica el área elegida y pregunta qué cambio quiere poner en marcha ahí."></textarea>
       </div>
@@ -531,9 +756,24 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
           <input class="form-check-input narrar-check" type="checkbox">
           <label class="form-check-label fw-semibold">Arjuna narra esta pregunta</label>
         </div>
-        <div class="form-text mb-2">Si está activo, Arjuna la dice en voz alta cuando el estudiante responde hablando. Si no, solo escucha su respuesta.</div>
+        <div class="form-text mb-2">El botón de reproducción lee el texto. El micrófono no vuelve a narrarlo si ya se escuchó.</div>
+        <label class="form-label small">Cómo la dice la voz en vivo</label>
+        <select class="form-select form-select-sm mb-2" name="pregunta_narracion_modo[]">
+          <option value="esencia">Con sus palabras</option>
+          <option value="literal">Literalmente</option>
+        </select>
         <label class="form-label small">Texto que narra (opcional)</label>
-        <textarea class="form-control" rows="2" name="pregunta_narracion[]" placeholder="Si lo dejas vacío, narra el enunciado tal cual."></textarea>
+        <textarea class="form-control" rows="2" name="pregunta_narracion[]" placeholder="Si lo dejas vacío, narra el enunciado. Una pausa se escribe [Pausa de 3 segundos] y no se pronuncia."></textarea>
+      </div>
+      <div class="col-12 border rounded p-3 bg-light-subtle">
+        <?= $htmlEtapa([], 'pregunta_') ?>
+      </div>
+      <div class="col-12 border rounded p-3 bg-light-subtle">
+        <label class="form-label small">Objetivo de este bloque</label>
+        <textarea class="form-control mb-2" rows="2" name="pregunta_objetivo[]" placeholder="Qué tiene que quedar claro para poder avanzar."></textarea>
+        <label class="form-label small">Información necesaria para avanzar</label>
+        <textarea class="form-control mb-2" rows="2" name="pregunta_criterio[]" placeholder="Qué debe contener la respuesta para considerar el objetivo cubierto."></textarea>
+        <div class="form-text">El servidor solo acepta un salto hacia una etapa opcional y nunca por encima de una obligatoria.</div>
       </div>
       <div class="col-12 pregunta-bloque-ruta-comun d-none">
         <label class="form-label small">Siguiente pregunta</label>
@@ -594,6 +834,7 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
     const actualInicial = selPreguntaInicial.value;
     selPreguntaInicial.innerHTML = opcionesInicial.join('');
     selPreguntaInicial.value = actualInicial;
+    document.querySelectorAll('.quiz-pregunta .comparar-config').forEach(wzCompararRefrescar);
   }
 
   // Pendientes de "siguiente pregunta" que no se pudieron fijar al crear la
@@ -647,7 +888,7 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
     colapso.id = idColapso;
     colapso.dataset.bsParent = '#preguntas';
     const botonTitulo = row.querySelector('.pregunta-titulo');
-    if (Number(datos.ia_adaptativa || 0) === 1 || Number(datos.narrar_pregunta || 0) === 1 || Number(datos.orientar_pregunta || 0) === 1 || Number(datos.mostrar_cambios || 0) === 1 || Number(datos.mostrar_acciones || 0) === 1) {
+    if ((datos.ia_nivel && datos.ia_nivel !== 'protegido') || datos.comparar_json || Number(datos.ia_adaptativa || 0) === 1 || Number(datos.narrar_pregunta || 0) === 1 || Number(datos.orientar_pregunta || 0) === 1 || Number(datos.mostrar_cambios || 0) === 1 || Number(datos.mostrar_acciones || 0) === 1 || Number(datos.permite_omitir || 0) === 1) {
       colapso.classList.add('show');
       botonTitulo.classList.remove('collapsed');
       botonTitulo.setAttribute('aria-expanded', 'true');
@@ -659,11 +900,10 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
     const enunciadoInput = row.querySelector('[name="pregunta_enunciado[]"]');
     enunciadoInput.value = datos.enunciado || '';
     row.querySelector('[name="pregunta_ayuda[]"]').value = datos.ayuda || '';
-    const iaCheck = row.querySelector('.ia-adaptativa-check');
-    const iaValor = row.querySelector('.ia-adaptativa-valor');
-    iaCheck.checked = Number(datos.ia_adaptativa || 0) === 1;
-    iaValor.value = iaCheck.checked ? '1' : '0';
-    iaCheck.onchange = () => { iaValor.value = iaCheck.checked ? '1' : '0'; };
+    const nivelSel = row.querySelector('.ia-nivel-select');
+    nivelSel.value = datos.ia_nivel || (Number(datos.ia_adaptativa || 0) === 1 ? 'bifurcacion' : 'protegido');
+    const etapaSel = row.querySelector('.etapa-select');
+    etapaSel.value = datos.etapa || 'normal';
     row.querySelector('[name="pregunta_ia_instrucciones[]"]').value = datos.ia_instrucciones || '';
     const narrarCheck = row.querySelector('.narrar-check');
     const narrarValor = row.querySelector('.narrar-valor');
@@ -671,6 +911,11 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
     narrarValor.value = narrarCheck.checked ? '1' : '0';
     narrarCheck.onchange = () => { narrarValor.value = narrarCheck.checked ? '1' : '0'; };
     row.querySelector('[name="pregunta_narracion[]"]').value = datos.narracion_texto || '';
+    const modoNarracion = row.querySelector('[name="pregunta_narracion_modo[]"]');
+    if (modoNarracion) modoNarracion.value = datos.narracion_modo === 'literal' ? 'literal' : 'esencia';
+    row.querySelector('[name="pregunta_objetivo[]"]').value = datos.objetivo_bloque || '';
+    row.querySelector('[name="pregunta_criterio[]"]').value = datos.criterio_avance || '';
+    row.querySelector('.comparar-valor').value = datos.comparar_json || '';
     const orientarCheck = row.querySelector('.orientar-check');
     const orientarValor = row.querySelector('.orientar-valor');
     orientarCheck.checked = Number(datos.orientar_pregunta || 0) === 1;
@@ -687,6 +932,11 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
     accionesCheck.checked = Number(datos.mostrar_acciones || 0) === 1;
     accionesValor.value = accionesCheck.checked ? '1' : '0';
     accionesCheck.onchange = () => { accionesValor.value = accionesCheck.checked ? '1' : '0'; };
+    const omitirCheck = row.querySelector('.omitir-check');
+    const omitirValor = row.querySelector('.omitir-valor');
+    omitirCheck.checked = Number(datos.permite_omitir || 0) === 1;
+    omitirValor.value = omitirCheck.checked ? '1' : '0';
+    omitirCheck.onchange = () => { omitirValor.value = omitirCheck.checked ? '1' : '0'; };
     enunciadoInput.oninput = () => { repoblarTodosLosSelects(); actualizarTitulosPreguntas(); };
     row.querySelector('.pregunta-tipo').onchange = () => actualizarTipoVisible(row);
     row.querySelector('.quitar').onclick = () => {
@@ -701,6 +951,9 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
     row.querySelector('.bajar').onclick = () => { if (row.nextElementSibling) { box.insertBefore(row.nextElementSibling, row); actualizarTitulosPreguntas(); marcarCambioEstructural(); } };
     row.querySelector('.agregar-opcion').onclick = () => { agregarOpcion(row); actualizarTipoVisible(row); };
     box.appendChild(n);
+    wzSincronizarNivel(nivelSel);
+    wzSincronizarEtapa(etapaSel);
+    wzCompararMontar(row.querySelector('.comparar-config'), () => preguntaCards.filter(p => p.tempId !== tempId).map(p => ({ id: p.tempId, texto: etiquetaPregunta(p.tempId).replace(/\*\*/g, '') })));
     preguntaCards.push({ tempId, row, enunciadoInput });
     actualizarTipoVisible(row);
     (datos.opciones || []).forEach(op => agregarOpcion(row, op));
@@ -729,7 +982,14 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
 <?php endif; ?>
 <?php if($bloqueado):?>
 <script>
-[['.ia-adaptativa-check','.ia-adaptativa-valor'],['.mostrar-cambios-check','.mostrar-cambios-valor'],['.mostrar-acciones-check','.mostrar-acciones-valor']].forEach(function(par){
+(function(){
+  const fuentes = <?= json_encode(array_map(static fn ($pp, $i) => ['id' => (int) $pp['id'], 'texto' => 'Pregunta ' . ($i + 1) . ': ' . mb_strimwidth(str_replace('**', '', (string) $pp['enunciado']), 0, 70, '…')], $preguntas, array_keys($preguntas)), JSON_UNESCAPED_UNICODE) ?>;
+  document.querySelectorAll('.card .comparar-config').forEach(function(box){
+    const propia = Number(box.closest('.card').querySelector('[name="pregunta_existente_id[]"]')?.value || 0);
+    wzCompararMontar(box, () => fuentes.filter(f => f.id !== propia));
+  });
+})();
+[['.ia-adaptativa-check','.ia-adaptativa-valor'],['.mostrar-cambios-check','.mostrar-cambios-valor'],['.mostrar-acciones-check','.mostrar-acciones-valor'],['.omitir-check','.omitir-valor'],['.narrar-check','.narrar-valor'],['.informativa-check','.informativa-valor'],['.cubierto-check','.cubierto-valor'],['.protegido-check','.protegido-valor']].forEach(function(par){
   document.querySelectorAll(par[0]).forEach(function(check){
     check.addEventListener('change', function(){
       const card=check.closest('.card');

@@ -235,6 +235,16 @@ function wizard_clonar(mysqli $conn, int $quizId, array $opciones = []): int
             $upd->execute();
         }
         $upd->close();
+        // La tarjeta comparativa apunta a preguntas del original: se traducen a las del clon.
+        $updCmp = $conn->prepare('UPDATE quiz_dinamico_preguntas SET comparar_json=? WHERE id=?');
+        foreach ($preguntas as $p) {
+            if (empty($p['comparar_json'])) continue;
+            $cmp = wizard_comparar_normalizar((string) $p['comparar_json'], static fn (string $f) => $mapa[(int) $f] ?? null);
+            $nid = $mapa[(int) $p['id']];
+            $updCmp->bind_param('si', $cmp, $nid);
+            $updCmp->execute();
+        }
+        $updCmp->close();
         foreach ($preguntas as $p) {
             $stmt = $conn->prepare('SELECT * FROM quiz_dinamico_opciones WHERE pregunta_id=? ORDER BY orden, id');
             $pid = (int) $p['id'];

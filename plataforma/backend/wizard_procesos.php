@@ -349,6 +349,7 @@ function wizard_procesos_contexto_usuario(mysqli $conn, int $usuarioId): array
         foreach ($proceso['acciones'] as $accion) {
             if ($accion['estado'] === 'descartada') continue;
             $acciones[] = [
+                'accion_id' => (int)$accion['id'],
                 'descripcion' => (string)$accion['descripcion'],
                 'estado' => (string)$accion['estado'],
                 'efectividad' => (string)$accion['efectividad'],
@@ -444,6 +445,323 @@ function wizard_procesos_importar_resultado(mysqli $conn, int $usuarioId, int $s
                 $fuente->bind_param('iiiis', $procesoId, $accionId, $sesionId, $respuestaId, $clave); $fuente->execute(); $fuente->close();
             }
         }
+    }
+}
+
+/**
+ * Arma la propuesta de acciones del cierre, sin escribir en Mi proceso.
+ * Un proceso_id o accion_id que no sea de esta persona se trata como nuevo.
+ */
+function wizard_acciones_armar_propuesta(mysqli $conn, int $usuarioId, int $sesionId, array $procesos): array
+{
+    $stmt = $conn->prepare('SELECT r.id FROM quiz_dinamico_respuestas r JOIN quiz_dinamico_sesiones s ON s.id=r.sesion_id WHERE r.sesion_id=? AND s.usuario_id=?');
+    $stmt->bind_param('ii', $sesionId, $usuarioId);
+    $stmt->execute();
+    $idsValidos = array_flip(array_map('intval', array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'id')));
+    $stmt->close();
+
+    $propios = [];
+    foreach (wizard_procesos_usuario($conn, $usuarioId, true) as $existente) {
+        if ($existente['estado'] === 'archivado') continue;
+        $propios[(int) $existente['id']] = $existente;
+    }
+
+    $grupos = [];
+    foreach (array_slice($procesos, 0, 5) as $dato) {
+        if (!is_array($dato)) continue;
+        $area = mb_strimwidth(trim((string) ($dato['area'] ?? '')), 0, 180, '…');
+        $cambio = mb_strimwidth(trim((string) ($dato['cambio'] ?? '')), 0, 500, '…');
+        if ($area === '' || $cambio === '') continue;
+
+        $proceso = null;
+        $idExistente = (int) ($dato['proceso_id_existente'] ?? 0);
+        if ($idExistente > 0 && isset($propios[$idExistente])) {
+            $proceso = $propios[$idExistente];
+        } else {
+            $normalArea = wizard_procesos_normalizar($area);
+            $normalCambio = wizard_procesos_normalizar($cambio);
+            foreach ($propios as $existente) {
+                if (wizard_procesos_normalizar((string) $existente['area']) === $normalArea
+                    && wizard_procesos_normalizar((string) $existente['cambio']) === $normalCambio) {
+                    $proceso = $existente;
+                    break;
+                }
+            }
+        }
+
+        $accionesOut = [];
+        foreach (array_slice((array) ($dato['acciones'] ?? []), 0, 12) as $accionDato) {
+            if (!is_array($accionDato)) continue;
+            $descripcion = mb_strimwidth(trim((string) ($accionDato['descripcion'] ?? '')), 0, 700, '…');
+            if ($descripcion === '') continue;
+            $coincidente = null;
+            $accionIdPedido = (int) ($accionDato['accion_id_existente'] ?? 0);
+            if ($proceso) {
+                foreach ($proceso['acciones'] as $existente) {
+                    if (($existente['estado'] ?? '') === 'descartada') continue;
+                    if ($accionIdPedido > 0 && (int) $existente['id'] === $accionIdPedido) {
+                        $coincidente = $existente;
+                        break;
+                    }
+                }
+                if (!$coincidente) {
+                    $normalAccion = wizard_procesos_normalizar($descripcion);
+                    foreach ($proceso['acciones'] as $existente) {
+                        if (($existente['estado'] ?? '') === 'descartada') continue;
+                        if (wizard_procesos_normalizar((string) $existente['descripcion']) === $normalAccion) {
+                            $coincidente = $existente;
+                            break;
+                        }
+                    }
+                }
+            }
+            $respuestaIds = array_values(array_unique(array_filter(
+                array_map('intval', (array) ($accionDato['response_ids'] ?? [])),
+                static fn($id) => isset($idsValidos[$id])
+            )));
+            $accionesOut[] = [
+                'indice' => count($accionesOut),
+                'accion_id' => $coincidente ? (int) $coincidente['id'] : 0,
+                'descripcion' => $coincidente ? (string) $coincidente['descripcion'] : $descripcion,
+                'ya_existia' => $coincidente !== null,
+                'response_ids' => $respuestaIds,
+            ];
+        }
+        if (!$accionesOut) continue;
+        $grupos[] = [
+            'indice' => count($grupos),
+            'proceso_id' => $proceso ? (int) $proceso['id'] : 0,
+            'area' => $proceso ? (string) $proceso['area'] : $area,
+            'cambio' => $proceso ? (string) $proceso['cambio'] : $cambio,
+            'ya_existia' => $proceso !== null,
+            'acciones' => $accionesOut,
+        ];
+    }
+    return ['grupos' => $grupos];
+}
+
+/** Guarda la propuesta en la sesión. La vista previa también la guarda; no escribe Mi proceso. */
+function wizard_acciones_guardar_propuesta(mysqli $conn, int $usuarioId, int $sesionId, array $procesos): void
+{
+    $propuesta = wizard_acciones_armar_propuesta($conn, $usuarioId, $sesionId, $procesos);
+    if (!$propuesta['grupos']) {
+        $stmt = $conn->prepare("UPDATE quiz_dinamico_sesiones SET ia_propuesta_json=NULL, ia_propuesta_estado='no_aplica' WHERE id=? AND usuario_id=? AND ia_propuesta_estado IN ('no_aplica','pendiente')");
+        $stmt->bind_param('ii', $sesionId, $usuarioId);
+        $stmt->execute();
+        $stmt->close();
+        return;
+    }
+    $json = json_encode($propuesta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $stmt = $conn->prepare("UPDATE quiz_dinamico_sesiones SET ia_propuesta_json=?, ia_propuesta_estado='pendiente' WHERE id=? AND usuario_id=? AND ia_propuesta_estado IN ('no_aplica','pendiente')");
+    $stmt->bind_param('sii', $json, $sesionId, $usuarioId);
+    $stmt->execute();
+    $stmt->close();
+}
+
+/** Localiza o crea el cambio de un grupo. Un id ajeno no se reutiliza. */
+function wizard_acciones_proceso_confirmado(mysqli $conn, int $usuarioId, array $grupo, array &$cache): int
+{
+    $indice = (int) $grupo['indice'];
+    if (isset($cache[$indice])) return $cache[$indice];
+
+    $id = (int) ($grupo['proceso_id'] ?? 0);
+    if ($id > 0) {
+        $stmt = $conn->prepare("SELECT id FROM usuario_wizard_procesos WHERE id=? AND usuario_id=? AND estado<>'archivado' FOR UPDATE");
+        $stmt->bind_param('ii', $id, $usuarioId);
+        $stmt->execute();
+        $fila = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        if ($fila) {
+            $cache[$indice] = (int) $fila['id'];
+            return $cache[$indice];
+        }
+    }
+
+    $area = mb_strimwidth(trim((string) ($grupo['area'] ?? '')), 0, 180, '…');
+    $cambio = mb_strimwidth(trim((string) ($grupo['cambio'] ?? '')), 0, 500, '…');
+    if ($area === '' || $cambio === '') throw new DomainException('Falta el área o el cambio de una acción.');
+    $normalArea = wizard_procesos_normalizar($area);
+    $normalCambio = wizard_procesos_normalizar($cambio);
+    $stmt = $conn->prepare("SELECT id, area, cambio FROM usuario_wizard_procesos WHERE usuario_id=? AND estado<>'archivado' FOR UPDATE");
+    $stmt->bind_param('i', $usuarioId);
+    $stmt->execute();
+    foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $fila) {
+        if (wizard_procesos_normalizar((string) $fila['area']) === $normalArea
+            && wizard_procesos_normalizar((string) $fila['cambio']) === $normalCambio) {
+            $stmt->close();
+            $cache[$indice] = (int) $fila['id'];
+            return $cache[$indice];
+        }
+    }
+    $stmt->close();
+
+    $ins = $conn->prepare("INSERT INTO usuario_wizard_procesos(usuario_id,area,cambio,estado) VALUES(?,?,?,'activo')");
+    $ins->bind_param('iss', $usuarioId, $area, $cambio);
+    $ins->execute();
+    $nuevo = (int) $ins->insert_id;
+    $ins->close();
+    $cache[$indice] = $nuevo;
+    return $nuevo;
+}
+
+function wizard_acciones_ya_registrada(mysqli $conn, int $procesoId, int $accionId, string $descripcion): bool
+{
+    if ($accionId > 0) {
+        $stmt = $conn->prepare("SELECT id FROM usuario_wizard_acciones WHERE id=? AND proceso_id=? AND estado<>'descartada'");
+        $stmt->bind_param('ii', $accionId, $procesoId);
+        $stmt->execute();
+        $hay = (bool) $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        if ($hay) return true;
+    }
+    $normal = wizard_procesos_normalizar($descripcion);
+    if ($normal === '') return true;
+    $stmt = $conn->prepare("SELECT descripcion FROM usuario_wizard_acciones WHERE proceso_id=? AND estado<>'descartada'");
+    $stmt->bind_param('i', $procesoId);
+    $stmt->execute();
+    foreach ($stmt->get_result()->fetch_all(MYSQLI_ASSOC) as $fila) {
+        if (wizard_procesos_normalizar((string) $fila['descripcion']) === $normal) {
+            $stmt->close();
+            return true;
+        }
+    }
+    $stmt->close();
+    return false;
+}
+
+/**
+ * Escribe solo las acciones elegidas. No abre ni cierra transacción: quien llama
+ * hace commit, y las pruebas pueden hacer rollback.
+ * Devuelve creada, ya (la propuesta ya estaba confirmada) y simulada (vista previa).
+ */
+function wizard_acciones_aplicar(mysqli $conn, int $usuarioId, int $sesionId, array $seleccion): array
+{
+    $stmt = $conn->prepare("SELECT id, es_preview, ia_propuesta_json, ia_propuesta_estado FROM quiz_dinamico_sesiones WHERE id=? AND usuario_id=? AND estado='completada' FOR UPDATE");
+    $stmt->bind_param('ii', $sesionId, $usuarioId);
+    $stmt->execute();
+    $sesion = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if (!$sesion) throw new DomainException('Esta sesión ya no está disponible.');
+    if ($sesion['ia_propuesta_estado'] === 'confirmada') return ['creadas' => 0, 'ya' => true, 'simulada' => false];
+    if ($sesion['ia_propuesta_estado'] !== 'pendiente') throw new DomainException('Ya no hay acciones pendientes de confirmar.');
+
+    $propuesta = json_decode((string) $sesion['ia_propuesta_json'], true);
+    $grupos = [];
+    foreach ((array) ($propuesta['grupos'] ?? []) as $grupo) {
+        if (is_array($grupo)) $grupos[(int) $grupo['indice']] = $grupo;
+    }
+    $elegidas = [];
+    foreach ($seleccion as $item) {
+        if (!is_array($item)) continue;
+        $clave = (int) ($item['grupo'] ?? -1) . ':' . (int) ($item['accion'] ?? -1);
+        $elegidas[$clave] = mb_strimwidth(trim((string) ($item['descripcion'] ?? '')), 0, 700, '…');
+    }
+    if (!$elegidas) throw new DomainException('Elige al menos una acción nueva.');
+
+    $stmt = $conn->prepare('SELECT r.id FROM quiz_dinamico_respuestas r JOIN quiz_dinamico_sesiones s ON s.id=r.sesion_id WHERE r.sesion_id=? AND s.usuario_id=?');
+    $stmt->bind_param('ii', $sesionId, $usuarioId);
+    $stmt->execute();
+    $idsValidos = array_flip(array_map('intval', array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'id')));
+    $stmt->close();
+
+    $simulada = (int) $sesion['es_preview'] === 1;
+    $creadas = 0;
+    $cache = [];
+    foreach ($elegidas as $clave => $descripcionEditada) {
+        [$gi, $ai] = array_map('intval', explode(':', $clave));
+        if (!isset($grupos[$gi])) continue;
+        $accion = null;
+        foreach ((array) $grupos[$gi]['acciones'] as $candidata) {
+            if (is_array($candidata) && (int) $candidata['indice'] === $ai) $accion = $candidata;
+        }
+        if (!$accion || !empty($accion['ya_existia'])) continue;
+        if ($descripcionEditada === '') $descripcionEditada = mb_strimwidth(trim((string) $accion['descripcion']), 0, 700, '…');
+        $procesoId = $simulada ? (int) ($grupos[$gi]['proceso_id'] ?? 0) : wizard_acciones_proceso_confirmado($conn, $usuarioId, $grupos[$gi], $cache);
+        if (!$simulada && wizard_acciones_ya_registrada($conn, $procesoId, (int) $accion['accion_id'], $descripcionEditada)) continue;
+        if ($simulada) {
+            $creadas++;
+            continue;
+        }
+        $ins = $conn->prepare("INSERT INTO usuario_wizard_acciones(proceso_id,descripcion,estado,efectividad) VALUES(?,?,'pendiente','sin_evaluar')");
+        $ins->bind_param('is', $procesoId, $descripcionEditada);
+        $ins->execute();
+        $accionId = (int) $ins->insert_id;
+        $ins->close();
+        $respuestaIds = array_values(array_filter(
+            array_map('intval', (array) ($accion['response_ids'] ?? [])),
+            static fn($id) => isset($idsValidos[$id])
+        ));
+        if (!$respuestaIds) $respuestaIds = [null];
+        foreach ($respuestaIds as $respuestaId) {
+            $claveOrigen = hash('sha256', 'wizard-acciones:' . $sesionId . ':' . $gi . ':' . $ai . ':' . (int) $respuestaId);
+            if ($respuestaId === null) {
+                $fuente = $conn->prepare("INSERT IGNORE INTO usuario_wizard_fuentes(proceso_id,accion_id,sesion_id,respuesta_id,aporte,origen_clave) VALUES(?,?,?,NULL,'accion',?)");
+                $fuente->bind_param('iiis', $procesoId, $accionId, $sesionId, $claveOrigen);
+            } else {
+                $fuente = $conn->prepare("INSERT IGNORE INTO usuario_wizard_fuentes(proceso_id,accion_id,sesion_id,respuesta_id,aporte,origen_clave) VALUES(?,?,?,?,'accion',?)");
+                $fuente->bind_param('iiiis', $procesoId, $accionId, $sesionId, $respuestaId, $claveOrigen);
+            }
+            $fuente->execute();
+            $fuente->close();
+        }
+        $nota = 'El Wizard agregó la acción «' . mb_strimwidth($descripcionEditada, 0, 80, '…') . '» (confirmada).';
+        $hist = $conn->prepare('INSERT INTO usuario_wizard_procesos_historial (proceso_id, usuario_id, descripcion) VALUES (?, ?, ?)');
+        $hist->bind_param('iis', $procesoId, $usuarioId, $nota);
+        $hist->execute();
+        $hist->close();
+        $hist = $conn->prepare("INSERT INTO usuario_wizard_acciones_historial(accion_id,usuario_id,estado_nuevo,efectividad_nueva) VALUES(?,?,'pendiente','sin_evaluar')");
+        $hist->bind_param('ii', $accionId, $usuarioId);
+        $hist->execute();
+        $hist->close();
+        $creadas++;
+    }
+    if ($creadas === 0) throw new DomainException('Esas acciones ya están en Mi proceso.');
+
+    $estado = 'confirmada';
+    $up = $conn->prepare('UPDATE quiz_dinamico_sesiones SET ia_propuesta_estado=? WHERE id=? AND usuario_id=?');
+    $up->bind_param('sii', $estado, $sesionId, $usuarioId);
+    $up->execute();
+    $up->close();
+    return ['creadas' => $creadas, 'ya' => false, 'simulada' => $simulada];
+}
+
+/** Deja la propuesta en descartada o confirmada. No escribe Mi proceso. */
+function wizard_acciones_cerrar(mysqli $conn, int $usuarioId, int $sesionId, string $estado): string
+{
+    if (!in_array($estado, ['confirmada', 'descartada'], true)) throw new DomainException('Decisión no válida.');
+    $stmt = $conn->prepare("SELECT ia_propuesta_estado FROM quiz_dinamico_sesiones WHERE id=? AND usuario_id=? AND estado='completada' FOR UPDATE");
+    $stmt->bind_param('ii', $sesionId, $usuarioId);
+    $stmt->execute();
+    $fila = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if (!$fila) throw new DomainException('Esta sesión ya no está disponible.');
+    $actual = (string) $fila['ia_propuesta_estado'];
+    if ($actual !== 'pendiente') return $actual;
+    $up = $conn->prepare('UPDATE quiz_dinamico_sesiones SET ia_propuesta_estado=? WHERE id=? AND usuario_id=?');
+    $up->bind_param('sii', $estado, $sesionId, $usuarioId);
+    $up->execute();
+    $up->close();
+    return $estado;
+}
+
+/** Envoltura HTTP: abre la transacción. Las pruebas llaman a aplicar o cerrar, sin esta función. */
+function wizard_acciones_confirmar(mysqli $conn, int $usuarioId, int $sesionId, string $decision, array $seleccion): array
+{
+    quiz_dinamico_asegurar_esquema($conn);
+    $conn->begin_transaction();
+    try {
+        if ($decision === 'descartar') {
+            $estado = wizard_acciones_cerrar($conn, $usuarioId, $sesionId, 'descartada');
+            $conn->commit();
+            return ['decision' => 'descartada', 'estado' => $estado];
+        }
+        if ($decision !== 'confirmar') throw new DomainException('Decisión no válida.');
+        $resultado = wizard_acciones_aplicar($conn, $usuarioId, $sesionId, $seleccion);
+        $conn->commit();
+        return $resultado;
+    } catch (Throwable $e) {
+        $conn->rollback();
+        throw $e;
     }
 }
 

@@ -95,7 +95,7 @@ $sesionActiva = (!$requiereCambio || $cambioWizard)
     ? quiz_dinamico_sesion_activa($conn, $quizId, $usuarioId, $esVistaPrevia, $cambioId ?: null) : null;
 if (!$sesionActiva && !$requiereCambio && !$cambioId) {
     // Sin cambio en la URL: retomar el recorrido en curso más reciente, tenga o no cambio de contexto.
-    $stmt = $conn->prepare("SELECT s.id,s.pregunta_actual_id,s.proceso_id FROM quiz_dinamico_sesiones s
+    $stmt = $conn->prepare("SELECT s.id,s.pregunta_actual_id,s.proceso_id,s.retoma_pendiente FROM quiz_dinamico_sesiones s
         JOIN quiz_dinamico_preguntas p ON p.id=s.pregunta_actual_id AND p.quiz_id=s.quiz_id
         WHERE s.usuario_id=? AND s.quiz_id=? AND s.estado='en_progreso' AND s.es_preview=? ORDER BY s.id DESC LIMIT 1");
     $stmt->bind_param('iii', $usuarioId, $quizId, $previewValor);
@@ -117,6 +117,12 @@ if ($sesionIdParam) {
         }
     }
 }
+$retoma = null;
+if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
+    $detalleRetoma = quiz_dinamico_sesion_detalle($conn, (int) $sesionActiva['id'], $usuarioId);
+    $textoRetoma = wizard_retoma_texto($detalleRetoma['respuestas'] ?? []);
+    if ($textoRetoma !== '') $retoma = ['sesion_id' => (int) $sesionActiva['id'], 'texto' => $textoRetoma];
+}
 ?>
 <div class="container" style="margin-top: 143px; margin-bottom: 60px; max-width:720px;">
   <?php if ($cambioWizard && !$sesionCompletadaId): ?>
@@ -127,7 +133,7 @@ if ($sesionIdParam) {
   <?php endif; ?>
   <?php if ($esVistaPrevia): ?>
     <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2">
-      <span><strong>Vista previa de administrador.</strong> Puedes probar este Wizard sin publicarlo; esta sesión no aparecerá en historiales ni modificará tu perfil.</span>
+      <span><strong>Vista previa de administrador.</strong> Puedes probar este Wizard sin publicarlo; esta sesión no aparecerá en historiales ni modificará tu perfil, y las propuestas para Mi proceso se simulan. Solo lo que agregues tú a mano con «Agregar…» se guarda en tu Mi proceso.</span>
       <a class="btn btn-sm btn-outline-dark" href="panel/admin/quiz_dinamico_form.php?id=<?= $quizId ?>">Volver a editar</a>
     </div>
   <?php endif; ?>
@@ -160,13 +166,25 @@ if ($sesionIdParam) {
     // El resumen y la importación a Mi proceso se arman en segundo plano
     // (backend/quiz_dinamico_responder.php): mientras, se avisa y se consulta
     // backend/quiz_dinamico_estado.php hasta que termine.
+    $generarResumen = (int) ($quiz['ia_generar_resumen'] ?? 1) === 1;
+    $generarPreguntas = (int) ($quiz['ia_generar_preguntas'] ?? 1) === 1;
+    $mostrarRespuestas = (int) ($quiz['mostrar_respuestas'] ?? 1) === 1;
     $iaEnCurso = (int) ($quiz['ia_activa'] ?? 0) === 1 && !empty($detalle['consentimiento_ia_at'])
         && !in_array(($detalle['ia_estado'] ?? ''), ['completada', 'error', 'no_configurada'], true);
+    $propuestaAcciones = null;
+    if (($detalle['ia_propuesta_estado'] ?? '') === 'pendiente') {
+        $decodificada = json_decode((string) ($detalle['ia_propuesta_json'] ?? ''), true);
+        if (is_array($decodificada) && !empty($decodificada['grupos'])) $propuestaAcciones = $decodificada;
+    }
     ?>
     <?php if ($iaEnCurso): ?>
       <div class="alert alert-warning d-flex align-items-start gap-2" id="pfWzIaEnCurso" data-sesion-id="<?= (int) $sesionCompletadaId ?>">
         <div class="spinner-border spinner-border-sm mt-1 flex-shrink-0" aria-hidden="true"></div>
-        <div><strong>Tus respuestas ya quedaron guardadas.</strong> <span id="pfWzIaEnCursoTxt">Arjuna está preparando tu resumen y los cambios para tu Mi proceso; esto toma unos segundos…</span></div>
+        <?php if ($esVistaPrevia): ?>
+        <div><strong>Prueba terminada.</strong> <span id="pfWzIaEnCursoTxt"><?= $generarResumen ? 'Preparando tu resumen de prueba; esto toma unos segundos…' : 'Revisando qué propondría Arjuna para Mi proceso; esto toma unos segundos…' ?></span> <span class="d-block small">Esta prueba no modificará tu perfil ni aparecerá en el historial del alumno.</span></div>
+        <?php else: ?>
+        <div><strong>Tus respuestas ya quedaron guardadas.</strong> <span id="pfWzIaEnCursoTxt"><?= $generarResumen ? 'Arjuna está preparando tu resumen y los cambios para tu Mi proceso; esto toma unos segundos…' : 'Arjuna está revisando si hay cambios para tu Mi proceso; esto toma unos segundos…' ?></span></div>
+        <?php endif; ?>
       </div>
     <?php endif; ?>
     <?php if ($cambiosSesion): ?>
@@ -178,12 +196,12 @@ if ($sesionIdParam) {
           <?php endforeach; ?>
         </ul>
       </div>
-    <?php elseif (!$esVistaPrevia && ($detalle['ia_estado'] ?? '') === 'completada' && empty($detalle['para_que_guardado']) && !wizard_operacion_propuesta($conn, $detalle)): ?>
+    <?php elseif (!$esVistaPrevia && !$propuestaAcciones && ($detalle['ia_estado'] ?? '') === 'completada' && empty($detalle['para_que_guardado']) && !wizard_operacion_propuesta($conn, $detalle)): ?>
       <div class="alert alert-light border small">
         En tus respuestas no identificamos un cambio concreto para guardar en Mi proceso. Puedes <a href="<?= htmlspecialchars(BASE_URL) ?>/panel/dashboard.php?action=mis_quizzes"<?= $mpDestino ?>>añadirlo tú en Mi proceso</a> o usar «Editar mis respuestas» para precisarlo.
       </div>
     <?php endif; ?>
-    <?php if (($detalle['ia_estado'] ?? '') === 'completada' && !empty($detalle['ia_resumen'])): ?>
+    <?php if ($generarResumen && ($detalle['ia_estado'] ?? '') === 'completada' && !empty($detalle['ia_resumen'])): ?>
       <div class="card border-primary-subtle bg-primary-subtle p-3 mb-4">
         <div class="small text-uppercase fw-semibold text-primary mb-1">Resumen personal</div>
         <p class="mb-0"><?= nl2br(htmlspecialchars((string)$detalle['ia_resumen'])) ?></p>
@@ -213,6 +231,40 @@ if ($sesionIdParam) {
         <div class="small mt-2" data-op-msg aria-live="polite"></div>
       </div>
     <?php endif; ?>
+    <?php if ($propuestaAcciones): ?>
+      <div class="card border-warning p-3 mb-3" id="wzAcciones" data-sesion-id="<?= (int) $sesionCompletadaId ?>" data-preview="<?= $esVistaPrevia ? '1' : '0' ?>">
+        <div class="fw-semibold mb-1"><i class="bi bi-journal-check me-1" aria-hidden="true"></i>¿Agregamos alguna de estas acciones a Mi proceso?</div>
+        <p class="small text-muted mb-2">Elige las que quieras. Puedes corregir el texto antes de guardar.<?= $esVistaPrevia ? ' Vista previa: la simulación no escribe en Mi proceso.' : '' ?></p>
+        <?php foreach ($propuestaAcciones['grupos'] as $grupo): ?>
+          <div class="border rounded p-2 mb-2">
+            <div class="fw-semibold"><?= htmlspecialchars((string) $grupo['cambio']) ?></div>
+            <div class="small text-muted mb-2"><?= htmlspecialchars((string) $grupo['area']) ?> · <?= !empty($grupo['ya_existia']) ? 'Este cambio ya está en Mi proceso' : 'Cambio nuevo' ?></div>
+            <?php foreach ($grupo['acciones'] as $accion): ?>
+              <?php $claveAccion = (int) $grupo['indice'] . '-' . (int) $accion['indice']; ?>
+              <?php if (!empty($accion['ya_existia'])): ?>
+                <div class="d-flex gap-2 align-items-start mb-2">
+                  <input class="form-check-input mt-1" type="checkbox" disabled>
+                  <div>
+                    <div><?= htmlspecialchars((string) $accion['descripcion']) ?></div>
+                    <span class="badge text-bg-light border">Ya tienes esta acción</span>
+                  </div>
+                </div>
+              <?php else: ?>
+                <label class="d-flex gap-2 align-items-start mb-2">
+                  <input class="form-check-input mt-1" type="checkbox" checked data-accion-check data-grupo="<?= (int) $grupo['indice'] ?>" data-accion="<?= (int) $accion['indice'] ?>">
+                  <input class="form-control form-control-sm" type="text" maxlength="700" data-accion-texto="<?= htmlspecialchars($claveAccion) ?>" value="<?= htmlspecialchars((string) $accion['descripcion'], ENT_QUOTES) ?>">
+                </label>
+              <?php endif; ?>
+            <?php endforeach; ?>
+          </div>
+        <?php endforeach; ?>
+        <div class="d-flex flex-wrap gap-2">
+          <button type="button" class="btn btn-sm btn-primary" style="background:#f7931e;border-color:#f7931e;" data-op="confirmar">Agregar acciones seleccionadas</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-op="descartar">Continuar sin guardar</button>
+        </div>
+        <div class="small mt-2" data-op-msg aria-live="polite"></div>
+      </div>
+    <?php endif; ?>
     <?php if ($siguienteCadena && !$embebido): ?>
       <div class="alert alert-light border d-flex flex-wrap justify-content-between align-items-center gap-2">
         <span>Siguiente punto de esta cadena: <strong>Lección <?= (int) $siguienteCadena['numero'] ?> · <?= htmlspecialchars($siguienteCadena['leccion_titulo']) ?></strong> <span class="badge text-bg-light border fw-normal">Wizard ID <?= (int) $siguienteCadena['quiz_id'] ?></span></span>
@@ -221,23 +273,33 @@ if ($sesionIdParam) {
     <?php elseif ($siguienteCadena): ?>
       <p class="small text-muted">Siguiente punto de esta cadena: Lección <?= (int) $siguienteCadena['numero'] ?> · <?= htmlspecialchars($siguienteCadena['leccion_titulo']) ?>. Lo encuentras en Mis Wizards.</p>
     <?php endif; ?>
-    <p class="text-muted">Tus respuestas guardadas:</p>
+    <?php if ($mostrarRespuestas): ?>
+    <p class="text-muted"><?= $esVistaPrevia ? 'Tus respuestas de esta prueba:' : 'Tus respuestas guardadas:' ?></p>
     <div class="list-group mb-4">
-      <?php foreach ($detalle['respuestas'] as $r): ?>
+      <?php $respuestasVisibles = 0; foreach ($detalle['respuestas'] as $r):
+        $omitidaFila = (int) ($r['omitida'] ?? 0) === 1;
+        $respuestaVisible = $omitidaFila ? '' : trim((string) (($r['texto_respuesta'] ?? '') ?: ($r['opcion_texto'] ?? '')));
+        if (!$omitidaFila && $respuestaVisible === '') continue;
+        $respuestasVisibles++;
+      ?>
         <div class="list-group-item">
-          <div class="fw-semibold"><?= htmlspecialchars($r['pregunta_enunciado']) ?></div>
-          <?php $respuestaVisible = $r['texto_respuesta'] ?: ($r['opcion_texto'] ?? ''); ?>
+          <div class="fw-semibold"><?= nl2br(htmlspecialchars(str_replace('**', '', (string) $r['pregunta_enunciado']))) ?></div>
+          <?php if ($omitidaFila): ?>
+          <div class="text-muted">Omitida</div>
+          <?php else: ?>
           <div class="text-muted"><?= htmlspecialchars($respuestaVisible) ?></div>
           <?php if (!empty($r['texto_reformulado']) && $r['texto_reformulado'] !== $respuestaVisible): ?>
             <div class="small mt-2"><span class="badge text-bg-light border me-1">Clarificada por IA</span><?= htmlspecialchars($r['texto_reformulado']) ?></div>
           <?php endif; ?>
+          <?php endif; ?>
         </div>
       <?php endforeach; ?>
-      <?php if (!$detalle['respuestas']): ?>
+      <?php if (!$respuestasVisibles): ?>
         <div class="list-group-item text-muted">Esta sesión no tiene respuestas registradas.</div>
       <?php endif; ?>
     </div>
-    <?php $preguntasIa = json_decode((string)($detalle['ia_preguntas_json'] ?? '[]'), true) ?: []; ?>
+    <?php endif; ?>
+    <?php $preguntasIa = $generarPreguntas ? (json_decode((string)($detalle['ia_preguntas_json'] ?? '[]'), true) ?: []) : []; ?>
     <?php if ($preguntasIa): ?>
       <div class="card border-0 shadow-sm p-3 mb-4">
         <h2 class="h6">Preguntas para seguir avanzando</h2>
@@ -251,7 +313,11 @@ if ($sesionIdParam) {
       <a href="?action=quiz_dinamico&id=<?= $quizId ?><?= $esVistaPrevia?'&preview=1':'' ?><?= $cambioId ? '&amp;cambio=' . $cambioId : '' ?>" id="btnHacerDeNuevo" class="btn btn-outline-primary"><?= $esVistaPrevia?'Probar de nuevo':'Hacerlo de nuevo (en blanco)' ?></a>
       <?php if (!$esVistaPrevia): ?><a href="<?= htmlspecialchars(BASE_URL) ?>/panel/dashboard.php?action=mis_quizzes&amp;sesion=<?= $sesionCompletadaId ?>" class="btn btn-outline-secondary"<?= $embebido ? ' target="_blank" rel="noopener"' : '' ?>>Ver esta sesión en Mis Wizards</a><?php endif; ?>
     </div>
+    <?php if ($esVistaPrevia): ?>
+    <p class="small text-muted mt-2 mb-0">«Editar mis respuestas» abre esta prueba con lo que ya contestaste para que cambies solo lo que quieras. Esta prueba no modificará tu perfil ni aparecerá en el historial del alumno.</p>
+    <?php else: ?>
     <p class="small text-muted mt-2 mb-0">«Editar mis respuestas» abre el Wizard con lo que ya contestaste para que cambies solo lo que quieras. Tus respuestas anteriores se conservan en tu historial.</p>
+    <?php endif; ?>
 
   <?php elseif (!$sesionActiva): ?>
     <h1 class="h4 mb-2"><?= htmlspecialchars($quiz['titulo']) ?></h1>
@@ -312,12 +378,21 @@ if ($sesionIdParam) {
   .pf-wz-foco { position: sticky; top: 80px; z-index: 5; }
   .pf-wz-foco .alert { box-shadow: 0 5px 18px rgba(0,0,0,.08); overflow-wrap: anywhere; }
 </style>
-<script src="assets/quiz_voz.js?v=4"></script>
+<script src="assets/quiz_voz.js?v=5"></script>
 <script>
 (function(){
   const CSRF_TOKEN = <?= json_encode(csrf_token()) ?>;
   const VOZ_DISPONIBLE = <?= wizard_voz_realtime_disponible() ? 'true' : 'false' ?>;
+  const PRESENTACION = <?= json_encode((string) ($quiz['presentacion'] ?? 'formulario')) ?>;
+  const IA_ACTIVA = <?= (int) ($quiz['ia_activa'] ?? 0) === 1 ? 'true' : 'false' ?>;
+  const RETOMA = <?= json_encode($retoma, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
   let vozActiva = null;
+  let narracionCola = [];
+  let narracionIndice = 0;
+  let narracionTimer = null;
+  let narracionEscuchada = false;
+  let narracionReiniciar = false;
+  let avisoRetoma = '';
   const QUIZ_ID = <?= (int) $quizId ?>;
   const QUIZ_TITULO = <?= json_encode((string) ($quiz['titulo'] ?? '')) ?>;
   let progresoBloque = { bloque: null, total: null };
@@ -524,6 +599,37 @@ if ($sesionIdParam) {
     } catch (e) { msg.textContent = 'Error de red. Intenta de nuevo.'; caja.querySelectorAll('[data-op]').forEach(x => x.disabled = false); }
   }));
 
+  document.querySelectorAll('#wzAcciones [data-op]').forEach(b => b.addEventListener('click', async () => {
+    const caja = document.getElementById('wzAcciones');
+    const msg = caja.querySelector('[data-op-msg]');
+    const seleccion = [];
+    if (b.dataset.op === 'confirmar') {
+      caja.querySelectorAll('[data-accion-check]:checked').forEach(chk => {
+        const campo = caja.querySelector('[data-accion-texto="' + chk.dataset.grupo + '-' + chk.dataset.accion + '"]');
+        seleccion.push({ grupo: Number(chk.dataset.grupo), accion: Number(chk.dataset.accion), descripcion: campo ? campo.value : '' });
+      });
+      if (!seleccion.length) {
+        msg.textContent = 'Elige al menos una acción nueva.';
+        msg.className = 'small mt-2 text-danger';
+        return;
+      }
+    }
+    caja.querySelectorAll('button,[data-accion-check],input').forEach(x => x.disabled = true);
+    try {
+      const res = await fetch('backend/wizard_acciones_confirmar.php', { method: 'POST', credentials: 'same-origin',
+        body: new URLSearchParams({ sesion_id: caja.dataset.sesionId, decision: b.dataset.op, seleccion: JSON.stringify(seleccion), csrf_token: CSRF_TOKEN }) });
+      const datos = await res.json();
+      msg.textContent = datos.message || '';
+      msg.className = 'small mt-2 ' + (datos.success ? 'text-success' : 'text-danger');
+      if (datos.success) setTimeout(() => location.reload(), 700);
+      else caja.querySelectorAll('button,[data-accion-check],input').forEach(x => x.disabled = false);
+    } catch (e) {
+      msg.textContent = 'Error de red. Intenta de nuevo.';
+      msg.className = 'small mt-2 text-danger';
+      caja.querySelectorAll('button,[data-accion-check],input').forEach(x => x.disabled = false);
+    }
+  }));
+
   async function cargarPregunta(sesionId, preguntaId){
     try {
       const res = await fetch('backend/quiz_dinamico_pregunta.php?sesion_id=' + sesionId + '&pregunta_id=' + preguntaId);
@@ -689,6 +795,60 @@ if ($sesionIdParam) {
     return h;
   }
 
+  // Tarjeta comparativa: perspectivas lado a lado (una debajo de otra en el celular).
+  function montarTarjeta(sesionId, preguntaId){
+    const caja = document.getElementById('wzTarjeta');
+    if (!caja) return;
+    const enviar = datos => fetch('backend/quiz_dinamico_tarjeta.php', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(Object.assign({ sesion_id: sesionId, pregunta_id: preguntaId, csrf_token: CSRF_TOKEN }, datos)),
+    }).then(r => r.json());
+    const valorHtml = (v, p, c) => {
+      const editar = '<button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline wz-tarjeta-editar" data-p="' + p + '" data-c="' + c + '">' + (v.tipo === 'vacio' ? 'Agregar' : 'Corregir') + '</button>';
+      if (v.tipo === 'cita') return '<span>«' + escapeHtml(v.texto) + '»</span> <span class="badge text-bg-light border fw-normal">Tus palabras</span>';
+      if (v.tipo === 'interpretacion') return '<span class="fst-italic">' + escapeHtml(v.texto) + '</span> <span class="badge text-bg-warning fw-normal">Interpretación de Arjuna</span>' + editar;
+      if (v.tipo === 'corregido') return '<span>' + escapeHtml(v.texto) + '</span> <span class="badge text-bg-success fw-normal">Corregido por ti</span>' + editar;
+      return '<span class="text-muted">Sin información todavía</span>' + editar;
+    };
+    const pintar = t => {
+      const n = (t.perspectivas || []).length;
+      let h = '<div class="d-flex align-items-center gap-2 mb-2"><i class="bi bi-layout-split" aria-hidden="true"></i><strong>Tus perspectivas, lado a lado</strong></div>';
+      h += '<div class="row row-cols-1 ' + (n >= 3 ? 'row-cols-lg-3' : 'row-cols-md-2') + ' g-2">';
+      (t.perspectivas || []).forEach((per, p) => {
+        h += '<div class="col"><div class="border rounded p-2 h-100 bg-body"><div class="fw-semibold mb-2">' + escapeHtml(per.titulo) + '</div>';
+        (t.campos || []).forEach((campo, c) => {
+          const v = (per.valores || [])[c] || { tipo: 'vacio', texto: '' };
+          h += '<div class="mb-2 wz-tarjeta-valor" data-p="' + p + '" data-c="' + c + '"><div class="small text-muted">' + escapeHtml(campo) + '</div><div>' + valorHtml(v, p, c) + '</div></div>';
+        });
+        h += '</div></div>';
+      });
+      h += '</div><div class="small text-muted mt-2">«Tus palabras» son citas de lo que escribiste. Lo marcado como interpretación lo resumió Arjuna: corrígelo si no es exacto.</div>';
+      caja.innerHTML = h;
+    };
+    caja.addEventListener('click', ev => {
+      const btn = ev.target.closest('.wz-tarjeta-editar');
+      if (!btn) return;
+      const celda = caja.querySelector('.wz-tarjeta-valor[data-p="' + btn.dataset.p + '"][data-c="' + btn.dataset.c + '"] > div:last-child');
+      const actual = celda.querySelector('span')?.textContent.replace(/^«|»$/g, '') || '';
+      celda.innerHTML = '<textarea class="form-control form-control-sm mb-1" rows="2" maxlength="300"></textarea><div class="d-flex gap-2"><button type="button" class="btn btn-sm btn-primary wz-tarjeta-guardar">Guardar</button><button type="button" class="btn btn-sm btn-outline-secondary wz-tarjeta-cancelar">Cancelar</button></div><div class="small text-danger d-none"></div>';
+      const area = celda.querySelector('textarea');
+      area.value = btn.textContent === 'Agregar' ? '' : actual;
+      area.focus();
+      celda.querySelector('.wz-tarjeta-cancelar').onclick = () => cargar();
+      celda.querySelector('.wz-tarjeta-guardar').onclick = ev2 => {
+        ev2.target.disabled = true;
+        enviar({ operacion: 'corregir', perspectiva: btn.dataset.p, campo: btn.dataset.c, texto: area.value })
+          .then(d => { if (!d.success) throw new Error(d.message || ''); pintar(d.tarjeta); })
+          .catch(err => { const e = celda.querySelector('.text-danger'); e.textContent = err.message || 'No se pudo guardar. Revisa tu conexión.'; e.classList.remove('d-none'); ev2.target.disabled = false; });
+      };
+    });
+    const cargar = () => enviar({ operacion: 'obtener' })
+      .then(d => { if (!d.success) throw new Error(d.message || ''); pintar(d.tarjeta); })
+      .catch(err => { caja.innerHTML = '<div class="small text-danger">' + escapeHtml(err.message || 'No se pudo preparar la tarjeta comparativa.') + ' <button type="button" class="btn btn-link btn-sm p-0 align-baseline" id="wzTarjetaReintentar">Reintentar</button></div>'; document.getElementById('wzTarjetaReintentar').onclick = cargar; });
+    cargar();
+  }
+
   function montarSelectorAcciones(sesionId){
     const sel = document.getElementById('wzSelAccion');
     if (!sel) return;
@@ -791,6 +951,37 @@ if ($sesionIdParam) {
   }
   window.pfWzAjustarFoco = ajustarFocoCambio;
 
+  function detenerNarracion() {
+    if (narracionTimer) clearTimeout(narracionTimer);
+    narracionTimer = null;
+    audioNarracion.onended = null;
+    audioNarracion.pause();
+    try { audioNarracion.currentTime = 0; } catch (e) {}
+  }
+
+  async function reproducirNarracion() {
+    const seg = narracionCola[narracionIndice];
+    const estadoNarracion = document.getElementById('wzEstadoNarracion');
+    if (!seg) {
+      if (estadoNarracion) estadoNarracion.textContent = 'Narración terminada';
+      return;
+    }
+    narracionEscuchada = true;
+    audioNarracion.src = seg.url;
+    audioNarracion.onended = () => {
+      const pausa = Number(seg.pausa_despues || 0);
+      narracionIndice += 1;
+      if (pausa > 0 && narracionCola[narracionIndice]) {
+        if (estadoNarracion) estadoNarracion.textContent = 'Pausa…';
+        narracionTimer = setTimeout(() => { narracionTimer = null; reproducirNarracion(); }, pausa * 1000);
+      } else {
+        reproducirNarracion();
+      }
+    };
+    if (estadoNarracion) estadoNarracion.textContent = 'Narrando…';
+    await audioNarracion.play();
+  }
+
   function pintarPregunta(sesionId, pregunta, puedeRegresar){
     // Pregunta de opciones sin opciones (mal configurada): se responde con texto
     // para no dejar a la persona sin cómo avanzar (el servidor hace lo mismo).
@@ -798,22 +989,46 @@ if ($sesionIdParam) {
       pregunta.tipo = 'texto_corto';
       pregunta.comoTexto = true;
     }
+    if (pregunta.solo_informativa) {
+      pregunta.tipo = 'texto_corto';
+      pregunta.comoTexto = false;
+    }
     // Pregunta de opciones cuyas opciones son los cambios de la persona (sin
     // opciones propias + menú de cambios): el desplegable ES la respuesta, dentro
     // de la pregunta, en vez de mostrar el menú y además un campo de texto.
     const preguntaDeCambio = Boolean(pregunta.comoTexto && Array.isArray(pregunta.cambios));
     // Igual con el menú de acciones: la acción elegida es la respuesta.
     const preguntaDeAccion = Boolean(pregunta.comoTexto && !preguntaDeCambio && Array.isArray(pregunta.acciones));
-    audioNarracion.pause();
-    const tieneTexto = !preguntaDeCambio && !preguntaDeAccion && (pregunta.tipo === 'texto_libre' || pregunta.tipo === 'texto_corto');
+    detenerNarracion();
+    narracionCola = [];
+    narracionIndice = 0;
+    narracionEscuchada = false;
+    narracionCargadaPara = null;
+    narracionReiniciar = false;
+    const tieneTexto = !pregunta.solo_informativa && !preguntaDeCambio && !preguntaDeAccion && (pregunta.tipo === 'texto_libre' || pregunta.tipo === 'texto_corto');
     const bloqueTxt = progresoBloque.bloque && progresoBloque.total
       ? 'Bloque ' + Math.min(progresoBloque.bloque, progresoBloque.total) + ' de ' + progresoBloque.total + (progresoBloque.extra ? ' · pregunta extra' : '')
       : '';
-    let html = '<div class="pf-wz-foco mb-3' + (pregunta.cambio_actual ? '' : ' d-none') + '" id="wzFocoCambio">' + htmlFocoCambio(pregunta.cambio_actual) + '</div>' +
+    let html = '';
+    if (PRESENTACION !== 'formulario' && Array.isArray(pregunta.historial) && pregunta.historial.length) {
+      html += '<div class="d-grid gap-2 mb-3" id="wzChat">';
+      pregunta.historial.forEach(turno => {
+        const propio = turno.rol === 'tu';
+        html += '<div class="rounded-3 p-2 small" style="max-width:92%;' + (propio ? 'margin-left:auto;background:#fff4e5' : 'background:#f4f6f8') + '"><div class="fw-semibold">' + (propio ? 'Tú' : 'Arjuna') + '</div>' + escapeHtml(turno.texto) + '</div>';
+      });
+      html += '</div>';
+    }
+    if (avisoRetoma) {
+      html += '<div class="alert alert-light border small">' + escapeHtml(avisoRetoma) + '</div>';
+      avisoRetoma = '';
+    }
+    html += '<div class="pf-wz-foco mb-3' + (pregunta.cambio_actual ? '' : ' d-none') + '" id="wzFocoCambio">' + htmlFocoCambio(pregunta.cambio_actual) + '</div>' +
       '<div class="card border-0 shadow-sm p-3 mb-3 pf-wz-cabecera">' +
       '<div class="fw-semibold mb-2">Asistente Arjuna para ' + escapeHtml(QUIZ_TITULO) + '</div>' +
       '<div class="d-flex align-items-center gap-3">' +
         '<button type="button" class="btn btn-warning rounded-circle pf-wz-play" id="btnWzPlay" style="width:52px;height:52px"' + (pregunta.narrar ? '' : ' disabled') + ' aria-label="Reproducir narración"><i class="bi bi-play-fill"></i></button>' +
+        '<button type="button" class="btn btn-outline-secondary btn-sm" id="btnWzRepetir"' + (pregunta.narrar ? '' : ' disabled') + '>Repetir</button>' +
+        '<button type="button" class="btn btn-outline-secondary btn-sm" id="btnWzDetener"' + (pregunta.narrar ? '' : ' disabled') + '>Detener</button>' +
         '<div class="flex-grow-1 small fw-semibold" id="wzEstadoNarracion">' + (pregunta.narrar ? 'Narración en pausa' : 'Esta pregunta no tiene narración') + '</div>' +
         '<div class="small text-muted">' + escapeHtml(bloqueTxt) + '</div>' +
       '</div>' +
@@ -838,10 +1053,13 @@ if ($sesionIdParam) {
     }
     const selectorAccionesHtml = Array.isArray(pregunta.acciones) ? htmlSelectorAcciones(pregunta.acciones, preguntaDeAccion) : '';
     if (selectorAccionesHtml && !preguntaDeAccion) html += '<div class="card border-0 shadow-sm p-3 mb-3 pf-wz-mis-acciones">' + selectorAccionesHtml + '</div>';
+    if (pregunta.comparar) html += '<div class="card border-0 shadow-sm p-3 mb-3 pf-wz-tarjeta" id="wzTarjeta" aria-live="polite"><div class="d-flex align-items-center gap-2 text-muted small"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Arjuna está juntando tus respuestas para compararlas…</div></div>';
     html += '<div class="card border-0 shadow-sm p-3 mb-3">';
-    if (pregunta.orientacion) html += '<div class="alert alert-light border mb-3 pf-quiz-orientacion"><i class="bi bi-compass me-1"></i>' + escapeHtml(pregunta.orientacion) + '</div>';
-    html += '<h2 class="h5 mb-3">' + escapeHtml(pregunta.enunciado) + '</h2>';
-    if (pregunta.ayuda) html += '<p class="text-muted">' + escapeHtml(pregunta.ayuda) + '</p>';
+    if (pregunta.orientacion) html += '<div class="alert alert-light border mb-3 pf-quiz-orientacion"><i class="bi bi-compass me-1"></i>' + formatoTexto(pregunta.orientacion) + '</div>';
+    // Un texto largo (enseñanza, instrucción) se lee como párrafo, no como título.
+    if (String(pregunta.enunciado || '').length > 280) html += '<div class="mb-3 lh-base fs-6">' + formatoTexto(pregunta.enunciado) + '</div>';
+    else html += '<h2 class="h5 mb-3">' + formatoTexto(pregunta.enunciado) + '</h2>';
+    if (pregunta.ayuda) html += '<p class="text-muted">' + formatoTexto(pregunta.ayuda) + '</p>';
     if (pregunta.tipo === 'texto_libre') {
       html += '<textarea class="form-control mb-3" id="respuestaTexto" rows="4"' + (pregunta.valor_inicial != null ? ' maxlength="2000"' : '') + '></textarea>';
       html += '<button class="btn btn-primary" id="btnResponder" style="background:#f7931e;border-color:#f7931e;">Continuar</button>';
@@ -852,8 +1070,8 @@ if ($sesionIdParam) {
       html += '<div class="mb-3 pf-wz-mis-acciones">' + selectorAccionesHtml + '</div><input type="hidden" id="respuestaTexto">';
       html += '<button class="btn btn-primary" id="btnResponder" style="background:#f7931e;border-color:#f7931e;">Continuar</button>';
     } else if (pregunta.tipo === 'texto_corto') {
-      html += '<input class="form-control mb-3" id="respuestaTexto" type="text" autocomplete="off"' + (pregunta.valor_inicial != null ? ' maxlength="2000"' : '') + '>';
-      html += '<button class="btn btn-primary" id="btnResponder" style="background:#f7931e;border-color:#f7931e;">Continuar</button>';
+      if (!pregunta.solo_informativa) html += '<input class="form-control mb-3" id="respuestaTexto" type="text" autocomplete="off"' + (pregunta.valor_inicial != null ? ' maxlength="2000"' : '') + '>';
+      html += '<button class="btn btn-primary" id="btnResponder" style="background:#f7931e;border-color:#f7931e;">' + (pregunta.solo_informativa ? 'Continuar' : 'Continuar') + '</button>';
     } else if (pregunta.tipo === 'numero') {
       html += '<input class="form-control mb-3" id="respuestaTexto" type="number" step="any" inputmode="decimal">';
       html += '<button class="btn btn-primary" id="btnResponder" style="background:#f7931e;border-color:#f7931e;">Continuar</button>';
@@ -881,12 +1099,20 @@ if ($sesionIdParam) {
       html += '<div class="mt-3"><button type="button" class="btn btn-link text-muted px-0" id="btnRegresarPregunta">← Regresar</button></div>';
     }
     html += '</div>';
+    if (PRESENTACION === 'conversacion' || PRESENTACION === 'hibrida') {
+      html += '<div class="card border-0 shadow-sm p-3 mb-3" id="wzAclarar">' +
+        '<label class="form-label small fw-semibold" for="wzDuda">Preguntar a Arjuna sin avanzar</label>' +
+        '<div class="input-group"><input class="form-control" id="wzDuda" maxlength="500" autocomplete="off" placeholder="Por ejemplo: ¿qué alternativas ves tú?">' +
+        '<button type="button" class="btn btn-outline-secondary" id="btnWzAclarar">Aclarar</button></div>' +
+        '<div class="mt-2 d-grid gap-2" id="wzAclaraciones"></div></div>';
+    }
     if (VOZ_DISPONIBLE && tieneTexto) {
       html += '<div class="mt-2"><button type="button" class="btn btn-outline-primary" id="btnRespuestaVoz"><i class="bi bi-mic"></i> Responder hablando</button></div>';
     }
     contenedorEnCurso.innerHTML = html;
     montarSelectorCambiosPregunta(sesionId);
     montarSelectorAcciones(sesionId);
+    if (pregunta.comparar) montarTarjeta(sesionId, pregunta.id);
     precargarRespuesta(pregunta);
     if (preguntaDeAccion) {
       const campo = document.getElementById('respuestaTexto');
@@ -908,11 +1134,10 @@ if ($sesionIdParam) {
 
     const btnPlay = document.getElementById('btnWzPlay');
     const estadoNarracion = document.getElementById('wzEstadoNarracion');
-    btnPlay?.addEventListener('click', async () => {
-      if (!audioNarracion.paused && narracionCargadaPara === pregunta.id) { audioNarracion.pause(); return; }
-      if (narracionCargadaPara === pregunta.id && audioNarracion.src) { audioNarracion.play(); return; }
-      btnPlay.disabled = true;
-      estadoNarracion.textContent = 'Preparando la narración…';
+    async function asegurarColaNarracion() {
+      if (narracionCargadaPara === pregunta.id && narracionCola.length) return true;
+      if (btnPlay) btnPlay.disabled = true;
+      if (estadoNarracion) estadoNarracion.textContent = 'Preparando la narración…';
       try {
         const res = await fetch('backend/quiz_dinamico_narracion.php', {
           method: 'POST',
@@ -921,41 +1146,87 @@ if ($sesionIdParam) {
         });
         const datos = await res.json();
         if (!datos.success) throw new Error(datos.message || 'No se pudo preparar la narración.');
-        audioNarracion.src = datos.url;
+        const segmentos = Array.isArray(datos.segmentos) && datos.segmentos.length
+          ? datos.segmentos
+          : (datos.url ? [{ url: datos.url, pausa_despues: 0 }] : []);
+        if (!segmentos.length || !segmentos[0].url) throw new Error('No se pudo preparar la narración.');
+        narracionCola = segmentos;
         narracionCargadaPara = pregunta.id;
-        await audioNarracion.play();
+        return true;
       } catch (e) {
-        estadoNarracion.textContent = e.message || 'No se pudo reproducir la narración.';
+        if (estadoNarracion) estadoNarracion.textContent = e.message || 'No se pudo reproducir la narración.';
+        return false;
       } finally {
-        btnPlay.disabled = false;
+        if (btnPlay) btnPlay.disabled = false;
       }
-    });
-    audioNarracion.onplay = () => { estadoNarracion.textContent = 'Narrando…'; };
-    audioNarracion.onpause = () => { if (narracionCargadaPara === pregunta.id && !audioNarracion.ended) estadoNarracion.textContent = 'Narración en pausa'; };
-    audioNarracion.onended = () => { estadoNarracion.textContent = 'Narración terminada'; };
-
-    document.getElementById('btnWzVerTexto')?.addEventListener('click', () => document.getElementById('wzTextoCompleto').classList.toggle('d-none'));
-    document.getElementById('btnWzSalir')?.addEventListener('click', () => {
-      audioNarracion.pause();
-      if (vozActiva) vozActiva.cerrar();
-      // Las respuestas ya se guardaron una por una al tocar «Continuar»;
-      // salir solo navega. Antes era irA('?action=mis_quizzes'), relativo: desde
-      // index.php caía en index.php?action=mis_quizzes (no existe) y mostraba un
-      // código de error (E-261212-98C5). Dentro de una lección solo se cierra el panel.
-      if (ES_EMBEBIDO) {
-        document.getElementById('pfWizardCerrar')?.click();
-        const tarjeta = document.getElementById('pfWizardTarjeta');
-        if (tarjeta) {
-          if (!document.getElementById('pfWizardGuardado')) {
-            tarjeta.insertAdjacentHTML('afterbegin', '<div class="alert alert-success small py-2 mb-2" id="pfWizardGuardado" role="status"><i class="bi bi-check2-circle" aria-hidden="true"></i> Tu avance en el Wizard quedó guardado. Toca «Comenzar →» cuando quieras continuar donde te quedaste.</div>');
-          }
-          tarjeta.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
+    }
+    btnPlay?.addEventListener('click', async () => {
+      if (!pregunta.narrar) return;
+      const enCurso = narracionCargadaPara === pregunta.id && ((!audioNarracion.paused && !audioNarracion.ended) || narracionTimer);
+      if (enCurso) {
+        if (narracionTimer) { clearTimeout(narracionTimer); narracionTimer = null; }
+        audioNarracion.pause();
+        if (estadoNarracion) estadoNarracion.textContent = 'Narración en pausa';
         return;
       }
-      const volver = urlVolver();
-      if (volver) { location.href = volver; return; }
-      location.href = <?= json_encode(BASE_URL . '/panel/dashboard.php?action=mis_quizzes&wizard=guardado', JSON_HEX_TAG | JSON_HEX_AMP) ?> + (CAMBIO_ID ? '&cambio=' + CAMBIO_ID : '');
+      if (!(await asegurarColaNarracion())) return;
+      if (!narracionReiniciar && audioNarracion.src && audioNarracion.paused && !audioNarracion.ended) {
+        narracionEscuchada = true;
+        if (estadoNarracion) estadoNarracion.textContent = 'Narrando…';
+        await audioNarracion.play();
+        return;
+      }
+      narracionReiniciar = false;
+      await reproducirNarracion();
+    });
+    document.getElementById('btnWzRepetir')?.addEventListener('click', async () => {
+      if (!pregunta.narrar) return;
+      detenerNarracion();
+      narracionIndice = 0;
+      narracionReiniciar = false;
+      if (!(await asegurarColaNarracion())) return;
+      await reproducirNarracion();
+    });
+    document.getElementById('btnWzDetener')?.addEventListener('click', () => {
+      detenerNarracion();
+      narracionIndice = 0;
+      narracionReiniciar = true;
+      if (estadoNarracion) estadoNarracion.textContent = pregunta.narrar ? 'Narración en pausa' : 'Esta pregunta no tiene narración';
+    });
+    audioNarracion.onplay = () => { if (estadoNarracion && narracionCargadaPara === pregunta.id) estadoNarracion.textContent = 'Narrando…'; };
+    audioNarracion.onpause = () => {
+      if (narracionCargadaPara === pregunta.id && !audioNarracion.ended && !narracionTimer && estadoNarracion) estadoNarracion.textContent = 'Narración en pausa';
+    };
+
+    document.getElementById('btnWzVerTexto')?.addEventListener('click', () => document.getElementById('wzTextoCompleto').classList.toggle('d-none'));
+    document.getElementById('btnWzSalir')?.addEventListener('click', () => { marcarYSalir(sesionId); });
+    document.getElementById('btnWzAclarar')?.addEventListener('click', async () => {
+      const campo = document.getElementById('wzDuda');
+      const duda = (campo?.value || '').trim();
+      if (!duda) { campo?.focus(); return; }
+      const btn = document.getElementById('btnWzAclarar');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch('backend/wizard_aclaracion.php', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ sesion_id: sesionId, duda: duda, csrf_token: CSRF_TOKEN }),
+        });
+        const datos = await res.json();
+        const caja = document.getElementById('wzAclaraciones');
+        if (caja) {
+          const burbuja = document.createElement('div');
+          burbuja.className = 'rounded-3 p-2 small';
+          burbuja.style.background = '#f4f6f8';
+          burbuja.innerHTML = '<div class="fw-semibold">Arjuna</div>' + escapeHtml(datos.success ? (datos.respuesta || '') : (datos.message || 'No pude aclararlo ahora. Puedes responder la pregunta.'));
+          caja.appendChild(burbuja);
+        }
+        if (datos.success && campo) campo.value = '';
+      } catch (e) {
+        alert('No pude aclararlo ahora. Puedes responder la pregunta.');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     });
     document.getElementById('btnWzPreguntar')?.addEventListener('click', () => document.getElementById('btnRespuestaVoz')?.click());
 
@@ -963,6 +1234,8 @@ if ($sesionIdParam) {
     if (btnVoz) {
       btnVoz.addEventListener('click', function () {
         if (vozActiva) return;
+        if (narracionTimer) { clearTimeout(narracionTimer); narracionTimer = null; }
+        if (!audioNarracion.paused) audioNarracion.pause();
         btnVoz.disabled = true;
         const contenedorVoz = document.createElement('div');
         contenedorVoz.className = 'mt-3';
@@ -984,6 +1257,7 @@ if ($sesionIdParam) {
           sesionId: sesionId,
           preguntaId: pregunta.id,
           csrf: CSRF_TOKEN,
+          yaNarrada: narracionEscuchada,
           alCerrar: function () { vozActiva = null; if (btnVoz.isConnected) btnVoz.disabled = false; },
           alConfirmar: function (resumen) { vozActiva = null; enviarRespuesta(sesionId, pregunta.id, null, resumen, []); }
         });
@@ -1007,8 +1281,20 @@ if ($sesionIdParam) {
           document.getElementById('wzSelAccion')?.focus();
           return;
         }
-        if (vozActiva) vozActiva.cerrar(); enviarRespuesta(sesionId, pregunta.id, null, document.getElementById('respuestaTexto').value, []);
+        if (vozActiva) vozActiva.cerrar();
+        const escrito = pregunta.solo_informativa ? '' : (document.getElementById('respuestaTexto')?.value || '');
+        enviarRespuesta(sesionId, pregunta.id, null, escrito, []);
       };
+      if (pregunta.permite_omitir && tieneTexto) {
+        if (pregunta.es_ultima) btnResponder.textContent = 'Conservar mi reflexión';
+        const pasar = document.createElement('button');
+        pasar.type = 'button';
+        pasar.className = 'btn btn-outline-secondary ms-2';
+        pasar.id = 'btnOmitir';
+        pasar.textContent = pregunta.es_ultima ? 'Terminar sin añadir nada' : 'Pasar';
+        pasar.onclick = () => { if (vozActiva) vozActiva.cerrar(); enviarRespuesta(sesionId, pregunta.id, null, '', [], '', true); };
+        btnResponder.after(pasar);
+      }
     }
     document.getElementById('btnResponderLista')?.addEventListener('click', () => {
       enviarRespuesta(sesionId, pregunta.id, document.getElementById('respuestaLista').value, null, []);
@@ -1043,7 +1329,95 @@ if ($sesionIdParam) {
     }
   }
 
-  async function enviarRespuesta(sesionId, preguntaId, opcionId, texto, opcionIds = [], confirmado = ''){
+  async function marcarYSalir(sesionId) {
+    detenerNarracion();
+    if (vozActiva) vozActiva.cerrar();
+    try {
+      await fetch('backend/quiz_dinamico_retoma.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ sesion_id: String(sesionId), accion: 'marcar', csrf_token: CSRF_TOKEN }),
+      });
+    } catch (e) {}
+    if (ES_EMBEBIDO) {
+      document.getElementById('pfWizardCerrar')?.click();
+      const tarjeta = document.getElementById('pfWizardTarjeta');
+      if (tarjeta) {
+        if (!document.getElementById('pfWizardGuardado')) {
+          tarjeta.insertAdjacentHTML('afterbegin', '<div class="alert alert-success small py-2 mb-2" id="pfWizardGuardado" role="status"><i class="bi bi-check2-circle" aria-hidden="true"></i> Tu avance en el Wizard quedó guardado. Toca «Comenzar →» cuando quieras continuar donde te quedaste.</div>');
+        }
+        tarjeta.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      return;
+    }
+    const volver = urlVolver();
+    if (volver) { location.href = volver; return; }
+    location.href = <?= json_encode(BASE_URL . '/panel/dashboard.php?action=mis_quizzes&wizard=guardado', JSON_HEX_TAG | JSON_HEX_AMP) ?> + (CAMBIO_ID ? '&cambio=' + CAMBIO_ID : '');
+  }
+
+  function tarjetaPausa(mensaje, alContinuar) {
+    document.getElementById('wzPausa')?.remove();
+    const card = document.createElement('div');
+    card.id = 'wzPausa';
+    card.className = 'card border-0 shadow-sm p-3 mt-3';
+    card.innerHTML = '<div class="rounded-3 p-2 small mb-3" style="background:#f4f6f8"><div class="fw-semibold">Arjuna</div>' + escapeHtml(mensaje) + '</div>'
+      + '<div class="d-flex flex-wrap gap-2"><button type="button" class="btn btn-outline-dark" id="btnPausaSalir">Salir y guardar</button>'
+      + '<button type="button" class="btn btn-primary" id="btnPausaSeguir" style="background:#f7931e;border-color:#f7931e;">Continuar explorando</button></div>';
+    contenedorEnCurso.appendChild(card);
+    card.querySelector('#btnPausaSalir').onclick = () => marcarYSalir(contenedorEnCurso.dataset.sesionId);
+    card.querySelector('#btnPausaSeguir').onclick = () => { card.remove(); alContinuar(); };
+  }
+
+  function tarjetaConfirmacion(sesionId, conf) {
+    document.getElementById('wzConfirmacion')?.remove();
+    const card = document.createElement('div');
+    card.id = 'wzConfirmacion';
+    card.className = 'card border-0 shadow-sm p-3 mt-3';
+    card.innerHTML = '<div class="rounded-3 p-2 small mb-3" style="background:#f4f6f8"><div class="fw-semibold">Arjuna</div>Así lo entendí: ' + escapeHtml(conf.interpretacion || '')
+      + (conf.pregunta ? '<div class="mt-2">' + escapeHtml(conf.pregunta) + '</div>' : '') + '</div>'
+      + '<div class="d-flex flex-wrap gap-2"><button type="button" class="btn btn-primary" style="background:#f7931e;border-color:#f7931e;">Confirmar</button>'
+      + '<button type="button" class="btn btn-outline-secondary">Corregir</button></div>'
+      + '<div class="mt-2 d-none"><textarea class="form-control mb-2" rows="2" maxlength="500" placeholder="Cuéntame cómo lo ves tú"></textarea>'
+      + '<button type="button" class="btn btn-outline-dark btn-sm">Enviar corrección</button></div>';
+    const [aceptar, corregir, enviar] = card.querySelectorAll('button');
+    const caja = card.querySelector('div.d-none');
+    const campo = card.querySelector('textarea');
+    contenedorEnCurso.appendChild(card);
+    corregir.onclick = () => { caja.classList.remove('d-none'); campo.focus(); };
+    aceptar.onclick = () => enviarPaso('confirmar', '');
+    enviar.onclick = () => {
+      const aclaracion = campo.value.trim();
+      if (!aclaracion) { campo.focus(); return; }
+      enviarPaso('corregir', aclaracion);
+    };
+    async function enviarPaso(accion, aclaracion) {
+      card.querySelectorAll('button, textarea').forEach(el => { el.disabled = true; });
+      try {
+        const res = await fetch('backend/wizard_ia_paso.php', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ sesion_id: String(sesionId), accion: accion, aclaracion: aclaracion, csrf_token: CSRF_TOKEN }),
+        });
+        const datos = await res.json();
+        if (!datos.success) {
+          alert(datos.message || 'No se pudo confirmar la interpretación.');
+          card.querySelectorAll('button, textarea').forEach(el => { el.disabled = false; });
+          return;
+        }
+        if (datos.requiere_confirmacion && datos.confirmacion) {
+          tarjetaConfirmacion(sesionId, datos.confirmacion);
+          return;
+        }
+        if (datos.completado) { irA(urlResultado(sesionId)); return; }
+        cargarPregunta(sesionId, datos.siguiente_pregunta_id);
+      } catch (e) {
+        alert('Error de red al confirmar la interpretación.');
+        card.querySelectorAll('button, textarea').forEach(el => { el.disabled = false; });
+      }
+    }
+  }
+
+  async function enviarRespuesta(sesionId, preguntaId, opcionId, texto, opcionIds = [], confirmado = '', omitir = false, pausaContinuar = false){
     contenedorEnCurso.querySelectorAll('button, textarea, input, select').forEach(el => el.disabled = true);
     const aviso = document.createElement('p');
     aviso.className = 'small text-muted mt-3 mb-0';
@@ -1067,7 +1441,7 @@ if ($sesionIdParam) {
       const res = await fetch('backend/quiz_dinamico_responder.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ sesion_id: sesionId, pregunta_id: preguntaId, opcion_id: opcionId || '', opcion_ids: JSON.stringify(opcionIds), texto_respuesta: texto || '', para_que_confirmado: confirmado, csrf_token: CSRF_TOKEN }),
+        body: new URLSearchParams({ sesion_id: sesionId, pregunta_id: preguntaId, opcion_id: opcionId || '', opcion_ids: JSON.stringify(opcionIds), texto_respuesta: texto || '', omitir: omitir ? '1' : '0', pausa_continuar: pausaContinuar ? '1' : '0', para_que_confirmado: confirmado, csrf_token: CSRF_TOKEN }),
       });
       let datos = null;
       try { datos = await res.json(); } catch (e) { datos = null; }
@@ -1079,6 +1453,13 @@ if ($sesionIdParam) {
         alert('No pudimos confirmar tu respuesta. Revisa tu conexión e intenta de nuevo.'); reabrir(); return;
       }
       if (!datos.success) { alert(datos.message || 'No se pudo registrar tu respuesta.'); reabrir(); return; }
+      if (datos.salir) { aviso.remove(); await marcarYSalir(sesionId); return; }
+      if (datos.pausa) {
+        reabrir();
+        tarjetaPausa(datos.mensaje || 'Si prefieres descansar, puedes guardar tu avance y continuar después. Si prefieres, podemos explorar lo que estás viviendo ahora mismo.', () => enviarRespuesta(sesionId, preguntaId, opcionId, texto, opcionIds, confirmado, omitir, true));
+        return;
+      }
+      if (datos.requiere_confirmacion) { aviso.remove(); tarjetaConfirmacion(sesionId, datos.confirmacion || {}); return; }
       if (typeof datos.confirmar_para_que === 'string') {
         aviso.remove();
         const card = document.createElement('div');
@@ -1112,6 +1493,10 @@ if ($sesionIdParam) {
     }
   }
 
+  // Formato sencillo que escribe el admin: saltos de línea y **negritas**. Primero se escapa todo.
+  function formatoTexto(s){
+    return escapeHtml(s).replace(/\*\*([^*\n][^*]*?)\*\*/g, '<strong>$1</strong>').replace(/\r?\n/g, '<br>');
+  }
   function escapeHtml(s){
     const d = document.createElement('div');
     d.textContent = s || '';
@@ -1129,7 +1514,7 @@ if ($sesionIdParam) {
         // Más de 2½ minutos: se ofrece generarlo a mano (wizard_ia_reintentar.php).
         avisoIa.classList.replace('alert-warning', 'alert-light');
         avisoIa.classList.add('border');
-        avisoIa.innerHTML = '<div class="flex-grow-1"><strong>Tus respuestas ya quedaron guardadas.</strong> El resumen con IA está tardando más de lo normal.</div>'
+        avisoIa.innerHTML = '<div class="flex-grow-1"><strong>' + (ES_PREVIEW ? 'Prueba terminada.' : 'Tus respuestas ya quedaron guardadas.') + '</strong> El resumen con IA está tardando más de lo normal.</div>'
           + '<button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0" id="btnReintentarIa" data-sesion-id="' + Number(sesionIa) + '">Generar resumen</button>';
         enlazarReintento();
         return;
@@ -1139,8 +1524,46 @@ if ($sesionIdParam) {
     setTimeout(revisarIa, 3000);
   }
 
+  async function decidirRetoma(modo) {
+    if (!RETOMA || !RETOMA.sesion_id) return;
+    try {
+      await fetch('backend/quiz_dinamico_retoma.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ sesion_id: String(RETOMA.sesion_id), accion: 'decidir', modo: modo, csrf_token: CSRF_TOKEN }),
+      });
+    } catch (e) {}
+  }
+
+  function mostrarRetoma() {
+    const sesionId = contenedorEnCurso.dataset.sesionId;
+    const preguntaId = contenedorEnCurso.dataset.preguntaId;
+    contenedorEnCurso.innerHTML = '<div class="card border-0 shadow-sm p-3"><div class="rounded-3 p-2 small mb-3" style="background:#f4f6f8"><div class="fw-semibold">Arjuna</div>'
+      + escapeHtml(RETOMA.texto) + '</div><p class="mb-3">¿Te gustaría retomar aquella experiencia o explorar lo que tienes presente ahora?</p><div class="d-grid gap-2">'
+      + '<button type="button" class="btn btn-primary" id="btnRetomar" style="background:#f7931e;border-color:#f7931e;">Retomar la experiencia anterior</button>'
+      + '<button type="button" class="btn btn-outline-dark" id="btnActualizar">Actualizar lo que estoy viviendo</button>'
+      + '<button type="button" class="btn btn-outline-dark" id="btnCambiarRef">Cambiar la referencia de la exploración</button></div></div>';
+    document.getElementById('btnRetomar').onclick = async () => { await decidirRetoma('retomar'); cargarPregunta(sesionId, preguntaId); };
+    document.getElementById('btnActualizar').onclick = async () => {
+      avisoRetoma = 'Cuéntame lo que tienes presente ahora.';
+      await decidirRetoma('actualizar');
+      cargarPregunta(sesionId, preguntaId);
+    };
+    document.getElementById('btnCambiarRef').onclick = async () => {
+      await decidirRetoma('cambiar');
+      await cargarPregunta(sesionId, preguntaId);
+      const sel = document.getElementById('wzSelCambio');
+      if (sel) { sel.focus(); return; }
+      const aviso = document.createElement('div');
+      aviso.className = 'alert alert-light border small';
+      aviso.textContent = 'Cuando aparezca el selector de cambios, elige la referencia con la que quieres continuar.';
+      contenedorEnCurso.prepend(aviso);
+    };
+  }
+
   if (contenedorEnCurso) {
-    cargarPregunta(contenedorEnCurso.dataset.sesionId, contenedorEnCurso.dataset.preguntaId);
+    if (RETOMA && RETOMA.texto) mostrarRetoma();
+    else cargarPregunta(contenedorEnCurso.dataset.sesionId, contenedorEnCurso.dataset.preguntaId);
   }
   const btnHacerDeNuevo = document.getElementById('btnHacerDeNuevo');
   if (btnHacerDeNuevo && ES_EMBEBIDO) {

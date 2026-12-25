@@ -3,6 +3,7 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/quiz_dinamico.php';
 require_once __DIR__ . '/wizard_ia.php';
 require_once __DIR__ . '/wizard_procesos.php';
+quiz_dinamico_asegurar_esquema($conn);
 header('Content-Type: application/json');
 
 if (!is_logged_in()) {
@@ -160,6 +161,12 @@ echo json_encode([
         'editando' => !empty($sesion['sesion_base_id']),
         'ayuda' => $pregunta['ayuda'],
         'narrar' => (int) $pregunta['narrar_pregunta'] === 1,
+        'narracion_modo' => ($pregunta['narracion_modo'] ?? 'esencia') === 'literal' ? 'literal' : 'esencia',
+        'solo_informativa' => (int) ($pregunta['solo_informativa'] ?? 0) === 1,
+        'comparar' => !empty((json_decode((string) ($pregunta['comparar_json'] ?? ''), true) ?: [])['activa']),
+        'historial' => wizard_historial_chat($conn, $sesionId, $usuarioId),
+        'permite_omitir' => (int) ($pregunta['permite_omitir'] ?? 0) === 1 && in_array($pregunta['tipo'], ['texto_libre', 'texto_corto'], true),
+        'es_ultima' => quiz_dinamico_siguiente_predefinida($conn, $preguntaId, null) === null,
         'orientacion' => (int) $pregunta['orientar_pregunta'] === 1 ? ($pregunta['orientacion_texto'] ?: null) : null,
         'opciones' => array_map(static fn ($o) => ['id' => (int) $o['id'], 'texto' => $o['texto']], $opciones),
     ],

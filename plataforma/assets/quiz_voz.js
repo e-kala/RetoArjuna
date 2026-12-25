@@ -85,7 +85,7 @@
         var resToken = await fetch(opciones.urlToken, {
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest' },
-          body: new URLSearchParams({ sesion_id: opciones.sesionId, pregunta_id: opciones.preguntaId, csrf_token: opciones.csrf }),
+          body: new URLSearchParams({ sesion_id: opciones.sesionId, pregunta_id: opciones.preguntaId, csrf_token: opciones.csrf, ya_narrada: opciones.yaNarrada ? '1' : '0' }),
         });
         var datos = await resToken.json();
         if (!datos.success) throw new Error(datos.message || 'No se pudo iniciar la voz.');
@@ -97,7 +97,7 @@
         dc = pc.createDataChannel('oai-events');
         dc.onopen = function () {
           setEstado('Escuchando', 'bg-success');
-          if (datos.narrar) dc.send(JSON.stringify({ type: 'response.create' }));
+          if (datos.narrar && !opciones.yaNarrada) dc.send(JSON.stringify({ type: 'response.create' }));
         };
         dc.onmessage = function (m) { try { manejarEvento(JSON.parse(m.data)); } catch (e) {} };
 

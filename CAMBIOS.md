@@ -3,10 +3,18 @@
 Un renglón por cambio, del más reciente al más antiguo. Hora del centro de México.
 Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ subido · — no subido).
 
+## 2026-12-25
+
+| Hora | Cambio | Pruebas | Producción |
+|---|---|---|---|
+| 11:53 | Wizard: cada bloque elige «Intervención de Arjuna» (texto protegido, personalización controlada, conversación adaptativa, bifurcación autorizada) y «Tipo de etapa» (normal, informativa, opcional, obligatoria, terminal); un texto protegido se muestra íntegro y con formato (saltos de línea, **negritas**). La pregunta personalizada conserva narración, orientación y ayuda; ya no se repite la pregunta de cierre. Tarjeta comparativa por pregunta (citas comprobadas vs. interpretación de Arjuna, corregible, sin inventar). Vista previa con mensajes de prueba. Incluye el recorrido del 24-dic que estaba sin commitear | — | — |
+
 ## 2026-12-24
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
+| 14:43 | Wizard: cada recorrido puede seguir como formulario (igual que ahora), conversación o híbrido. En conversación se ve el historial, se puede pedir una aclaración sin avanzar y hay que confirmar lo que Arjuna entendió antes de seguir. La IA solo salta a un bloque que el admin marcó como cubrible y nunca por encima de uno protegido. Si la persona dice que está cansada, aparecen «Salir y guardar» y «Continuar explorando»; «guardar y salir» sale directo. Al volver, Arjuna recuerda la última respuesta y pregunta si se retoma, se actualiza o se cambia la referencia. La narración puede ser literal o con sus palabras, con silencios escritos como [Pausa de N segundos] que no se pronuncian, y botones Pausar, Repetir y Detener; el micrófono no vuelve a narrar si ya se escuchó. Un mensaje informativo se continúa sin pedir respuesta. | ✅ | — |
+| 14:08 | Wizard: al cerrar se puede apagar el resumen, las preguntas para seguir avanzando y la lista de respuestas. Cada pregunta de texto puede permitir omitirla con «Pasar» o «Terminar sin añadir nada»; «paso» escrito o dicho no entra en el resumen. | ✅ | — |
 | 12:25 | Analítica: las visitas de un admin o de una cuenta de prueba no se cuentan, tampoco las páginas que abrió antes de entrar; el panel de administración nunca se guarda (33cd645) | ✅ | ✅ |
 | 03:40 | Estabilidad: metodología (`METODOLOGIA.md`), migraciones (`scripts/migrar.php`) y pruebas de Wizard, comisión y analítica (`scripts/probar.php`). El tráfico ya no carga Matomo: se mide en tablas propias. En pruebas y en producción se importó el histórico (1 554 visitas, sitios 1 y 2), se cerró el respaldo del API y se sacó `matomo/` de la web. Respaldo SQL fuera de `public_html` (8 568 725 bytes en cada entorno). | ✅ | ✅ |
 

@@ -33,7 +33,7 @@ $vistaMiProcesoPrincipal = !$sesionDetalleQuiz && empty($_GET['cambio']) && trim
       <?php foreach ($sesionDetalleQuiz['respuestas'] as $r): ?>
         <div class="list-group-item">
           <div class="fw-semibold"><?= htmlspecialchars($r['pregunta_enunciado']) ?></div>
-          <div class="text-muted"><?= htmlspecialchars($r['opcion_texto'] ?? $r['texto_respuesta'] ?? '') ?></div>
+          <div class="text-muted"><?= (int) ($r['omitida'] ?? 0) === 1 ? 'Omitida' : htmlspecialchars($r['opcion_texto'] ?? $r['texto_respuesta'] ?? '') ?></div>
           <?php if(!empty($r['texto_reformulado']) && $r['texto_reformulado']!==($r['opcion_texto']??$r['texto_respuesta']??'')):?><div class="small mt-2"><span class="badge text-bg-light border me-1">Clarificada por IA</span><?=htmlspecialchars($r['texto_reformulado'])?></div><?php endif;?>
         </div>
       <?php endforeach; ?>

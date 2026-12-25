@@ -2,6 +2,7 @@
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/quiz_dinamico.php';
 require_once __DIR__ . '/wizard_ia.php';
+quiz_dinamico_asegurar_esquema($conn);
 header('Content-Type: application/json');
 requerir_csrf_json();
 
@@ -50,7 +51,7 @@ $opcionIds = is_array($opcionIds) ? array_values(array_unique(array_filter(array
 $texto = isset($_POST['texto_respuesta']) ? trim((string) $_POST['texto_respuesta']) : null;
 $usuarioId = (int) $_SESSION['usuario_perfil_id'];
 
-$stmt = $conn->prepare("SELECT s.id,s.quiz_id,s.es_preview,s.proceso_id,s.pregunta_actual_id,s.ia_estado,p.tipo,q.pregunta_para_que_id
+$stmt = $conn->prepare("SELECT s.id,s.quiz_id,s.es_preview,s.proceso_id,s.pregunta_actual_id,s.ia_estado,s.pausa_texto_hash,p.tipo,p.permite_omitir,p.solo_informativa,q.pregunta_para_que_id,q.presentacion
     FROM quiz_dinamico_sesiones s JOIN quiz_dinamico_preguntas p ON p.id=s.pregunta_actual_id
     JOIN quiz_dinamico q ON q.id=s.quiz_id WHERE s.id=? AND s.usuario_id=? AND s.estado='en_progreso'");
 $stmt->bind_param('ii', $sesionId, $usuarioId);
@@ -73,7 +74,16 @@ if (in_array($tipo, ['opcion_unica','lista','opcion_multiple'], true)) {
     if (!$stmtOp->get_result()->fetch_row()) $tipo = 'texto_corto';
     $stmtOp->close();
 }
-if (in_array($tipo, ['opcion_unica','lista'], true)) {
+$permiteOmitir = (int) ($sesion['permite_omitir'] ?? 0) === 1
+    && in_array($tipo, ['texto_libre', 'texto_corto'], true);
+$omitir = $permiteOmitir && (((int) ($_POST['omitir'] ?? 0) === 1) || wizard_respuesta_es_paso($texto));
+$informativa = (int) ($sesion['solo_informativa'] ?? 0) === 1;
+if ($informativa) {
+    $opcionId = null;
+    $opcionIds = [];
+    $texto = null;
+    $omitir = false;
+} elseif (in_array($tipo, ['opcion_unica','lista'], true)) {
     if ($opcionId === null || quiz_dinamico_valor_respuesta($conn, $preguntaId, $opcionId, null) === '') {
         echo json_encode(['success' => false, 'message' => 'Selecciona una opción antes de continuar.']); exit;
     }
@@ -85,6 +95,10 @@ if (in_array($tipo, ['opcion_unica','lista'], true)) {
         echo json_encode(['success' => false, 'message' => 'Selecciona al menos una opción válida.']); exit;
     }
     $opcionId = null;
+    $texto = null;
+} elseif ($omitir) {
+    $opcionId = null;
+    $opcionIds = [];
     $texto = null;
 } else {
     $opcionId = null;
@@ -104,6 +118,38 @@ if (in_array($tipo, ['opcion_unica','lista'], true)) {
 }
 
 $textoNormalizado = $texto !== '' ? $texto : null;
+if ($informativa) {
+    $siguienteId = quiz_dinamico_responder($conn, $sesionId, $preguntaId, null, null, []);
+    if ($siguienteId === null) {
+        quiz_dinamico_responder_y_procesar($conn, ['success' => true, 'siguiente_pregunta_id' => null, 'completado' => true], $sesionId, $usuarioId);
+        exit;
+    }
+    echo json_encode(['success' => true, 'siguiente_pregunta_id' => $siguienteId, 'completado' => false, 'ia_estado' => 'no_aplica']);
+    exit;
+}
+if (!$omitir && wizard_respuesta_es_salir($textoNormalizado)) {
+    echo json_encode(['success' => true, 'salir' => true]);
+    exit;
+}
+$seguirPausa = (int) ($_POST['pausa_continuar'] ?? 0) === 1;
+if (!$omitir && $textoNormalizado && wizard_respuesta_pide_pausa($textoNormalizado)) {
+    $hash = wizard_pausa_hash($textoNormalizado);
+    $yaSiguio = (string) ($sesion['pausa_texto_hash'] ?? '') === $hash;
+    if (!$seguirPausa && !$yaSiguio) {
+        echo json_encode([
+            'success' => true,
+            'pausa' => true,
+            'mensaje' => 'Si prefieres descansar, puedes guardar tu avance y continuar después. Si prefieres, podemos explorar lo que estás viviendo ahora mismo.',
+        ]);
+        exit;
+    }
+    if ($seguirPausa) {
+        $up = $conn->prepare('UPDATE quiz_dinamico_sesiones SET pausa_texto_hash=? WHERE id=? AND usuario_id=?');
+        $up->bind_param('sii', $hash, $sesionId, $usuarioId);
+        $up->execute();
+        $up->close();
+    }
+}
 // Ruta del preset «para qué» (sin IA). Un cambio elegido por el menú general
 // o recibido como contexto de una cadena sigue la ruta normal (con o sin IA).
 // Con IA (sesión iniciada con la IA activa) el «para qué» también sigue la ruta
@@ -128,14 +174,32 @@ if (empty($sesion['es_preview']) && !empty($sesion['pregunta_para_que_id']) && (
     }
     exit;
 }
+if ($omitir) {
+    $siguienteId = quiz_dinamico_responder($conn, $sesionId, $preguntaId, null, null, [], 1);
+    if ($siguienteId === null) {
+        quiz_dinamico_responder_y_procesar($conn, ['success' => true, 'siguiente_pregunta_id' => null, 'completado' => true], $sesionId, $usuarioId);
+        exit;
+    }
+    echo json_encode(['success' => true, 'siguiente_pregunta_id' => $siguienteId, 'completado' => false, 'ia_estado' => 'no_aplica']);
+    exit;
+}
 $pasoIa = wizard_ia_preparar_paso($conn, $sesionId, $usuarioId, $preguntaId, $opcionId, $textoNormalizado, '', $opcionIds);
 if (($pasoIa['estado'] ?? '') === 'error') {
     echo json_encode(['success' => false, 'message' => $pasoIa['mensaje'] ?? 'No se pudo interpretar la respuesta.']);
     exit;
 }
 if (($pasoIa['estado'] ?? '') === 'pendiente') {
-    // La orientación es automática: la interpretación se conserva como dato
-    // interno, pero ya no interrumpe el recorrido con un paso de confirmación.
+    $conversa = in_array((string) ($sesion['presentacion'] ?? 'formulario'), ['conversacion', 'hibrida'], true);
+    if ($conversa) {
+        $confirmacion = $pasoIa['confirmacion'];
+        echo json_encode(['success' => true, 'requiere_confirmacion' => true, 'confirmacion' => [
+            'interpretacion' => $confirmacion['interpretacion'],
+            'accion' => $confirmacion['accion'],
+            'pregunta' => $confirmacion['pregunta'],
+        ]]);
+        exit;
+    }
+    // En formulario la orientación sigue sola: la interpretación no interrumpe.
     $resultado = wizard_ia_confirmar_paso($conn, $sesionId, $usuarioId, false);
     if (($resultado['success'] ?? false) && ($resultado['completado'] ?? false)) {
         quiz_dinamico_responder_y_procesar($conn, $resultado, $sesionId, $usuarioId);

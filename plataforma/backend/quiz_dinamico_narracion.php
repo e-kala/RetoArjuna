@@ -19,7 +19,7 @@ $preguntaId = (int) ($_POST['pregunta_id'] ?? 0);
 $usuarioId = (int) $_SESSION['usuario_perfil_id'];
 
 $stmt = $conn->prepare(
-    "SELECT s.pregunta_actual_id, p.enunciado, p.narrar_pregunta, p.narracion_texto, p.orientar_pregunta, p.orientacion_texto
+    "SELECT s.pregunta_actual_id, p.enunciado, p.narrar_pregunta, p.narracion_texto, p.narracion_modo, p.orientar_pregunta, p.orientacion_texto
      FROM quiz_dinamico_sesiones s
      JOIN quiz_dinamico_preguntas p ON p.id = s.pregunta_actual_id
      WHERE s.id = ? AND s.usuario_id = ? AND s.estado = 'en_progreso'"
@@ -38,17 +38,27 @@ if ((int) $sesion['narrar_pregunta'] !== 1) {
     exit;
 }
 
-$partes = [];
+$guion = trim((string) ($sesion['narracion_texto'] ?? '')) ?: trim((string) $sesion['enunciado']);
 if ((int) $sesion['orientar_pregunta'] === 1 && trim((string) $sesion['orientacion_texto']) !== '') {
-    $partes[] = trim((string) $sesion['orientacion_texto']);
+    $guion = trim((string) $sesion['orientacion_texto']) . "\n\n" . $guion;
 }
-$partes[] = trim((string) ($sesion['narracion_texto'] ?? '')) ?: trim((string) $sesion['enunciado']);
-$texto = implode(' ', $partes);
+$guion = str_replace('**', '', $guion); // las negritas del texto no se pronuncian
+$segmentos = wizard_narracion_segmentos($guion);
+if (!$segmentos) {
+    echo json_encode(['success' => false, 'message' => 'Esta narración no tiene texto para leer.']);
+    exit;
+}
 
 try {
     $config = asistente_arjuna_voz_obtener_config($conn);
-    $rutaRelativa = asistente_arjuna_audio_cacheado($texto, $config);
-    echo json_encode(['success' => true, 'url' => $rutaRelativa]);
+    $lista = [];
+    foreach ($segmentos as $segmento) {
+        $lista[] = [
+            'url' => asistente_arjuna_audio_cacheado($segmento['texto'], $config),
+            'pausa_despues' => (int) $segmento['pausa_despues'],
+        ];
+    }
+    echo json_encode(['success' => true, 'url' => $lista[0]['url'], 'segmentos' => $lista, 'modo' => ($sesion['narracion_modo'] ?? 'esencia') === 'literal' ? 'literal' : 'esencia']);
 } catch (Throwable $e) {
     error_log('[QuizNarracion] ' . $e->getMessage());
     echo json_encode(['success' => false, 'message' => 'No se pudo preparar la narración. Intenta más tarde.']);

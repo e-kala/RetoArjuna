@@ -5,6 +5,7 @@
 // reflexión/acompañamiento repetible, anexable a lecciones individuales.
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/wizard_procesos.php';
+require_once __DIR__ . '/wizard_recorrido.php';
 
 /**
  * Crea el módulo en instalaciones que todavía no lo tienen y amplía la
@@ -162,8 +163,30 @@ function quiz_dinamico_asegurar_esquema(mysqli $conn): void
         ['quiz_dinamico_sesiones', 'ia_error', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN ia_error VARCHAR(500) DEFAULT NULL AFTER ia_modelo"],
         ['quiz_dinamico_sesiones', 'ia_paso_pendiente_json', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN ia_paso_pendiente_json MEDIUMTEXT DEFAULT NULL AFTER ia_error"],
         ['quiz_dinamico_sesiones', 'ia_variables_json', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN ia_variables_json MEDIUMTEXT DEFAULT NULL AFTER ia_paso_pendiente_json"],
+        ['quiz_dinamico', 'ia_generar_resumen', "ALTER TABLE quiz_dinamico ADD COLUMN IF NOT EXISTS ia_generar_resumen TINYINT(1) NOT NULL DEFAULT 1 AFTER ia_max_preguntas"],
+        ['quiz_dinamico', 'ia_generar_preguntas', "ALTER TABLE quiz_dinamico ADD COLUMN IF NOT EXISTS ia_generar_preguntas TINYINT(1) NOT NULL DEFAULT 1 AFTER ia_generar_resumen"],
+        ['quiz_dinamico', 'mostrar_respuestas', "ALTER TABLE quiz_dinamico ADD COLUMN IF NOT EXISTS mostrar_respuestas TINYINT(1) NOT NULL DEFAULT 1 AFTER ia_generar_preguntas"],
+        ['quiz_dinamico_preguntas', 'permite_omitir', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN IF NOT EXISTS permite_omitir TINYINT(1) NOT NULL DEFAULT 0 AFTER mostrar_acciones"],
+        ['quiz_dinamico_respuestas', 'omitida', "ALTER TABLE quiz_dinamico_respuestas ADD COLUMN IF NOT EXISTS omitida TINYINT(1) NOT NULL DEFAULT 0 AFTER texto_respuesta"],
+        ['quiz_dinamico_sesiones', 'ia_propuesta_json', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN IF NOT EXISTS ia_propuesta_json MEDIUMTEXT NULL AFTER ia_preguntas_json"],
+        ['quiz_dinamico_sesiones', 'ia_propuesta_estado', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN IF NOT EXISTS ia_propuesta_estado ENUM('no_aplica','pendiente','confirmada','descartada') NOT NULL DEFAULT 'no_aplica' AFTER ia_propuesta_json"],
+        ['quiz_dinamico', 'presentacion', "ALTER TABLE quiz_dinamico ADD COLUMN IF NOT EXISTS presentacion ENUM('formulario','conversacion','hibrida') NOT NULL DEFAULT 'formulario' AFTER mostrar_respuestas"],
+        ['quiz_dinamico_preguntas', 'narracion_modo', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN IF NOT EXISTS narracion_modo ENUM('esencia','literal') NOT NULL DEFAULT 'esencia' AFTER narracion_texto"],
+        ['quiz_dinamico_preguntas', 'solo_informativa', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN IF NOT EXISTS solo_informativa TINYINT(1) NOT NULL DEFAULT 0 AFTER permite_omitir"],
+        ['quiz_dinamico_preguntas', 'objetivo_bloque', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN IF NOT EXISTS objetivo_bloque TEXT NULL AFTER solo_informativa"],
+        ['quiz_dinamico_preguntas', 'criterio_avance', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN IF NOT EXISTS criterio_avance TEXT NULL AFTER objetivo_bloque"],
+        ['quiz_dinamico_preguntas', 'permite_cubierto', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN IF NOT EXISTS permite_cubierto TINYINT(1) NOT NULL DEFAULT 0 AFTER criterio_avance"],
+        ['quiz_dinamico_preguntas', 'bloque_protegido', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN IF NOT EXISTS bloque_protegido TINYINT(1) NOT NULL DEFAULT 0 AFTER permite_cubierto"],
+        ['quiz_dinamico_sesiones', 'pausa_texto_hash', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN IF NOT EXISTS pausa_texto_hash CHAR(64) NULL AFTER ia_propuesta_estado"],
+        ['quiz_dinamico_sesiones', 'retoma_pendiente', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN IF NOT EXISTS retoma_pendiente TINYINT(1) NOT NULL DEFAULT 0 AFTER pausa_texto_hash"],
         ['quiz_dinamico_respuestas', 'texto_reformulado', "ALTER TABLE quiz_dinamico_respuestas ADD COLUMN texto_reformulado TEXT DEFAULT NULL AFTER texto_respuesta"],
         ['quiz_dinamico_respuestas', 'opciones_json', "ALTER TABLE quiz_dinamico_respuestas ADD COLUMN opciones_json LONGTEXT DEFAULT NULL AFTER opcion_id"],
+        // Niveles de intervención de la IA por bloque (NULL = se deduce de ia_adaptativa), etapa terminal,
+        // tarjeta comparativa y las tarjetas ya armadas/corregidas de cada sesión.
+        ['quiz_dinamico_preguntas', 'ia_nivel', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN IF NOT EXISTS ia_nivel ENUM('protegido','personalizado','conversacion','bifurcacion') NULL DEFAULT NULL AFTER ia_adaptativa"],
+        ['quiz_dinamico_preguntas', 'etapa_terminal', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN IF NOT EXISTS etapa_terminal TINYINT(1) NOT NULL DEFAULT 0 AFTER bloque_protegido"],
+        ['quiz_dinamico_preguntas', 'comparar_json', "ALTER TABLE quiz_dinamico_preguntas ADD COLUMN IF NOT EXISTS comparar_json TEXT NULL AFTER etapa_terminal"],
+        ['quiz_dinamico_sesiones', 'tarjetas_json', "ALTER TABLE quiz_dinamico_sesiones ADD COLUMN IF NOT EXISTS tarjetas_json MEDIUMTEXT NULL AFTER retoma_pendiente"],
         ['quiz_dinamico_respuestas', 'ia_variables_antes_json', "ALTER TABLE quiz_dinamico_respuestas ADD COLUMN ia_variables_antes_json MEDIUMTEXT DEFAULT NULL AFTER texto_reformulado"],
     ];
     foreach ($columnasNuevas as [$tabla, $columnaNueva, $alter]) {
@@ -250,7 +273,7 @@ function quiz_dinamico_cambio_propio(mysqli $conn, int $usuarioId, int $procesoI
 function quiz_dinamico_sesion_activa(mysqli $conn, int $quizId, int $usuarioId, bool $preview, ?int $procesoId = null): ?array
 {
     $esPreview = (int) $preview;
-    $stmt = $conn->prepare("SELECT s.id,s.pregunta_actual_id,s.proceso_id FROM quiz_dinamico_sesiones s
+    $stmt = $conn->prepare("SELECT s.id,s.pregunta_actual_id,s.proceso_id,s.retoma_pendiente FROM quiz_dinamico_sesiones s
         JOIN quiz_dinamico_preguntas p ON p.id=s.pregunta_actual_id AND p.quiz_id=s.quiz_id
         WHERE s.usuario_id=? AND s.quiz_id=? AND s.estado='en_progreso' AND s.es_preview=?
           AND s.proceso_id <=> ? ORDER BY s.id DESC LIMIT 1");
@@ -304,8 +327,91 @@ function quiz_dinamico_preguntas(mysqli $conn, int $quizId): array
     return $preguntas;
 }
 
+/**
+ * Nivel de intervención de la IA en un bloque:
+ *  protegido     → se presenta tal cual y después no interviene la IA;
+ *  personalizado → puede contextualizarse con respuestas anteriores; después sigue la ruta;
+ *  conversacion  → además puede pedir aclaraciones (preguntas nuevas) antes de seguir la ruta;
+ *  bifurcacion   → además puede saltar a etapas autorizadas o terminar.
+ * Sin nivel guardado se deduce del interruptor anterior (IA activa = bifurcación, que era su comportamiento).
+ */
+function wizard_ia_nivel(array $pregunta): string
+{
+    $nivel = (string) ($pregunta['ia_nivel'] ?? '');
+    if (in_array($nivel, ['protegido', 'personalizado', 'conversacion', 'bifurcacion'], true)) return $nivel;
+    return (int) ($pregunta['ia_adaptativa'] ?? 0) === 1 ? 'bifurcacion' : 'protegido';
+}
+
+/** Opciones del selector «Intervención de Arjuna» del editor. */
+function wizard_ia_niveles(): array
+{
+    return [
+        'protegido' => ['Texto protegido', 'Arjuna presenta exactamente lo que escribiste y no interviene después de la respuesta.'],
+        'personalizado' => ['Personalización controlada', 'Arjuna puede adaptar este bloque con las respuestas anteriores, conservando su propósito y su destino.'],
+        'conversacion' => ['Conversación adaptativa', 'Además, después de la respuesta puede pedir una aclaración o profundizar antes de seguir la ruta.'],
+        'bifurcacion' => ['Bifurcación autorizada', 'Además, puede saltar a una etapa marcada como opcional o terminar si no quedan etapas obligatorias.'],
+    ];
+}
+
+/** Opciones del selector «Tipo de etapa». */
+function wizard_etapas(): array
+{
+    return [
+        'normal' => ['Normal', 'Sigue la ruta prevista.'],
+        'informativa' => ['Informativa', 'Se lee o se narra y se continúa sin pedir respuesta.'],
+        'opcional' => ['Opcional', 'Se puede saltar si su objetivo ya quedó cubierto (solo en bifurcación autorizada).'],
+        'obligatoria' => ['Obligatoria', 'Siempre se presenta: la IA no puede saltarla ni terminar antes de ella.'],
+        'terminal' => ['Terminal', 'Al responderla termina el recorrido, aunque tenga una ruta guardada.'],
+    ];
+}
+
+function wizard_etapa_de(array $p): string
+{
+    if ((int) ($p['etapa_terminal'] ?? 0) === 1) return 'terminal';
+    if ((int) ($p['solo_informativa'] ?? 0) === 1) return 'informativa';
+    if ((int) ($p['bloque_protegido'] ?? 0) === 1) return 'obligatoria';
+    if ((int) ($p['permite_cubierto'] ?? 0) === 1) return 'opcional';
+    return 'normal';
+}
+
+/**
+ * Normaliza la configuración de la tarjeta comparativa que manda el editor.
+ * $fuente traduce cada referencia (id real o temporal) a un id real, o null si no vale.
+ */
+function wizard_comparar_normalizar(?string $json, callable $fuente): ?string
+{
+    $c = json_decode((string) $json, true);
+    if (!is_array($c) || empty($c['activa'])) return null;
+    $campos = [];
+    foreach ((array) ($c['campos'] ?? []) as $campo) {
+        $campo = mb_substr(trim((string) $campo), 0, 80);
+        if ($campo !== '' && count($campos) < 8) $campos[] = $campo;
+    }
+    $perspectivas = [];
+    foreach ((array) ($c['perspectivas'] ?? []) as $per) {
+        if (!is_array($per) || count($perspectivas) >= 4) continue;
+        $ids = [];
+        foreach ((array) ($per['fuentes'] ?? []) as $f) {
+            $real = $fuente((string) $f);
+            if ($real && !in_array($real, $ids, true)) $ids[] = $real;
+        }
+        $titulo = mb_substr(trim((string) ($per['titulo'] ?? '')), 0, 80);
+        if (!$ids) continue;
+        $perspectivas[] = ['titulo' => $titulo !== '' ? $titulo : 'Perspectiva ' . (count($perspectivas) + 1), 'fuentes' => $ids];
+    }
+    if (count($perspectivas) < 1) return null;
+    return json_encode(['activa' => 1, 'campos' => $campos, 'perspectivas' => $perspectivas], JSON_UNESCAPED_UNICODE);
+}
+
 function quiz_dinamico_siguiente_predefinida(mysqli $conn, int $preguntaId, ?int $opcionId): ?int
 {
+    // Una etapa terminal cierra el recorrido aunque tenga una ruta guardada.
+    $stmt = $conn->prepare('SELECT etapa_terminal FROM quiz_dinamico_preguntas WHERE id = ?');
+    $stmt->bind_param('i', $preguntaId);
+    $stmt->execute();
+    $terminal = (int) ($stmt->get_result()->fetch_row()[0] ?? 0) === 1;
+    $stmt->close();
+    if ($terminal) return null;
     if ($opcionId !== null) {
         $stmt = $conn->prepare('SELECT siguiente_pregunta_id FROM quiz_dinamico_opciones WHERE id = ? AND pregunta_id = ?');
         $stmt->bind_param('ii', $opcionId, $preguntaId);
@@ -358,13 +464,15 @@ function quiz_dinamico_guardar_respuesta_y_avanzar(
     ?string $texto,
     ?int $siguienteId,
     array $opcionIds = [],
-    ?string $iaVariablesAntesJson = null
+    ?string $iaVariablesAntesJson = null,
+    int $omitida = 0
 ): ?int {
     $opciones = quiz_dinamico_opciones_seleccionadas($conn, $preguntaId, $opcionIds);
     $opcionesJson = $opciones ? json_encode($opciones, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
     if ($opciones && trim((string)$texto) === '') $texto = implode(', ', array_column($opciones, 'texto'));
-    $stmt = $conn->prepare('INSERT INTO quiz_dinamico_respuestas (sesion_id, pregunta_id, opcion_id, opciones_json, texto_respuesta, ia_variables_antes_json) VALUES (?, ?, ?, ?, ?, ?)');
-    $stmt->bind_param('iiisss', $sesionId, $preguntaId, $opcionId, $opcionesJson, $texto, $iaVariablesAntesJson);
+    if ($omitida === 1) $texto = null;
+    $stmt = $conn->prepare('INSERT INTO quiz_dinamico_respuestas (sesion_id, pregunta_id, opcion_id, opciones_json, texto_respuesta, omitida, ia_variables_antes_json) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    $stmt->bind_param('iiissis', $sesionId, $preguntaId, $opcionId, $opcionesJson, $texto, $omitida, $iaVariablesAntesJson);
     $stmt->execute();
     $stmt->close();
 
@@ -542,10 +650,18 @@ function quiz_dinamico_iniciar_sesion(mysqli $conn, int $usuarioId, int $quizId,
 // siguiente_pregunta_id de la propia pregunta si es texto_libre), y marca la
 // sesión como completada cuando no hay siguiente. Devuelve el id de la
 // siguiente pregunta o null si el quiz terminó.
-function quiz_dinamico_responder(mysqli $conn, int $sesionId, int $preguntaId, ?int $opcionId, ?string $texto, array $opcionIds = []): ?int
+function quiz_dinamico_responder(mysqli $conn, int $sesionId, int $preguntaId, ?int $opcionId, ?string $texto, array $opcionIds = [], int $omitida = 0): ?int
 {
     $siguienteId = quiz_dinamico_siguiente_predefinida($conn, $preguntaId, $opcionId);
-    return quiz_dinamico_guardar_respuesta_y_avanzar($conn, $sesionId, $preguntaId, $opcionId, $texto, $siguienteId, $opcionIds);
+    return quiz_dinamico_guardar_respuesta_y_avanzar($conn, $sesionId, $preguntaId, $opcionId, $texto, $siguienteId, $opcionIds, null, $omitida);
+}
+
+/** «paso» solo, escrito o dicho, pide omitir. Una frase que contiene la palabra no. */
+function wizard_respuesta_es_paso(?string $texto): bool
+{
+    $limpio = mb_strtolower(trim((string) $texto));
+    $limpio = preg_replace('/[.!¡¿?…]+$/u', '', $limpio) ?? $limpio;
+    return $limpio === 'paso';
 }
 
 /** Sesión terminada del mismo usuario y Wizard que puede servir de base para «Editar mis respuestas». */
@@ -739,7 +855,7 @@ function quiz_dinamico_sesion_detalle(mysqli $conn, int $sesionId, int $usuarioI
     if (!$sesion) return [];
 
     $stmt = $conn->prepare(
-        "SELECT r.id, r.texto_respuesta, r.texto_reformulado, r.opciones_json, p.enunciado AS pregunta_enunciado, o.texto AS opcion_texto
+        "SELECT r.id, r.texto_respuesta, r.omitida, r.texto_reformulado, r.opciones_json, p.enunciado AS pregunta_enunciado, o.texto AS opcion_texto
          FROM quiz_dinamico_respuestas r
          JOIN quiz_dinamico_preguntas p ON p.id = r.pregunta_id
          LEFT JOIN quiz_dinamico_opciones o ON o.id = r.opcion_id

@@ -7,7 +7,7 @@ Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ su
 
 | Hora | Cambio | Pruebas | Producción |
 |---|---|---|---|
-| 11:53 | Wizard: cada bloque elige «Intervención de Arjuna» (texto protegido, personalización controlada, conversación adaptativa, bifurcación autorizada) y «Tipo de etapa» (normal, informativa, opcional, obligatoria, terminal); un texto protegido se muestra íntegro y con formato (saltos de línea, **negritas**). La pregunta personalizada conserva narración, orientación y ayuda; ya no se repite la pregunta de cierre. Tarjeta comparativa por pregunta (citas comprobadas vs. interpretación de Arjuna, corregible, sin inventar). Vista previa con mensajes de prueba. Incluye el recorrido del 24-dic que estaba sin commitear | — | — |
+| 11:53 | Wizard: cada bloque elige «Intervención de Arjuna» (texto protegido, personalización controlada, conversación adaptativa, bifurcación autorizada) y «Tipo de etapa» (normal, informativa, opcional, obligatoria, terminal); un texto protegido se muestra íntegro y con formato (saltos de línea, **negritas**). La pregunta personalizada conserva narración, orientación y ayuda; ya no se repite la pregunta de cierre. Tarjeta comparativa por pregunta (citas comprobadas vs. interpretación de Arjuna, corregible, sin inventar). Vista previa con mensajes de prueba. Incluye el recorrido del 24-dic que estaba sin commitear (13bc469) | ✅ | — |
 
 ## 2026-12-24
 

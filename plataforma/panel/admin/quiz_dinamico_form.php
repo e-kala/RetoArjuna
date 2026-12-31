@@ -97,11 +97,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'confi
         $iaGenerarPreguntas = 1;
         $mostrarRespuestas = 1;
     }
-    $presentacion = (string) ($_POST['presentacion'] ?? 'formulario');
-    if (!in_array($presentacion, ['formulario', 'conversacion', 'hibrida'], true)) $presentacion = 'formulario';
+    // W02: modalidad obligatoria (Chat o Bloques). «Híbrida» solo se conserva
+    // en los Wizards que ya la tenían; no se migra sola.
+    $presentacionPrevia = $id ? (string) ($quiz['presentacion'] ?? 'formulario') : '';
+    $presentacion = (string) ($_POST['presentacion'] ?? '');
+    if ($presentacion === '' && $esAutosave) $presentacion = $presentacionPrevia ?: 'formulario';
+    $presentacionValida = in_array($presentacion, ['formulario', 'conversacion'], true)
+        || ($presentacion === 'hibrida' && $presentacionPrevia === 'hibrida');
 
     if($titulo===''){
         $error='El título es obligatorio.';
+    } elseif (!$presentacionValida) {
+        $error='Elige la modalidad del wizard: Chat o Bloques.';
     } else {
         $conn->begin_transaction();
         try{
@@ -429,6 +436,15 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
 <div class="col-12"><div class="accordion" id="acordeonWizardConfig"><div class="accordion-item"><h2 class="accordion-header"><button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#secGeneral" aria-expanded="true" aria-controls="secGeneral">Datos generales</button></h2><div id="secGeneral" class="accordion-collapse collapse show" data-bs-parent="#acordeonWizardConfig"><div class="accordion-body"><div class="row g-3"><div class="col-md-8"><label class="form-label">Título</label><input class="form-control" name="titulo" required value="<?=htmlspecialchars($quiz['titulo'])?>"></div>
 <div class="col-md-4"><label class="form-label">Estado</label><select class="form-select" name="estado"><option value="borrador" <?=$quiz['estado']==='borrador'?'selected':''?>>Borrador</option><option value="publicado" <?=$quiz['estado']==='publicado'?'selected':''?>>Publicado</option></select></div>
 <div class="col-12"><label class="form-label">Descripción</label><textarea class="form-control" rows="3" name="descripcion"><?=htmlspecialchars($quiz['descripcion'])?></textarea></div>
+<div class="col-md-6"><label class="form-label" for="presentacion">Modalidad del wizard <span class="text-danger">*</span></label>
+  <?php $presentacionActual = $id ? (string) ($quiz['presentacion'] ?? 'formulario') : ''; ?>
+  <select class="form-select" id="presentacion" name="presentacion" required>
+    <?php if ($presentacionActual === ''): ?><option value="" selected disabled>Elige Chat o Bloques</option><?php endif; ?>
+    <option value="conversacion" <?= $presentacionActual === 'conversacion' ? 'selected' : '' ?>>Chat</option>
+    <option value="formulario" <?= $presentacionActual === 'formulario' ? 'selected' : '' ?>>Bloques</option>
+    <?php if ($presentacionActual === 'hibrida'): ?><option value="hibrida" selected>Híbrida (versión anterior)</option><?php endif; ?>
+  </select>
+  <div class="form-text">Chat: cada pregunta y sus controles aparecen como mensajes, y con IA se puede preguntar sin avanzar. Bloques: una tarea a la vez, con el historial desplegable. La persona no elige la modalidad; los recorridos ya iniciados conservan la suya.</div></div>
 <div class="col-12"><div class="border rounded p-3"><div class="fw-semibold mb-2"><i class="bi bi-tags me-1"></i>Funciones del discernimiento <a class="small fw-normal ms-2" href="wizard_funciones.php" target="_blank">Catálogo</a></div>
 <?php if($funcionesBloqueadas): $nombresF=array_column(wizard_funciones_catalogo($conn,true),'nombre_publico','id');?>
   <p class="mb-1">Principal: <strong><?=htmlspecialchars($nombresF[$funcionesQuiz['principal']]??'')?></strong><?php if($funcionesQuiz['secundarias']):?> · Secundarias: <?=htmlspecialchars(implode(', ',array_map(fn($f)=>$nombresF[$f]??'',$funcionesQuiz['secundarias'])))?><?php endif;?></p>
@@ -458,14 +474,6 @@ $pageTitle=$id?'Editar Wizard':'Nuevo Wizard'; include __DIR__.'/_header.php';
       <label class="form-check-label" for="mostrarRespuestas">Mostrar las respuestas guardadas al terminar</label>
     </div>
     <div class="form-text mb-2">Si apagas las preguntas para seguir avanzando, el recorrido termina en el resumen o en las respuestas, sin abrir otra exploración.</div>
-    <label class="form-label small" for="presentacion">Cómo se presenta el recorrido</label>
-    <select class="form-select mb-3" id="presentacion" name="presentacion">
-      <?php $presentacionActual = (string) ($quiz['presentacion'] ?? 'formulario'); ?>
-      <option value="formulario" <?= $presentacionActual === 'formulario' ? 'selected' : '' ?>>Formulario</option>
-      <option value="conversacion" <?= $presentacionActual === 'conversacion' ? 'selected' : '' ?>>Conversación guiada</option>
-      <option value="hibrida" <?= $presentacionActual === 'hibrida' ? 'selected' : '' ?>>Híbrida: conversación y formulario</option>
-    </select>
-    <div class="form-text mb-2">Formulario es el recorrido de siempre. Conversación muestra el historial y permite preguntar sin avanzar. Híbrida hace las dos cosas. Las opciones y los menús de cambios siguen disponibles.</div>
     <label class="form-label small" for="iaObjetivo">Objetivo de la reflexión para la IA</label>
     <textarea class="form-control" rows="2" id="iaObjetivo" name="ia_objetivo" placeholder="Ejemplo: ayudar al usuario a identificar un cambio concreto y su siguiente paso."><?=htmlspecialchars((string)($quiz['ia_objetivo']??''))?></textarea>
     <label class="form-label small mt-3" for="iaReglas">Reglas y especificaciones del recorrido</label>

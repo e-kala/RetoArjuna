@@ -118,6 +118,16 @@ if ($sesionIdParam) {
         }
     }
 }
+// W02: un recorrido iniciado se muestra en su modalidad aunque el Wizard cambie después.
+$presentacionVista = (string) ($quiz['presentacion'] ?? 'formulario');
+$sesionVistaId = $sesionActiva ? (int) $sesionActiva['id'] : $sesionCompletadaId;
+if ($sesionVistaId) {
+    $stmt = $conn->prepare('SELECT config_json FROM quiz_dinamico_sesiones WHERE id=? AND usuario_id=?');
+    $stmt->bind_param('ii', $sesionVistaId, $usuarioId);
+    $stmt->execute();
+    $presentacionVista = wizard_presentacion_sesion($stmt->get_result()->fetch_row()[0] ?? null, $presentacionVista);
+    $stmt->close();
+}
 $retoma = null;
 if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
     $detalleRetoma = quiz_dinamico_sesion_detalle($conn, (int) $sesionActiva['id'], $usuarioId);
@@ -384,7 +394,7 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
 (function(){
   const CSRF_TOKEN = <?= json_encode(csrf_token()) ?>;
   const VOZ_DISPONIBLE = <?= wizard_voz_realtime_disponible() ? 'true' : 'false' ?>;
-  const PRESENTACION = <?= json_encode((string) ($quiz['presentacion'] ?? 'formulario')) ?>;
+  const PRESENTACION = <?= json_encode($presentacionVista) ?>;
   const IA_ACTIVA = <?= (int) ($quiz['ia_activa'] ?? 0) === 1 ? 'true' : 'false' ?>;
   const RETOMA = <?= json_encode($retoma, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
   let vozActiva = null;
@@ -718,9 +728,11 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
       body: new URLSearchParams({ sesion_id: sesionId, cambio_id: cambioId, csrf_token: CSRF_TOKEN }),
     }).then(r => r.json()).then(d => {
       if (!d.success) { mostrar(d.message || 'No se pudo elegir el cambio.', false); if (alFallar) alFallar(); return; }
-      CAMBIO_ID = Number(d.cambio_id) || CAMBIO_ID;
+      // W02: otro cambio = otra práctica; la actual queda en pausa en el servidor.
+      if (d.redirigir) { mostrar(d.message, true); irA(d.redirigir); return; }
+      if (!d.referencia) CAMBIO_ID = Number(d.cambio_id) || CAMBIO_ID;
       const op = sel.querySelector('option[value="' + cambioId + '"]');
-      pintarFocoCambio(op ? { id: cambioId, cambio: op.dataset.cambio, area: op.dataset.area } : null);
+      pintarFocoCambio(op ? { id: cambioId, cambio: op.dataset.cambio, area: op.dataset.area, esReferencia: !!d.referencia } : null);
       // El servidor suelta la acción al cambiar de cambio: el menú de acciones lo refleja.
       const selAccion = document.getElementById('wzSelAccion');
       const opAccion = selAccion?.selectedOptions[0];
@@ -729,7 +741,7 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
       if (op && campo && campo.dataset.llenaConCambio === '1' && (campo.type === 'hidden' || !campo.value || campo.dataset.autollenado === '1')) {
         campo.value = op.dataset.cambio; campo.dataset.autollenado = '1';
       }
-      if (!ES_EMBEBIDO && REQUIERE_CAMBIO) {
+      if (!d.referencia && !ES_EMBEBIDO && REQUIERE_CAMBIO) {
         const u = new URL(location.href); u.searchParams.set('cambio', CAMBIO_ID); history.replaceState(null, '', u);
       }
       mostrar(d.message, true);
@@ -859,15 +871,16 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
     const mostrar = (txt, ok) => { aviso.textContent = txt; aviso.className = 'small mt-2 ' + (ok ? 'text-success' : 'text-danger'); };
     let previo = sel.value;
     const aplicar = d => {
-      CAMBIO_ID = Number(d.cambio.id) || CAMBIO_ID;
-      pintarFocoCambio(d.cambio);
+      if (d.redirigir) { mostrar(d.message, true); irA(d.redirigir); return; }
+      if (!d.referencia) CAMBIO_ID = Number(d.cambio.id) || CAMBIO_ID;
+      pintarFocoCambio(Object.assign({ esReferencia: !!d.referencia }, d.cambio));
       const selCambio = document.getElementById('wzSelCambio');
       if (selCambio && selCambio.querySelector('option[value="' + Number(d.cambio.id) + '"]')) selCambio.value = String(d.cambio.id);
       const campo = document.getElementById('respuestaTexto');
       if (campo && campo.dataset.llenaConAccion === '1' && (campo.type === 'hidden' || !campo.value || campo.dataset.autollenado === '1')) {
         campo.value = d.accion.descripcion; campo.dataset.autollenado = '1';
       }
-      if (!ES_EMBEBIDO && REQUIERE_CAMBIO) {
+      if (!d.referencia && !ES_EMBEBIDO && REQUIERE_CAMBIO) {
         const u = new URL(location.href); u.searchParams.set('cambio', CAMBIO_ID); history.replaceState(null, '', u);
       }
       mostrar(d.message, true);
@@ -920,8 +933,9 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
   // Barra fija «Trabajando en: …» con el cambio elegido (o null si no hay).
   function htmlFocoCambio(c){
     if (!c) return '';
-    return '<div class="alert alert-warning border-warning py-2 px-3 mb-0 d-flex align-items-center gap-2">' +
-      '<i class="bi bi-bullseye" aria-hidden="true"></i><div class="small"><span class="text-muted">Trabajando en:</span> ' +
+    // W02: una referencia temporal se distingue del cambio con el que se trabaja.
+    return '<div class="alert ' + (c.esReferencia ? 'alert-light border' : 'alert-warning border-warning') + ' py-2 px-3 mb-0 d-flex align-items-center gap-2">' +
+      '<i class="bi ' + (c.esReferencia ? 'bi-signpost' : 'bi-bullseye') + '" aria-hidden="true"></i><div class="small"><span class="text-muted">' + (c.esReferencia ? 'Referencia de esta práctica (no se guarda nada en ese cambio):' : 'Trabajando en:') + '</span> ' +
       '<strong>' + escapeHtml(c.cambio) + '</strong>' + (c.area ? ' <span class="text-muted">· ' + escapeHtml(c.area) + '</span>' : '') + '</div></div>';
   }
   function pintarFocoCambio(c){
@@ -1024,7 +1038,8 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
       html += '<div class="alert alert-light border small">' + escapeHtml(avisoRetoma) + '</div>';
       avisoRetoma = '';
     }
-    html += '<div class="pf-wz-foco mb-3' + (pregunta.cambio_actual ? '' : ' d-none') + '" id="wzFocoCambio">' + htmlFocoCambio(pregunta.cambio_actual) + '</div>' +
+    const focoInicial = pregunta.cambio_actual || (pregunta.referencia ? Object.assign({ esReferencia: true }, pregunta.referencia) : null);
+    html += '<div class="pf-wz-foco mb-3' + (focoInicial ? '' : ' d-none') + '" id="wzFocoCambio">' + htmlFocoCambio(focoInicial) + '</div>' +
       '<div class="card border-0 shadow-sm p-3 mb-3 pf-wz-cabecera">' +
       '<div class="fw-semibold mb-2">Asistente Arjuna para ' + escapeHtml(QUIZ_TITULO) + '</div>' +
       '<div class="d-flex align-items-center gap-3">' +
@@ -1122,7 +1137,7 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
       const op = document.getElementById('wzSelAccion')?.selectedOptions[0];
       if (!campo.value && op && op.dataset.descripcion) campo.value = op.dataset.descripcion;
     }
-    pintarFocoCambio(pregunta.cambio_actual || null);
+    pintarFocoCambio(pregunta.cambio_actual || (pregunta.referencia ? Object.assign({ esReferencia: true }, pregunta.referencia) : null));
     // Si la pregunta pide el cambio (menú de cambios + respuesta de texto), el
     // cambio elegido llena la respuesta; la persona puede ajustarla.
     if (pregunta.comoTexto && Array.isArray(pregunta.cambios)) {

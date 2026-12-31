@@ -25,7 +25,7 @@ $operacion = (string) ($_POST['operacion'] ?? 'elegir');
 $usuarioId = (int) $_SESSION['usuario_perfil_id'];
 
 try {
-    $stmt = $conn->prepare("SELECT quiz_id,es_preview,proceso_id FROM quiz_dinamico_sesiones WHERE id=? AND usuario_id=? AND estado='en_progreso'");
+    $stmt = $conn->prepare("SELECT quiz_id,es_preview,proceso_id,pregunta_para_que_id,config_json FROM quiz_dinamico_sesiones WHERE id=? AND usuario_id=? AND estado='en_progreso'");
     $stmt->bind_param('ii', $sesionId, $usuarioId);
     $stmt->execute();
     $sesion = $stmt->get_result()->fetch_assoc();
@@ -83,6 +83,24 @@ try {
     }
 
     $procesoId = (int) $cambio['id'];
+    $respuestaAccion = [
+        'success' => true,
+        'accion' => ['id' => $accionId, 'descripcion' => (string) $accion['descripcion']],
+        'cambio' => ['id' => $procesoId, 'cambio' => (string) $cambio['cambio'], 'area' => (string) $cambio['area']],
+    ];
+    if (!wizard_sesion_con_vinculo($conn, $sesion)) {
+        // W02: referencia temporal (la acción nueva sí quedó en Mi proceso si se creó).
+        wizard_sesion_guardar_referencia($conn, $sesionId, $usuarioId, $sesion['config_json'] ?? null, $procesoId, $accionId);
+        echo json_encode($respuestaAccion + ['referencia' => true, 'message' => ($operacion === 'crear' ? 'Acción agregada a «' . $cambio['cambio'] . '». ' : '')
+            . 'La usarás como referencia en este recorrido.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    if (!empty($sesion['proceso_id']) && (int) $sesion['proceso_id'] !== $procesoId) {
+        // W02: la acción es de otro cambio = otra práctica; esta queda en pausa.
+        echo json_encode($respuestaAccion + ['redirigir' => wizard_url_otra_practica((int) $sesion['quiz_id'], !empty($sesion['es_preview']), $procesoId),
+            'message' => 'Esa acción es de «' . $cambio['cambio'] . '». Tu recorrido actual queda en pausa y se abre el de ese cambio…'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
     $cambioCambia = (int) $sesion['proceso_id'] !== $procesoId;
     $stmt = $conn->prepare('UPDATE quiz_dinamico_sesiones SET proceso_id=?, accion_id=? WHERE id=? AND usuario_id=?');
     $stmt->bind_param('iiii', $procesoId, $accionId, $sesionId, $usuarioId);

@@ -259,6 +259,73 @@ function quiz_dinamico_acceso_cambio(mysqli $conn, int $quizId, array $usuario):
     return false;
 }
 
+/**
+ * Modalidad del recorrido (W02): Chat = 'conversacion', Bloques = 'formulario';
+ * 'hibrida' solo la conservan Wizards anteriores. Una sesión iniciada usa la
+ * de su instantánea (config_json); si no la tiene, la vigente del Wizard.
+ */
+function wizard_modalidades(): array
+{
+    return ['conversacion' => 'Chat', 'formulario' => 'Bloques', 'hibrida' => 'Híbrida (versión anterior)'];
+}
+
+function wizard_presentacion_sesion(?string $configJson, ?string $vigente): string
+{
+    $cfg = json_decode((string) $configJson, true);
+    $valor = is_array($cfg) ? (string) ($cfg['presentacion'] ?? '') : '';
+    if (!array_key_exists($valor, wizard_modalidades())) $valor = (string) $vigente;
+    return array_key_exists($valor, wizard_modalidades()) ? $valor : 'formulario';
+}
+
+/**
+ * W02: ¿la sesión tiene permiso de escribir en un cambio (vínculo)? Solo si el
+ * Wizard pidió elegir el cambio al empezar (menú de cambio o «para qué») o si
+ * su operación al terminar escribe en un cambio (agregar/asociar acción). Sin
+ * vínculo, lo que se elija dentro de una pregunta es una referencia temporal:
+ * no mueve la cadena, no cambia proceso_id ni pide altas al cerrar.
+ */
+function wizard_sesion_con_vinculo(mysqli $conn, array $sesion): bool
+{
+    if (!empty($sesion['pregunta_para_que_id'])) return true;
+    $escribeEnCambio = static fn ($op) => in_array((string) $op, ['asociar_accion', 'agregar_accion', 'para_que'], true);
+    $cfg = json_decode((string) ($sesion['config_json'] ?? ''), true);
+    if (is_array($cfg) && isset($cfg['menus']['cambio'])) return $cfg['menus']['cambio'] !== 'ninguno' || $escribeEnCambio($cfg['operacion'] ?? '');
+    require_once __DIR__ . '/wizard_cadenas.php';
+    $stmt = $conn->prepare('SELECT pregunta_para_que_id, menu_cambio, operacion FROM quiz_dinamico WHERE id=?');
+    $quizId = (int) ($sesion['quiz_id'] ?? 0);
+    $stmt->bind_param('i', $quizId);
+    $stmt->execute();
+    $quiz = $stmt->get_result()->fetch_assoc() ?: [];
+    $stmt->close();
+    return $quiz && (wizard_usa_selector_cambio($quiz) || $escribeEnCambio($quiz['operacion'] ?? ''));
+}
+
+/** Referencia temporal elegida en la sesión: ['cambio_id' => int, 'accion_id' => ?int] o null. */
+function wizard_sesion_referencia(array $sesion): ?array
+{
+    $cfg = json_decode((string) ($sesion['config_json'] ?? ''), true);
+    $ref = is_array($cfg) ? ($cfg['referencia'] ?? null) : null;
+    return is_array($ref) && !empty($ref['cambio_id']) ? ['cambio_id' => (int) $ref['cambio_id'], 'accion_id' => !empty($ref['accion_id']) ? (int) $ref['accion_id'] : null] : null;
+}
+
+function wizard_sesion_guardar_referencia(mysqli $conn, int $sesionId, int $usuarioId, ?string $configJson, int $cambioId, ?int $accionId): void
+{
+    $cfg = json_decode((string) $configJson, true);
+    if (!is_array($cfg)) $cfg = [];
+    $cfg['referencia'] = ['cambio_id' => $cambioId, 'accion_id' => $accionId];
+    $json = json_encode($cfg, JSON_UNESCAPED_UNICODE);
+    $stmt = $conn->prepare('UPDATE quiz_dinamico_sesiones SET config_json=? WHERE id=? AND usuario_id=?');
+    $stmt->bind_param('sii', $json, $sesionId, $usuarioId);
+    $stmt->execute();
+    $stmt->close();
+}
+
+/** URL para pasar a otra práctica (cambio) del mismo Wizard: la actual queda en pausa. */
+function wizard_url_otra_practica(int $quizId, bool $preview, int $cambioId): string
+{
+    return '?action=quiz_dinamico&id=' . $quizId . ($preview ? '&preview=1' : '') . '&cambio=' . $cambioId;
+}
+
 function quiz_dinamico_cambio_propio(mysqli $conn, int $usuarioId, int $procesoId, bool $bloquear = false): ?array
 {
     // Vista previa: un cambio agregado durante la prueba vive solo en la sesión (W08).
@@ -567,9 +634,13 @@ function quiz_dinamico_validar_grafo(array $preguntas, ?int $preguntaInicialId):
 }
 
 /** Elimina sesiones de vista previa y cualquier pregunta IA ligada a ellas. */
-function quiz_dinamico_limpiar_previews(mysqli $conn, int $quizId, ?int $usuarioId = null): void
+function quiz_dinamico_limpiar_previews(mysqli $conn, int $quizId, ?int $usuarioId = null, bool $soloMismoCambio = false, ?int $procesoId = null): void
 {
-    if ($usuarioId !== null) {
+    if ($usuarioId !== null && $soloMismoCambio) {
+        // W02: la prueba de otro cambio queda en pausa; solo se reemplaza la del mismo.
+        $stmt = $conn->prepare('SELECT id FROM quiz_dinamico_sesiones WHERE usuario_id=? AND quiz_id=? AND es_preview=1 AND proceso_id <=> ?');
+        $stmt->bind_param('iii', $usuarioId, $quizId, $procesoId);
+    } elseif ($usuarioId !== null) {
         $stmt = $conn->prepare('SELECT id FROM quiz_dinamico_sesiones WHERE usuario_id=? AND quiz_id=? AND es_preview=1');
         $stmt->bind_param('ii', $usuarioId, $quizId);
     } else {
@@ -606,7 +677,7 @@ function quiz_dinamico_iniciar_sesion(mysqli $conn, int $usuarioId, int $quizId,
         // Una nueva prueba reemplaza las anteriores del mismo admin/Wizard.
         // Primero se eliminan preguntas materializadas por IA para no dejar
         // registros de sesión huérfanos.
-        quiz_dinamico_limpiar_previews($conn, $quizId, $usuarioId);
+        quiz_dinamico_limpiar_previews($conn, $quizId, $usuarioId, true, $procesoId);
     }
 
     $iaEstado = $iaActiva ? 'pendiente' : 'no_aplica';

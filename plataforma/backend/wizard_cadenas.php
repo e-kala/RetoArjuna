@@ -108,7 +108,7 @@ function wizard_usa_selector_cambio(array $quiz): bool
 function wizard_config_instantanea(mysqli $conn, int $quizId): array
 {
     wizard_cadenas_asegurar_esquema($conn);
-    $s = $conn->prepare('SELECT version, menu_area, menu_cambio, menu_acciones, operacion, operacion_pregunta_id, pregunta_para_que_id, objetivo_pedagogico, criterio_observable, metodo_validacion FROM quiz_dinamico WHERE id=?');
+    $s = $conn->prepare('SELECT version, presentacion, menu_area, menu_cambio, menu_acciones, operacion, operacion_pregunta_id, pregunta_para_que_id, objetivo_pedagogico, criterio_observable, metodo_validacion FROM quiz_dinamico WHERE id=?');
     $s->bind_param('i', $quizId);
     $s->execute();
     $q = $s->get_result()->fetch_assoc() ?: [];
@@ -121,6 +121,8 @@ function wizard_config_instantanea(mysqli $conn, int $quizId): array
     $s->close();
     return [
         'quiz_version' => (int) ($q['version'] ?? 1),
+        // W02: la sesión conserva la modalidad con la que empezó.
+        'presentacion' => $q['presentacion'] ?? 'formulario',
         'funciones' => ['principal' => $f['principal'], 'secundarias' => $f['secundarias'], 'catalogo_version' => $catalogo],
         'menus' => ['area' => $q['menu_area'] ?? 'ninguno', 'cambio' => $q['menu_cambio'] ?? 'ninguno', 'acciones' => $q['menu_acciones'] ?? 'ninguno'],
         'operacion' => $q['operacion'] ?? 'contexto',

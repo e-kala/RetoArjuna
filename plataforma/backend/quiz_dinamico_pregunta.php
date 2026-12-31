@@ -16,7 +16,7 @@ $sesionId = (int) ($_GET['sesion_id'] ?? 0);
 $preguntaId = (int) ($_GET['pregunta_id'] ?? 0);
 $usuarioId = (int) $_SESSION['usuario_perfil_id'];
 
-$stmt = $conn->prepare("SELECT quiz_id,es_preview,pregunta_actual_id,ia_paso_pendiente_json,proceso_id,accion_id,pregunta_para_que_id,sesion_base_id FROM quiz_dinamico_sesiones WHERE id = ? AND usuario_id = ? AND estado='en_progreso'");
+$stmt = $conn->prepare("SELECT quiz_id,es_preview,pregunta_actual_id,ia_paso_pendiente_json,proceso_id,accion_id,pregunta_para_que_id,sesion_base_id,config_json FROM quiz_dinamico_sesiones WHERE id = ? AND usuario_id = ? AND estado='en_progreso'");
 $stmt->bind_param('ii', $sesionId, $usuarioId);
 $stmt->execute();
 $sesion = $stmt->get_result()->fetch_assoc();
@@ -118,12 +118,16 @@ if ($preguntaExtra) {
 }
 $bloque = min($bloque, max(1, $totalBloques));
 
+// W02: sin vínculo, lo marcado como «actual» es la referencia temporal elegida.
+$referencia = wizard_sesion_referencia($sesion);
+$marcaCambio = (int) ($referencia['cambio_id'] ?? $sesion['proceso_id'] ?? 0);
+$marcaAccion = (int) ($referencia ? ($referencia['accion_id'] ?? 0) : ($sesion['accion_id'] ?? 0));
 $cambiosUsuario = null;
 if ((int) ($pregunta['mostrar_cambios'] ?? 0) === 1) {
     $cambiosUsuario = [];
     foreach (wizard_procesos_usuario($conn, $usuarioId) as $c) {
         if (!in_array($c['estado'], ['activo', 'pausado'], true)) continue;
-        $cambiosUsuario[] = ['id' => (int) $c['id'], 'cambio' => $c['cambio'], 'area' => $c['area'], 'actual' => (int) $c['id'] === (int) ($sesion['proceso_id'] ?? 0)];
+        $cambiosUsuario[] = ['id' => (int) $c['id'], 'cambio' => $c['cambio'], 'area' => $c['area'], 'actual' => (int) $c['id'] === $marcaCambio];
     }
 }
 
@@ -137,9 +141,9 @@ if ((int) ($pregunta['mostrar_acciones'] ?? 0) === 1) {
         foreach ($c['acciones'] as $a) {
             if ($a['estado'] === 'descartada') continue;
             $lista[] = ['id' => (int) $a['id'], 'descripcion' => (string) $a['descripcion'], 'estado' => wizard_procesos_etiqueta('accion_estado', $a['estado']),
-                'actual' => (int) $a['id'] === (int) ($sesion['accion_id'] ?? 0)];
+                'actual' => (int) $a['id'] === $marcaAccion];
         }
-        $accionesUsuario[] = ['cambio_id' => (int) $c['id'], 'cambio' => $c['cambio'], 'area' => $c['area'], 'actual' => (int) $c['id'] === (int) ($sesion['proceso_id'] ?? 0), 'acciones' => $lista];
+        $accionesUsuario[] = ['cambio_id' => (int) $c['id'], 'cambio' => $c['cambio'], 'area' => $c['area'], 'actual' => (int) $c['id'] === $marcaCambio, 'acciones' => $lista];
     }
 }
 
@@ -154,6 +158,9 @@ echo json_encode([
         'acciones' => $accionesUsuario,
         // Cambio con el que se trabaja: se muestra fijo arriba durante todo el recorrido.
         'cambio_actual' => !empty($cambio) ? ['id' => (int) $cambio['id'], 'cambio' => (string) $cambio['cambio'], 'area' => (string) $cambio['area']] : null,
+        // W02: referencia temporal (sin vínculo): se muestra aparte del cambio de trabajo.
+        'referencia' => ($referencia && ($refCambio = quiz_dinamico_cambio_propio($conn, $usuarioId, $referencia['cambio_id'])))
+            ? ['id' => (int) $refCambio['id'], 'cambio' => (string) $refCambio['cambio'], 'area' => (string) $refCambio['area']] : null,
         'id' => (int) $pregunta['id'],
         'tipo' => $pregunta['tipo'],
         'enunciado' => $pregunta['enunciado'],

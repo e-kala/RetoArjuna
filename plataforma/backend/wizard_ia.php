@@ -463,7 +463,7 @@ function wizard_ia_procesar_sesion(mysqli $conn, int $sesionId, int $usuarioId):
 {
     quiz_dinamico_asegurar_esquema($conn);
     $stmt = $conn->prepare(
-        "SELECT s.id, s.ia_estado, s.consentimiento_ia_at, s.es_preview, q.titulo, q.ia_activa, q.ia_objetivo,
+        "SELECT s.id, s.ia_estado, s.consentimiento_ia_at, s.es_preview, s.quiz_id, s.pregunta_para_que_id, s.config_json, q.titulo, q.ia_activa, q.ia_objetivo,
                 q.ia_generar_resumen, q.ia_generar_preguntas
          FROM quiz_dinamico_sesiones s JOIN quiz_dinamico q ON q.id=s.quiz_id
          WHERE s.id=? AND s.usuario_id=? AND s.estado='completada'"
@@ -609,7 +609,9 @@ function wizard_ia_procesar_sesion(mysqli $conn, int $sesionId, int $usuarioId):
             $stmt->bind_param('isssss', $usuarioId, $perfilResumen, $logros, $motivaciones, $enfoques, $preguntasJson); $stmt->execute(); $stmt->close();
         }
         // La propuesta se guarda también en la vista previa. Mi proceso solo cambia al confirmar.
-        wizard_acciones_guardar_propuesta($conn, $usuarioId, $sesionId, (array) ($resultado['procesos_cambio'] ?? []));
+        // W02: con una referencia temporal y sin vínculo no se piden altas al cerrar.
+        $soloReferencia = wizard_sesion_referencia($sesion) && !wizard_sesion_con_vinculo($conn, $sesion);
+        wizard_acciones_guardar_propuesta($conn, $usuarioId, $sesionId, $soloReferencia ? [] : (array) ($resultado['procesos_cambio'] ?? []));
         return 'completada';
     } catch (Throwable $e) {
         $mensajeInterno = mb_strimwidth($e->getMessage(), 0, 480, '…');
@@ -626,7 +628,7 @@ function wizard_duda_responder(mysqli $conn, int $sesionId, int $usuarioId, stri
     $duda = mb_strimwidth(trim($duda), 0, 500, '…');
     if ($duda === '') throw new DomainException('Escribe tu pregunta.');
     $stmt = $conn->prepare(
-        "SELECT q.titulo, q.presentacion, q.ia_activa, p.enunciado
+        "SELECT q.titulo, q.presentacion, q.ia_activa, p.enunciado, s.config_json
          FROM quiz_dinamico_sesiones s
          JOIN quiz_dinamico q ON q.id=s.quiz_id
          JOIN quiz_dinamico_preguntas p ON p.id=s.pregunta_actual_id
@@ -636,7 +638,7 @@ function wizard_duda_responder(mysqli $conn, int $sesionId, int $usuarioId, stri
     $stmt->execute();
     $fila = $stmt->get_result()->fetch_assoc();
     $stmt->close();
-    if (!$fila || !in_array($fila['presentacion'], ['conversacion', 'hibrida'], true) || !(int) $fila['ia_activa']) {
+    if (!$fila || !in_array(wizard_presentacion_sesion($fila['config_json'] ?? null, $fila['presentacion'] ?? null), ['conversacion', 'hibrida'], true) || !(int) $fila['ia_activa']) {
         throw new DomainException('Esta pregunta se responde en el recorrido.');
     }
     if (!wizard_ia_esta_lista()) throw new DomainException('Ahora no puedo aclararlo. Puedes responder la pregunta por escrito.');

@@ -51,7 +51,7 @@ $opcionIds = is_array($opcionIds) ? array_values(array_unique(array_filter(array
 $texto = isset($_POST['texto_respuesta']) ? trim((string) $_POST['texto_respuesta']) : null;
 $usuarioId = (int) $_SESSION['usuario_perfil_id'];
 
-$stmt = $conn->prepare("SELECT s.id,s.quiz_id,s.es_preview,s.proceso_id,s.pregunta_actual_id,s.ia_estado,s.pausa_texto_hash,p.tipo,p.permite_omitir,p.solo_informativa,q.pregunta_para_que_id,q.presentacion
+$stmt = $conn->prepare("SELECT s.id,s.quiz_id,s.es_preview,s.proceso_id,s.pregunta_actual_id,s.ia_estado,s.pausa_texto_hash,p.tipo,p.permite_omitir,p.solo_informativa,q.pregunta_para_que_id,q.presentacion,s.config_json
     FROM quiz_dinamico_sesiones s JOIN quiz_dinamico_preguntas p ON p.id=s.pregunta_actual_id
     JOIN quiz_dinamico q ON q.id=s.quiz_id WHERE s.id=? AND s.usuario_id=? AND s.estado='en_progreso'");
 $stmt->bind_param('ii', $sesionId, $usuarioId);
@@ -189,7 +189,7 @@ if (($pasoIa['estado'] ?? '') === 'error') {
     exit;
 }
 if (($pasoIa['estado'] ?? '') === 'pendiente') {
-    $conversa = in_array((string) ($sesion['presentacion'] ?? 'formulario'), ['conversacion', 'hibrida'], true);
+    $conversa = in_array(wizard_presentacion_sesion($sesion['config_json'] ?? null, $sesion['presentacion'] ?? null), ['conversacion', 'hibrida'], true);
     if ($conversa) {
         $confirmacion = $pasoIa['confirmacion'];
         echo json_encode(['success' => true, 'requiere_confirmacion' => true, 'confirmacion' => [

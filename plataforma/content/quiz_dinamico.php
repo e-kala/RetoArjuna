@@ -30,6 +30,14 @@ $volverActual = urlencode((string) ($_SERVER['REQUEST_URI'] ?? ''));
 // y detendría el audio en reproducción) y en su lugar dispara un evento que
 // el modal escucha para recargarse a sí mismo sin salir de la página.
 $embebido = ($_GET['embebido'] ?? '') === '1';
+// W04: regreso al origen (curso, sesión de evento, Mi proceso, Mis Wizards o
+// evidencia). Solo rutas propias (volver_validado). Se recuerda por Wizard
+// para que siga disponible al recargar o al pasar de pregunta.
+if (isset($_GET['volver'])) {
+    $volverWz = volver_validado((string) $_GET['volver']);
+    if ($volverWz !== '') $_SESSION['wizard_volver'][(int) ($_GET['id'] ?? 0)] = $volverWz;
+}
+$volverWizard = $embebido ? '' : (string) ($_SESSION['wizard_volver'][(int) ($_GET['id'] ?? 0)] ?? '');
 
 if (!$usuario) {
     ?>
@@ -136,6 +144,9 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
 }
 ?>
 <div class="container" style="margin-top: 143px; margin-bottom: 60px; max-width:720px;">
+  <?php if ($volverWizard !== '' && !$esVistaPrevia): ?>
+    <a class="btn btn-link btn-sm px-0 mb-2" id="wzVolverOrigen" href="<?= htmlspecialchars($volverWizard) ?>">← Volver a donde estabas</a>
+  <?php endif; ?>
   <?php if ($cambioWizard && !$sesionCompletadaId): ?>
     <p class="small mb-2" id="wzCambioSeleccionado"><strong>Cambio seleccionado:</strong> <?= htmlspecialchars($cambioWizard['cambio']) ?></p>
     <?php if (!$embebido && !$esVistaPrevia): ?>
@@ -144,7 +155,7 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
   <?php endif; ?>
   <?php if ($esVistaPrevia): ?>
     <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2">
-      <span><strong>Vista previa de administrador.</strong> Puedes probar este Wizard sin publicarlo; esta sesión no aparecerá en historiales ni modificará tu perfil, y las propuestas para Mi proceso se simulan. Solo lo que agregues tú a mano con «Agregar…» se guarda en tu Mi proceso.</span>
+      <span><strong>Vista previa de administrador.</strong> Puedes probar este Wizard sin publicarlo; esta sesión no aparecerá en historiales ni modificará tu perfil ni tu Mi proceso. Las propuestas se simulan, y lo que agregues a mano con «Agregar…» existe solo en esta prueba.</span>
       <a class="btn btn-sm btn-outline-dark" href="panel/admin/quiz_dinamico_form.php?id=<?= $quizId ?>">Volver a editar</a>
     </div>
   <?php endif; ?>

@@ -140,7 +140,7 @@ foreach ($evidencias as $e) {
     <?php endforeach; ?>
     <?php foreach ($sesionesSinCadena as $s): $completada = $s['estado'] === 'completada'; $fecha = $completada && !empty($s['completada_at']) ? $s['completada_at'] : $s['iniciada_at'];
       $cambio = $s['proceso_id'] && isset($mpPorId[(int) $s['proceso_id']]) ? $mpPorId[(int) $s['proceso_id']] : null;
-      $urlWizard = BASE_URL . '/index.php?action=quiz_dinamico&id=' . (int) $s['quiz_id'] . ($s['proceso_id'] ? '&cambio=' . (int) $s['proceso_id'] : ''); ?>
+      $urlWizard = BASE_URL . '/index.php?action=quiz_dinamico&id=' . (int) $s['quiz_id'] . ($s['proceso_id'] ? '&cambio=' . (int) $s['proceso_id'] : '') . '&volver=' . rawurlencode((string) ($_SERVER['REQUEST_URI'] ?? '')); ?>
       <article class="pf-mp-evid" data-filtro data-programa="<?= $wzH($s['programa']) ?>" data-estado="<?= $completada ? 'completado' : 'en_curso' ?>" data-funciones="<?= $wzH(implode(',', $s['funciones'])) ?>">
         <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
           <span class="pf-mp-evid-tipo<?= $completada ? '' : ' en-curso' ?>"><?= $completada ? 'Recorrido completado' : 'Recorrido en progreso' ?></span>

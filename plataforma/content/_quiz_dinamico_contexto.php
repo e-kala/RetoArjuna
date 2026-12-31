@@ -36,7 +36,7 @@ $pfSufijoCambio=$pfCambioCtx?'&cambio='.(int)$pfCambioCtx['id']:'';
       <?php if($pfQuizModal):?>
         <button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0 pf-wizard-abrir" data-wizard-url="?action=quiz_dinamico&id=<?=(int)$pfQuiz['id']?><?=empty($pfQuiz['sustituido'])?$pfSufijoCambio:''?>"><?=!empty($pfQuiz['sustituido'])?'Terminar →':'Comenzar →'?></button>
       <?php else:?>
-        <a class="btn btn-sm btn-outline-primary flex-shrink-0" href="?action=quiz_dinamico&id=<?=(int)$pfQuiz['id']?><?=$pfSufijoCambio?>">Comenzar →</a>
+        <a class="btn btn-sm btn-outline-primary flex-shrink-0" href="?action=quiz_dinamico&id=<?=(int)$pfQuiz['id']?><?=$pfSufijoCambio?>&amp;volver=<?=rawurlencode((string)($_SERVER['REQUEST_URI']??''))?>">Comenzar →</a>
       <?php endif;?>
     </div>
   <?php endforeach;?>

@@ -2,6 +2,7 @@
 // Registro transversal de procesos de cambio. Las respuestas del Wizard siguen
 // siendo la fuente original; estas tablas ofrecen una vista estructurada,
 // editable e historica para reutilizarla entre cursos.
+require_once __DIR__ . '/quiz_dinamico.php';
 
 function wizard_procesos_asegurar_esquema(mysqli $conn): void
 {

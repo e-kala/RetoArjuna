@@ -43,6 +43,7 @@ if ((int) $sesion['orientar_pregunta'] === 1 && trim((string) $sesion['orientaci
     $guion = trim((string) $sesion['orientacion_texto']) . "\n\n" . $guion;
 }
 $guion = str_replace('**', '', $guion); // las negritas del texto no se pronuncian
+$guion = preg_replace('/\bArjuna\b/u', 'Aryuna', $guion) ?? $guion; // así lo pronuncia bien la voz (en pantalla sigue «Arjuna»)
 $segmentos = wizard_narracion_segmentos($guion);
 if (!$segmentos) {
     echo json_encode(['success' => false, 'message' => 'Esta narración no tiene texto para leer.']);

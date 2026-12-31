@@ -1023,7 +1023,56 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
       }
     };
     if (estadoNarracion) estadoNarracion.textContent = 'Narrando…';
+    // W07: sin doble reproducción. El audio de un documento se pausa (no se toca nada más).
+    document.querySelectorAll('audio, video').forEach(m => { if (!m.paused) m.pause(); });
     await audioNarracion.play();
+  }
+  // Si se reproduce el audio de un documento, la narración solo se pausa: el Wizard no cambia.
+  if (!window.pfWzGuardiaAudio) {
+    window.pfWzGuardiaAudio = true;
+    document.addEventListener('play', ev => {
+      if (ev.target === audioNarracion || audioNarracion.paused) return;
+      if (narracionTimer) { clearTimeout(narracionTimer); narracionTimer = null; }
+      audioNarracion.pause();
+      const estado = document.getElementById('wzEstadoNarracion');
+      if (estado) estado.textContent = 'Narración en pausa';
+    }, true);
+  }
+
+  // W07: dictado editable. Detiene la lectura, escribe en el campo y nunca envía
+  // ni avanza: la persona revisa, corrige y pulsa Continuar. «Cancelar» deshace.
+  const Reconocimiento = window.SpeechRecognition || window.webkitSpeechRecognition;
+  function montarDictado(campo){
+    if (!Reconocimiento || !campo || campo.type === 'hidden') return;
+    const barra = document.createElement('div');
+    barra.className = 'd-flex flex-wrap align-items-center gap-2 mb-3';
+    barra.innerHTML = '<button type="button" class="btn btn-sm btn-outline-secondary" data-dictar aria-pressed="false"><i class="bi bi-mic me-1" aria-hidden="true"></i>Dictar</button>'
+      + '<button type="button" class="btn btn-sm btn-link d-none" data-dictar-cancelar>Cancelar dictado</button>'
+      + '<span class="small text-muted" data-dictar-estado role="status" aria-live="polite"></span>';
+    campo.after(barra);
+    const btn = barra.querySelector('[data-dictar]'), cancelar = barra.querySelector('[data-dictar-cancelar]'), estado = barra.querySelector('[data-dictar-estado]');
+    let rec = null, base = '', previo = '';
+    const terminar = (msg) => { if (rec) { try { rec.stop(); } catch (e) {} } rec = null; btn.setAttribute('aria-pressed', 'false'); btn.innerHTML = '<i class="bi bi-mic me-1" aria-hidden="true"></i>Dictar'; cancelar.classList.add('d-none'); estado.textContent = msg || ''; };
+    btn.onclick = () => {
+      if (rec) { terminar('Listo. Revisa el texto y pulsa Continuar cuando quieras.'); campo.focus(); return; }
+      detenerNarracion();
+      const estadoN = document.getElementById('wzEstadoNarracion'); if (estadoN) estadoN.textContent = 'Narración en pausa';
+      previo = campo.value; base = campo.value ? campo.value.replace(/\s*$/, ' ') : '';
+      rec = new Reconocimiento();
+      rec.lang = 'es-MX'; rec.interimResults = true; rec.continuous = true;
+      rec.onresult = ev => {
+        let final = '', parcial = '';
+        for (let i = 0; i < ev.results.length; i++) (ev.results[i].isFinal ? (final += ev.results[i][0].transcript) : (parcial += ev.results[i][0].transcript));
+        campo.value = (base + final + parcial).replace(/\s+/g, ' ').trimStart();
+        campo.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      rec.onerror = ev => terminar(ev.error === 'not-allowed' || ev.error === 'service-not-allowed' ? 'No hay permiso para usar el micrófono. Puedes escribir tu respuesta.' : 'El dictado se detuvo. Puedes seguir escribiendo.');
+      rec.onend = () => { if (rec) terminar('Listo. Revisa el texto y pulsa Continuar cuando quieras.'); };
+      try { rec.start(); } catch (e) { terminar('No se pudo iniciar el dictado.'); return; }
+      btn.setAttribute('aria-pressed', 'true'); btn.innerHTML = '<i class="bi bi-stop-fill me-1" aria-hidden="true"></i>Terminar dictado';
+      cancelar.classList.remove('d-none'); estado.textContent = 'Escuchando… lo que digas aparece en el campo.';
+    };
+    cancelar.onclick = () => { const r = rec; rec = null; if (r) { try { r.abort(); } catch (e) {} } campo.value = previo; terminar('Dictado cancelado.'); campo.focus(); };
   }
 
   function pintarPregunta(sesionId, pregunta, puedeRegresar){
@@ -1168,6 +1217,7 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
     montarSelectorAcciones(sesionId);
     if (pregunta.comparar) montarTarjeta(sesionId, pregunta.id);
     precargarRespuesta(pregunta);
+    if (tieneTexto) montarDictado(document.getElementById('respuestaTexto'));
     // W03: recargar con una interpretación pendiente la vuelve a mostrar (no repite el turno).
     if (pregunta.confirmacion_pendiente) tarjetaConfirmacion(sesionId, pregunta.confirmacion_pendiente);
     if (preguntaDeAccion) {
@@ -1315,7 +1365,19 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
           csrf: CSRF_TOKEN,
           yaNarrada: narracionEscuchada,
           alCerrar: function () { vozActiva = null; if (btnVoz.isConnected) btnVoz.disabled = false; },
-          alConfirmar: function (resumen) { vozActiva = null; enviarRespuesta(sesionId, pregunta.id, null, resumen, []); }
+          // W07: lo hablado no se envía solo; queda en el campo para revisarlo y pulsar Continuar.
+          alConfirmar: function (resumen) {
+            vozActiva = null;
+            const campo = document.getElementById('respuestaTexto');
+            if (!campo) { enviarRespuesta(sesionId, pregunta.id, null, resumen, []); return; }
+            campo.value = resumen; campo.dispatchEvent(new Event('input', { bubbles: true }));
+            contenedorVoz.remove(); volverEjercicio.remove();
+            if (btnVoz.isConnected) btnVoz.disabled = false;
+            let nota = document.getElementById('wzVozNota');
+            if (!nota) { nota = document.createElement('div'); nota.id = 'wzVozNota'; nota.className = 'small text-success mb-2'; nota.setAttribute('role', 'status'); campo.after(nota); }
+            nota.textContent = 'Pasamos tu respuesta hablada al campo. Revísala, corrígela si hace falta y pulsa Continuar.';
+            campo.focus();
+          }
         });
       });
     }

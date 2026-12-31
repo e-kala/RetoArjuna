@@ -1026,13 +1026,19 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
       ? 'Bloque ' + Math.min(progresoBloque.bloque, progresoBloque.total) + ' de ' + progresoBloque.total + (progresoBloque.extra ? ' · pregunta extra' : '')
       : '';
     let html = '';
-    if (PRESENTACION !== 'formulario' && Array.isArray(pregunta.historial) && pregunta.historial.length) {
-      html += '<div class="d-grid gap-2 mb-3" id="wzChat">';
-      pregunta.historial.forEach(turno => {
+    // W03: el historial conserva la bienvenida (con párrafos y negritas). En
+    // Chat se ve como conversación; en Bloques, plegado sobre la tarea activa.
+    if (Array.isArray(pregunta.historial) && pregunta.historial.length) {
+      const turnos = pregunta.historial.map(turno => {
         const propio = turno.rol === 'tu';
-        html += '<div class="rounded-3 p-2 small" style="max-width:92%;' + (propio ? 'margin-left:auto;background:#fff4e5' : 'background:#f4f6f8') + '"><div class="fw-semibold">' + (propio ? 'Tú' : 'Arjuna') + '</div>' + escapeHtml(turno.texto) + '</div>';
-      });
-      html += '</div>';
+        return '<div class="rounded-3 p-2 small' + (turno.bienvenida ? ' border' : '') + '" style="max-width:92%;overflow-wrap:anywhere;' + (propio ? 'margin-left:auto;background:#fff4e5' : 'background:#f4f6f8') + '"><div class="fw-semibold">' + (propio ? 'Tú' : (turno.bienvenida ? 'Arjuna · Bienvenida' : 'Arjuna')) + '</div>' + formatoTexto(turno.texto) + '</div>';
+      }).join('');
+      if (PRESENTACION === 'formulario') {
+        const respondidas = pregunta.historial.filter(t => t.rol === 'tu').length;
+        html += '<details class="card border-0 shadow-sm p-3 mb-3" id="wzHistorialBloques"><summary class="small fw-semibold">Ver la introducción y lo que ya respondiste' + (respondidas ? ' (' + respondidas + ')' : '') + '</summary><div class="d-grid gap-2 mt-3">' + turnos + '</div></details>';
+      } else {
+        html += '<div class="d-grid gap-2 mb-3" id="wzChat">' + turnos + '</div>';
+      }
     }
     if (avisoRetoma) {
       html += '<div class="alert alert-light border small">' + escapeHtml(avisoRetoma) + '</div>';
@@ -1042,7 +1048,7 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
     html += '<div class="pf-wz-foco mb-3' + (focoInicial ? '' : ' d-none') + '" id="wzFocoCambio">' + htmlFocoCambio(focoInicial) + '</div>' +
       '<div class="card border-0 shadow-sm p-3 mb-3 pf-wz-cabecera">' +
       '<div class="fw-semibold mb-2">Asistente Arjuna para ' + escapeHtml(QUIZ_TITULO) + '</div>' +
-      '<div class="d-flex align-items-center gap-3">' +
+      '<div class="d-flex flex-wrap align-items-center gap-2 gap-sm-3">' +
         '<button type="button" class="btn btn-warning rounded-circle pf-wz-play" id="btnWzPlay" style="width:52px;height:52px"' + (pregunta.narrar ? '' : ' disabled') + ' aria-label="Reproducir narración"><i class="bi bi-play-fill"></i></button>' +
         '<button type="button" class="btn btn-outline-secondary btn-sm" id="btnWzRepetir"' + (pregunta.narrar ? '' : ' disabled') + '>Repetir</button>' +
         '<button type="button" class="btn btn-outline-secondary btn-sm" id="btnWzDetener"' + (pregunta.narrar ? '' : ' disabled') + '>Detener</button>' +
@@ -1077,6 +1083,9 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
     if (String(pregunta.enunciado || '').length > 280) html += '<div class="mb-3 lh-base fs-6">' + formatoTexto(pregunta.enunciado) + '</div>';
     else html += '<h2 class="h5 mb-3">' + formatoTexto(pregunta.enunciado) + '</h2>';
     if (pregunta.ayuda) html += '<p class="text-muted">' + formatoTexto(pregunta.ayuda) + '</p>';
+    // W03: los controles de respuesta van juntos; al confirmar una interpretación
+    // se ocultan y la confirmación queda como la única tarea activa.
+    html += '<div id="wzZonaRespuesta">';
     if (pregunta.tipo === 'texto_libre') {
       html += '<textarea class="form-control mb-3" id="respuestaTexto" rows="4"' + (pregunta.valor_inicial != null ? ' maxlength="2000"' : '') + '></textarea>';
       html += '<button class="btn btn-primary" id="btnResponder" style="background:#f7931e;border-color:#f7931e;">Continuar</button>';
@@ -1115,7 +1124,7 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
     if (puedeRegresar) {
       html += '<div class="mt-3"><button type="button" class="btn btn-link text-muted px-0" id="btnRegresarPregunta">← Regresar</button></div>';
     }
-    html += '</div>';
+    html += '</div></div>';
     if (PRESENTACION === 'conversacion' || PRESENTACION === 'hibrida') {
       html += '<div class="card border-0 shadow-sm p-3 mb-3" id="wzAclarar">' +
         '<label class="form-label small fw-semibold" for="wzDuda">Preguntar a Arjuna sin avanzar</label>' +
@@ -1131,6 +1140,8 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
     montarSelectorAcciones(sesionId);
     if (pregunta.comparar) montarTarjeta(sesionId, pregunta.id);
     precargarRespuesta(pregunta);
+    // W03: recargar con una interpretación pendiente la vuelve a mostrar (no repite el turno).
+    if (pregunta.confirmacion_pendiente) tarjetaConfirmacion(sesionId, pregunta.confirmacion_pendiente);
     if (preguntaDeAccion) {
       const campo = document.getElementById('respuestaTexto');
       campo.dataset.llenaConAccion = '1';
@@ -1387,20 +1398,35 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
 
   function tarjetaConfirmacion(sesionId, conf) {
     document.getElementById('wzConfirmacion')?.remove();
+    // W03: una sola tarea activa. El formulario de la pregunta se oculta y la
+    // confirmación aparece justo bajo la respuesta, dentro de la misma tarjeta.
+    const zona = document.getElementById('wzZonaRespuesta');
+    zona?.classList.add('d-none');
+    ['wzAclarar'].forEach(id => document.getElementById(id)?.classList.add('d-none'));
+    document.getElementById('btnRespuestaVoz')?.parentElement?.classList.add('d-none');
     const card = document.createElement('div');
     card.id = 'wzConfirmacion';
-    card.className = 'card border-0 shadow-sm p-3 mt-3';
-    card.innerHTML = '<div class="rounded-3 p-2 small mb-3" style="background:#f4f6f8"><div class="fw-semibold">Arjuna</div>Así lo entendí: ' + escapeHtml(conf.interpretacion || '')
-      + (conf.pregunta ? '<div class="mt-2">' + escapeHtml(conf.pregunta) + '</div>' : '') + '</div>'
+    card.className = zona ? 'mt-1' : 'card border-0 shadow-sm p-3 mt-3';
+    card.setAttribute('role', 'group');
+    card.setAttribute('aria-label', 'Confirma cómo te entendió Arjuna');
+    card.innerHTML = (conf.respuesta ? '<div class="rounded-3 p-2 small mb-2" style="max-width:92%;margin-left:auto;background:#fff4e5;overflow-wrap:anywhere"><div class="fw-semibold">Tú</div>' + formatoTexto(conf.respuesta) + '</div>' : '')
+      + '<div class="rounded-3 p-2 small mb-3" style="background:#f4f6f8;overflow-wrap:anywhere"><div class="fw-semibold">Arjuna</div>Así lo entendí: ' + formatoTexto(conf.interpretacion || '')
+      + (conf.pregunta ? '<div class="mt-2">' + formatoTexto(conf.pregunta) + '</div>' : '') + '</div>'
       + '<div class="d-flex flex-wrap gap-2"><button type="button" class="btn btn-primary" style="background:#f7931e;border-color:#f7931e;">Confirmar</button>'
       + '<button type="button" class="btn btn-outline-secondary">Corregir</button></div>'
-      + '<div class="mt-2 d-none"><textarea class="form-control mb-2" rows="2" maxlength="500" placeholder="Cuéntame cómo lo ves tú"></textarea>'
+      + '<div class="mt-2 d-none"><label class="form-label small" for="wzCorreccion">Cuéntame cómo lo ves tú</label><textarea class="form-control mb-2" id="wzCorreccion" rows="2" maxlength="500"></textarea>'
       + '<button type="button" class="btn btn-outline-dark btn-sm">Enviar corrección</button></div>';
     const [aceptar, corregir, enviar] = card.querySelectorAll('button');
     const caja = card.querySelector('div.d-none');
     const campo = card.querySelector('textarea');
-    contenedorEnCurso.appendChild(card);
-    corregir.onclick = () => { caja.classList.remove('d-none'); campo.focus(); };
+    if (zona) zona.after(card); else contenedorEnCurso.appendChild(card);
+    card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    aceptar.focus({ preventScroll: true });
+    // El borrador de la corrección se conserva si la persona recarga.
+    const claveBorrador = 'wzCorreccion:' + sesionId;
+    try { const previo = sessionStorage.getItem(claveBorrador); if (previo) { campo.value = previo; caja.classList.remove('d-none'); } } catch (e) {}
+    campo.addEventListener('input', () => { try { sessionStorage.setItem(claveBorrador, campo.value); } catch (e) {} });
+    corregir.onclick = () => { caja.classList.remove('d-none'); campo.focus(); campo.scrollIntoView({ block: 'nearest' }); };
     aceptar.onclick = () => enviarPaso('confirmar', '');
     enviar.onclick = () => {
       const aclaracion = campo.value.trim();
@@ -1416,6 +1442,7 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
           body: new URLSearchParams({ sesion_id: String(sesionId), accion: accion, aclaracion: aclaracion, csrf_token: CSRF_TOKEN }),
         });
         const datos = await res.json();
+        if (datos.success) { try { sessionStorage.removeItem(claveBorrador); } catch (e) {} }
         if (!datos.success) {
           alert(datos.message || 'No se pudo confirmar la interpretación.');
           card.querySelectorAll('button, textarea').forEach(el => { el.disabled = false; });

@@ -196,6 +196,7 @@ if (($pasoIa['estado'] ?? '') === 'pendiente') {
             'interpretacion' => $confirmacion['interpretacion'],
             'accion' => $confirmacion['accion'],
             'pregunta' => $confirmacion['pregunta'],
+            'respuesta' => (string) (($confirmacion['texto_respuesta'] ?? '') ?: ($confirmacion['respuesta_valor'] ?? '')),
         ]]);
         exit;
     }

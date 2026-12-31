@@ -929,7 +929,7 @@ function quiz_dinamico_sesion_detalle(mysqli $conn, int $sesionId, int $usuarioI
     if (!$sesion) return [];
 
     $stmt = $conn->prepare(
-        "SELECT r.id, r.texto_respuesta, r.omitida, r.texto_reformulado, r.opciones_json, p.enunciado AS pregunta_enunciado, o.texto AS opcion_texto
+        "SELECT r.id, r.texto_respuesta, r.omitida, r.texto_reformulado, r.opciones_json, p.enunciado AS pregunta_enunciado, p.solo_informativa, o.texto AS opcion_texto
          FROM quiz_dinamico_respuestas r
          JOIN quiz_dinamico_preguntas p ON p.id = r.pregunta_id
          LEFT JOIN quiz_dinamico_opciones o ON o.id = r.opcion_id

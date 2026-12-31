@@ -16,7 +16,7 @@ $sesionId = (int) ($_GET['sesion_id'] ?? 0);
 $preguntaId = (int) ($_GET['pregunta_id'] ?? 0);
 $usuarioId = (int) $_SESSION['usuario_perfil_id'];
 
-$stmt = $conn->prepare("SELECT quiz_id,es_preview,pregunta_actual_id,ia_paso_pendiente_json,proceso_id,accion_id,pregunta_para_que_id,sesion_base_id,config_json FROM quiz_dinamico_sesiones WHERE id = ? AND usuario_id = ? AND estado='en_progreso'");
+$stmt = $conn->prepare("SELECT quiz_id,es_preview,pregunta_actual_id,ia_paso_pendiente_json,proceso_id,accion_id,pregunta_para_que_id,sesion_base_id,config_json,(SELECT q.presentacion FROM quiz_dinamico q WHERE q.id=quiz_id) AS presentacion FROM quiz_dinamico_sesiones WHERE id = ? AND usuario_id = ? AND estado='en_progreso'");
 $stmt->bind_param('ii', $sesionId, $usuarioId);
 $stmt->execute();
 $sesion = $stmt->get_result()->fetch_assoc();
@@ -43,7 +43,18 @@ if (!empty($sesion['proceso_id'])) {
     if ((int) $sesion['pregunta_para_que_id'] === $preguntaId) $valorInicial = (string) $cambio['motivacion'];
 }
 $confirmacion = json_decode((string)($sesion['ia_paso_pendiente_json'] ?? ''), true);
-if ($confirmacion && (int)($confirmacion['pregunta_id'] ?? 0) === $preguntaId) {
+$confirmacionPendiente = null;
+$enChat = in_array(wizard_presentacion_sesion($sesion['config_json'] ?? null, $sesion['presentacion'] ?? null), ['conversacion', 'hibrida'], true);
+if ($confirmacion && (int)($confirmacion['pregunta_id'] ?? 0) === $preguntaId && $enChat) {
+    // W03: al recargar en Chat no se repite el turno ni se acepta en silencio:
+    // vuelve la misma interpretación pendiente, bajo la respuesta de la persona.
+    $confirmacionPendiente = [
+        'interpretacion' => (string) ($confirmacion['interpretacion'] ?? ''),
+        'accion' => (string) ($confirmacion['accion'] ?? ''),
+        'pregunta' => (string) ($confirmacion['pregunta'] ?? ''),
+        'respuesta' => (string) (($confirmacion['texto_respuesta'] ?? '') ?: ($confirmacion['respuesta_valor'] ?? '')),
+    ];
+} elseif ($confirmacion && (int)($confirmacion['pregunta_id'] ?? 0) === $preguntaId) {
     // Compatibilidad con sesiones que quedaron justo en el antiguo paso
     // "Entendí": se confirman en silencio y continúan sin mostrarlo.
     $resultado = wizard_ia_confirmar_paso($conn, $sesionId, $usuarioId, false);
@@ -155,6 +166,7 @@ echo json_encode([
     'pregunta_extra' => $preguntaExtra,
     'pregunta' => [
         'cambios' => $cambiosUsuario,
+        'confirmacion_pendiente' => $confirmacionPendiente,
         'acciones' => $accionesUsuario,
         // Cambio con el que se trabaja: se muestra fijo arriba durante todo el recorrido.
         'cambio_actual' => !empty($cambio) ? ['id' => (int) $cambio['id'], 'cambio' => (string) $cambio['cambio'], 'area' => (string) $cambio['area']] : null,

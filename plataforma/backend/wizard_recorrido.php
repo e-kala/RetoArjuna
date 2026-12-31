@@ -111,10 +111,14 @@ function wizard_historial_chat(mysqli $conn, int $sesionId, int $usuarioId): arr
         if ((int) ($r['omitida'] ?? 0) === 1) continue;
         $dicho = trim((string) (($r['texto_respuesta'] ?? '') ?: ($r['opcion_texto'] ?? '')));
         $pregunta = trim((string) ($r['pregunta_enunciado'] ?? ''));
-        if ($pregunta === '' || $dicho === '') continue;
-        $chat[] = ['rol' => 'arjuna', 'texto' => $pregunta];
-        $chat[] = ['rol' => 'tu', 'texto' => $dicho];
+        // W03: la bienvenida/introducción (bloque informativo) no tiene respuesta,
+        // pero se conserva en el historial para que nunca desaparezca.
+        $informativa = (int) ($r['solo_informativa'] ?? 0) === 1;
+        if ($pregunta === '' || ($dicho === '' && !$informativa)) continue;
+        $chat[] = ['rol' => 'arjuna', 'texto' => $pregunta] + ($informativa ? ['informativa' => true] : []);
+        if ($dicho !== '') $chat[] = ['rol' => 'tu', 'texto' => $dicho];
     }
+    if ($chat) $chat[0]['bienvenida'] = true;
     return $chat;
 }
 

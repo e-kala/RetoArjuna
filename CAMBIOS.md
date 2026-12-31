@@ -3,6 +3,18 @@
 Un renglón por cambio, del más reciente al más antiguo. Hora del centro de México.
 Columnas: **Pruebas** = pruebas.arjuna.mx · **Producción** = arjuna.mx (✅ subido · — no subido).
 
+## 2026-12-31
+
+| Hora | Cambio | Pruebas | Producción |
+|---|---|---|---|
+| 01:52 | Wizard W04 (4.ª actualización): «Volver a donde estabas» al abrir un Wizard desde Mis Wizards/evidencia o desde curso/evento (solo rutas propias; se recuerda al recargar). Aviso de la vista previa corregido (7870f56) | ✅ | — |
+| 01:50 | Wizard W07: dictado editable que no envía ni avanza (cancelar, terminar, sin permiso de micrófono); la consulta de voz deja la respuesta en el campo para revisarla; la narración y el audio de un documento ya no suenan a la vez; la voz dice «Aryuna» (72e6de8) | ✅ | — |
+| 01:49 | Wizard W05 y W06: el paso, «Aclarar» y el resumen comparten el mismo contexto, con las correcciones de la tarjeta (la última manda); «quiero terminar» pregunta qué quiere la persona en vez de cerrar; la tarjeta separa sensación, emoción, intención, conducta y apoyo, tiene un esquema opcional con su versión en texto y en el celular se compara por aspecto (7d52ea0) | ✅ | — |
+| 01:42 | Wizard W03: una sola tarea activa (la confirmación sustituye al formulario bajo la respuesta), bienvenida permanente con formato, historial plegable en Bloques; recargar ya no acepta en silencio ni repite el turno; sin desborde a 360 px (c7b0ea0) | ✅ | — |
+| 01:38 | Wizard W02: modalidad Chat/Bloques obligatoria en el editor y guardada en cada sesión (los recorridos iniciados conservan la suya; «Híbrida» solo en Wizards anteriores); elegir un cambio dentro de una pregunta sin vínculo es solo referencia (no mueve cadena ni pide altas); con vínculo, pasar a otro cambio pausa la práctica actual (56e5ac5) | ✅ | — |
+| 01:32 | Wizard W08: la vista previa ya no escribe en Mi proceso; «Agregar cambio» y «Agregar acción» quedan como ensayo de la prueba (a088ebd) | ✅ | — |
+| 01:26 | Wizard W01: «Continuar sin guardar» y confirmar acciones fallaban siempre (faltaba cargar quiz_dinamico.php); el error ahora da un código de correlación sin texto personal (e43f944) | ✅ | — |
+
 ## 2026-12-25
 
 | Hora | Cambio | Pruebas | Producción |

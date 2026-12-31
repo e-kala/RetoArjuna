@@ -11,6 +11,7 @@ $usuario = current_user();
 $previewSolicitada = ($_GET['preview'] ?? '') === '1';
 $esVistaPrevia = $previewSolicitada && (($usuario['rol'] ?? '') === 'admin');
 $previewValor = $esVistaPrevia ? 1 : 0;
+wizard_ensayo_permitir($esVistaPrevia); // W08: lo que se agregue al probar no toca Mi proceso
 $stmt = $conn->prepare("SELECT * FROM quiz_dinamico WHERE id = ? AND (estado = 'publicado' OR ?=1)");
 $stmt->bind_param('ii', $quizId, $previewValor);
 $stmt->execute();
@@ -416,6 +417,7 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
           AREAS_CAMBIO.map(a => '<option value="' + escapeHtml(a) + '">' + escapeHtml(a) + '</option>').join('') + '<option value="__otra">Otra…</option></select>' +
           '<input class="form-control form-control-sm mt-2 d-none" data-ac="otra" maxlength="180" placeholder="Escribe el área"></div>' +
         '<div class="mb-2"><label class="form-label small fw-semibold">Cambio específico</label><input class="form-control form-control-sm" data-ac="cambio" maxlength="500" placeholder="¿Qué quieres cambiar?"></div>' +
+        (ES_PREVIEW ? '<p class="small text-muted mb-2"><i class="bi bi-eye me-1"></i>Vista previa: este cambio solo existe en esta prueba y no se guarda en tu Mi proceso.</p>' : '') +
         '<div class="small text-danger d-none" data-ac="error"></div>' +
         '<div class="d-flex gap-2 mt-2"><button type="submit" class="btn btn-sm btn-primary" style="background:#f7931e;border-color:#f7931e;">Guardar cambio</button><button type="button" class="btn btn-sm btn-outline-secondary" data-ac="cancelar">Cancelar</button></div>' +
       '</form>';
@@ -434,7 +436,7 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
       try {
         const res = await fetch('backend/wizard_proceso_guardar.php', {
           method: 'POST', credentials: 'same-origin',
-          body: new URLSearchParams({ operacion: 'crear_proceso', area_opcion: q('area').value, area_otra: q('otra').value, cambio: q('cambio').value, csrf_token: CSRF_TOKEN })
+          body: new URLSearchParams({ operacion: 'crear_proceso', area_opcion: q('area').value, area_otra: q('otra').value, cambio: q('cambio').value, ensayo_quiz: ES_PREVIEW ? QUIZ_ID : '', csrf_token: CSRF_TOKEN })
         });
         const datos = await res.json();
         if (!datos.success) { mostrarError(datos.message || 'No se pudo guardar el cambio.'); return; }
@@ -574,10 +576,10 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
     const input = document.getElementById('quizAccionNueva');
     const texto = input.value.trim();
     if (!texto || !selCambio.value) { input.focus(); return; }
-    if (!confirm('¿Agregar la acción «' + texto + '» a este cambio en Mi proceso?')) return;
+    if (!confirm(ES_PREVIEW ? '¿Agregar la acción «' + texto + '» solo a esta prueba? (No se guarda en Mi proceso.)' : '¿Agregar la acción «' + texto + '» a este cambio en Mi proceso?')) return;
     try {
       const res = await fetch('backend/wizard_proceso_guardar.php', { method: 'POST', credentials: 'same-origin',
-        body: new URLSearchParams({ operacion: 'crear_accion', proceso_id: selCambio.value, descripcion: texto, csrf_token: CSRF_TOKEN }) });
+        body: new URLSearchParams({ operacion: 'crear_accion', proceso_id: selCambio.value, descripcion: texto, ensayo_quiz: ES_PREVIEW ? QUIZ_ID : '', csrf_token: CSRF_TOKEN }) });
       const datos = await res.json();
       if (!datos.success) { alert(datos.message || 'No se pudo agregar la acción.'); return; }
       location.reload();

@@ -3,6 +3,7 @@
 // siendo la fuente original; estas tablas ofrecen una vista estructurada,
 // editable e historica para reutilizarla entre cursos.
 require_once __DIR__ . '/quiz_dinamico.php';
+require_once __DIR__ . '/wizard_ensayo.php';
 
 function wizard_procesos_asegurar_esquema(mysqli $conn): void
 {
@@ -316,7 +317,7 @@ function wizard_procesos_usuario(mysqli $conn, int $usuarioId, bool $incluirArch
     $stmt->execute();
     $procesos = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
-    if (!$procesos) return [];
+    if (!$procesos) return wizard_ensayo_mezclar([]);
 
     $ids = array_map('intval', array_column($procesos, 'id'));
     $lista = implode(',', $ids);
@@ -338,7 +339,8 @@ function wizard_procesos_usuario(mysqli $conn, int $usuarioId, bool $incluirArch
         $proceso['fuentes'] = $fuentesPorProceso[(int)$proceso['id']] ?? [];
     }
     unset($proceso);
-    return $procesos;
+    // En la vista previa se suman los cambios/acciones de ensayo (W08).
+    return wizard_ensayo_mezclar($procesos);
 }
 
 function wizard_procesos_contexto_usuario(mysqli $conn, int $usuarioId): array

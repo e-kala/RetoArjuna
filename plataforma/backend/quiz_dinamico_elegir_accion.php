@@ -31,6 +31,7 @@ try {
     $sesion = $stmt->get_result()->fetch_assoc();
     $stmt->close();
     if (!$sesion) throw new DomainException('Este recorrido ya no está en curso.');
+    wizard_ensayo_permitir(!empty($sesion['es_preview']));
     if (empty($sesion['es_preview']) && !quiz_dinamico_acceso_cambio($conn, (int) $sesion['quiz_id'], current_user())) {
         throw new DomainException('Para ligar una acción necesitas acceso a la lección o sesión de este Wizard.');
     }
@@ -41,6 +42,11 @@ try {
         $descripcion = mb_strimwidth(trim((string) ($_POST['descripcion'] ?? '')), 0, 700, '…');
         if ($descripcion === '') throw new DomainException('Escribe la acción.');
         $procesoId = (int) $cambio['id'];
+        if (!empty($sesion['es_preview'])) {
+            // Vista previa: la acción solo existe en esta prueba (W08).
+            $accion = wizard_ensayo_crear_accion($procesoId, $descripcion);
+            $accionId = (int) $accion['id'];
+        } else {
         $conn->begin_transaction();
         $stmt = $conn->prepare("INSERT INTO usuario_wizard_acciones(proceso_id,descripcion,estado,efectividad,tipo) VALUES(?,?,'en_consideracion','sin_evaluar','tarea')");
         $stmt->bind_param('is', $procesoId, $descripcion);
@@ -58,14 +64,19 @@ try {
         $stmt->close();
         $conn->commit();
         $accion = ['id' => $accionId, 'descripcion' => $descripcion];
+        }
     } else {
         $accionId = (int) ($_POST['accion_id'] ?? 0);
+        if (wizard_ensayo_es_id($accionId)) {
+            $accion = wizard_ensayo_accion($accionId);
+        } else {
         $stmt = $conn->prepare("SELECT a.id, a.descripcion, a.proceso_id FROM usuario_wizard_acciones a JOIN usuario_wizard_procesos p ON p.id=a.proceso_id
             WHERE a.id=? AND p.usuario_id=? AND p.estado<>'archivado' AND a.estado<>'descartada'");
         $stmt->bind_param('ii', $accionId, $usuarioId);
         $stmt->execute();
         $accion = $stmt->get_result()->fetch_assoc();
         $stmt->close();
+        }
         if (!$accion) throw new DomainException('Esta acción no está disponible en tu Mi proceso.');
         $cambio = quiz_dinamico_cambio_propio($conn, $usuarioId, (int) $accion['proceso_id']);
         if (!$cambio) throw new DomainException('El cambio de esta acción ya no está disponible.');

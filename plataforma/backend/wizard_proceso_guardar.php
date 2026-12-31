@@ -66,7 +66,29 @@ $tocar = static function (int $procesoId) use ($conn): void {
 
 $respuesta = ['success' => true, 'message' => 'Cambios guardados.'];
 
+// W08: desde la vista previa de un Wizard (solo admins), «Agregar cambio» y
+// «Agregar acción» se guardan como ensayo en la sesión y no tocan Mi proceso.
+$ensayo = (int) ($_POST['ensayo_quiz'] ?? 0) > 0 && wizard_ensayo_permitir(true);
+
 try {
+    if ($ensayo && in_array($operacion, ['crear_proceso', 'crear_accion'], true)) {
+        if ($operacion === 'crear_proceso') {
+            $area = $leerArea();
+            $cambio = $texto('cambio', 500);
+            if ($area === '' || $cambio === '') throw new RuntimeException('Escribe el área y el cambio específico.');
+            $respuesta['proceso_id'] = (int) wizard_ensayo_crear_cambio($cambio, $area)['id'];
+        } else {
+            $procesoId = (int) ($_POST['proceso_id'] ?? 0);
+            if (!quiz_dinamico_cambio_propio($conn, $usuarioId, $procesoId)) throw new RuntimeException('No se encontró ese cambio.');
+            $descripcion = $texto('descripcion', 700);
+            if ($descripcion === '') throw new RuntimeException('Escribe una acción concreta.');
+            $respuesta['accion_id'] = (int) wizard_ensayo_crear_accion($procesoId, $descripcion)['id'];
+        }
+        $respuesta['ensayo'] = true;
+        $respuesta['message'] = 'Agregado solo a esta prueba: no se guarda en tu Mi proceso.';
+        echo json_encode($respuesta, JSON_UNESCAPED_UNICODE);
+        exit;
+    }
     if ($operacion === 'crear_proceso') {
         $area = $leerArea();
         $cambio = $texto('cambio', 500);

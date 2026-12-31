@@ -25,6 +25,7 @@ if (!$sesion) {
     echo json_encode(['success' => false, 'message' => 'Sesión no encontrada.']);
     exit;
 }
+wizard_ensayo_permitir(!empty($sesion['es_preview']));
 if ((int)$sesion['pregunta_actual_id'] !== $preguntaId) {
     echo json_encode(['success' => false, 'message' => 'Esta ya no es la pregunta actual.']);
     exit;

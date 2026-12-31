@@ -27,6 +27,7 @@ try {
     $sesion = $stmt->get_result()->fetch_assoc();
     $stmt->close();
     if (!$sesion) throw new DomainException('Este recorrido ya no está en curso.');
+    wizard_ensayo_permitir(!empty($sesion['es_preview']));
 
     $cambio = quiz_dinamico_cambio_propio($conn, $usuarioId, $cambioId);
     if (!$cambio) throw new DomainException('Este cambio no está disponible en tu Mi proceso.');

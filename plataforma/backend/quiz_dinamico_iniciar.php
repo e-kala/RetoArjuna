@@ -21,6 +21,7 @@ if ($esPreview && !$esAdmin) {
 }
 
 quiz_dinamico_asegurar_esquema($conn);
+wizard_ensayo_permitir($esPreview); // W08: cambios/acciones agregados al probar
 require_once __DIR__ . '/wizard_cadenas.php';
 wizard_cadenas_asegurar_esquema($conn);
 $stmt = $conn->prepare("SELECT id, ia_activa, pregunta_inicial_id,pregunta_para_que_id,menu_cambio,menu_acciones,menu_area FROM quiz_dinamico WHERE id = ? AND (estado = 'publicado' OR ?=1)");
@@ -98,7 +99,10 @@ if ($usaSelector) {
 $accionId = null;
 if ($procesoId && ($wizard['menu_acciones'] ?? 'ninguno') !== 'ninguno') {
     $accionPost = (int) ($_POST['accion_id'] ?? 0);
-    if ($accionPost > 0) {
+    if ($accionPost > 0 && wizard_ensayo_es_id($accionPost)) {
+        $accionEnsayo = wizard_ensayo_accion($accionPost);
+        $accionId = $accionEnsayo && (int) $accionEnsayo['proceso_id'] === (int) $procesoId ? $accionPost : null;
+    } elseif ($accionPost > 0) {
         $stmt = $conn->prepare("SELECT id FROM usuario_wizard_acciones WHERE id=? AND proceso_id=? AND estado<>'descartada'");
         $stmt->bind_param('ii', $accionPost, $procesoId);
         $stmt->execute();

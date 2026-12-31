@@ -6,6 +6,7 @@
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/wizard_procesos.php';
 require_once __DIR__ . '/wizard_recorrido.php';
+require_once __DIR__ . '/wizard_ensayo.php';
 
 /**
  * Crea el módulo en instalaciones que todavía no lo tienen y amplía la
@@ -260,6 +261,8 @@ function quiz_dinamico_acceso_cambio(mysqli $conn, int $quizId, array $usuario):
 
 function quiz_dinamico_cambio_propio(mysqli $conn, int $usuarioId, int $procesoId, bool $bloquear = false): ?array
 {
+    // Vista previa: un cambio agregado durante la prueba vive solo en la sesión (W08).
+    if (wizard_ensayo_es_id($procesoId)) return wizard_ensayo_cambio($procesoId);
     $sql = "SELECT id,cambio,area,motivacion FROM usuario_wizard_procesos WHERE id=? AND usuario_id=? AND estado<>'archivado'";
     $stmt = $conn->prepare($sql . ($bloquear ? ' FOR UPDATE' : ''));
     $stmt->bind_param('ii', $procesoId, $usuarioId);

@@ -470,7 +470,7 @@ function wizard_comparar_normalizar(?string $json, callable $fuente): ?string
         $perspectivas[] = ['titulo' => $titulo !== '' ? $titulo : 'Perspectiva ' . (count($perspectivas) + 1), 'fuentes' => $ids];
     }
     if (count($perspectivas) < 1) return null;
-    return json_encode(['activa' => 1, 'campos' => $campos, 'perspectivas' => $perspectivas], JSON_UNESCAPED_UNICODE);
+    return json_encode(['activa' => 1, 'campos' => $campos, 'perspectivas' => $perspectivas, 'esquema' => !empty($c['esquema']) ? 1 : 0], JSON_UNESCAPED_UNICODE);
 }
 
 function quiz_dinamico_siguiente_predefinida(mysqli $conn, int $preguntaId, ?int $opcionId): ?int

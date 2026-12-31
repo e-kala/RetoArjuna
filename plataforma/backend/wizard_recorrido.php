@@ -36,6 +36,19 @@ function wizard_respuesta_es_salir(?string $texto): bool
     return in_array($t, ['guardar y salir', 'salir y guardar', 'salir'], true);
 }
 
+/**
+ * W05: «quiero terminar» es ambiguo (¿salir por hoy, saltar la pregunta o
+ * cerrar el Wizard?). No cierra nada: se aclara el alcance. «paso» es omitir y
+ * «guardar y salir» es pausar; ninguno de los dos entra aquí.
+ */
+function wizard_respuesta_pide_terminar(?string $texto): bool
+{
+    $t = mb_strtolower(trim((string) $texto));
+    $t = preg_replace('/[.!¡¿?…]+$/u', '', $t) ?? $t;
+    if ($t === '' || mb_strlen($t) > 60 || wizard_respuesta_es_salir($t)) return false;
+    return (bool) preg_match('/^(?:ya\s+)?(?:quiero|quisiera|me\s+gustaría|puedo)?\s*(?:terminar|acabar|parar|dejarlo|dejar\s+esto)(?:\s+(?:ya|aquí|aqui|por\s+hoy|el\s+wizard|esto))?$|^(?:ya\s+)?no\s+quiero\s+seguir$|^terminar$/u', $t);
+}
+
 /** Cansancio o malestar físico. Una negación («no estoy cansado») no cuenta. */
 function wizard_respuesta_pide_pausa(?string $texto): bool
 {

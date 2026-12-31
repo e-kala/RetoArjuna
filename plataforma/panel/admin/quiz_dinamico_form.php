@@ -412,6 +412,8 @@ $htmlComparar = static function (array $p, string $nombre): string {
         . '<div class="comparar-detalle d-none mt-2">'
         . '<label class="form-label small mb-1">Qué se compara (un aspecto por renglón)</label>'
         . '<textarea class="form-control form-control-sm comparar-campos mb-2" rows="3" placeholder="Cómo me veo&#10;Qué experimento&#10;Cómo considero participar"></textarea>'
+        . '<div class="form-text mb-2">Conviene separar sensación corporal, emoción, autopercepción, intención, conducta y apoyo: la IA no mezcla «quiero hacer» con «hago».</div>'
+        . '<div class="form-check mb-2"><label class="form-check-label small"><input class="form-check-input comparar-esquema" type="checkbox"> Incluir el esquema en la tarjeta</label><div class="form-text">Muestra cada aspecto como un recorrido de una perspectiva a la otra, con su versión en texto.</div></div>'
         . '<div class="row g-2">'
         . implode('', array_map(static fn ($n) => '<div class="col-12 col-md-6"><input class="form-control form-control-sm comparar-titulo mb-1" placeholder="' . ($n === 1 ? 'Primera perspectiva' : ($n === 2 ? 'Segunda perspectiva' : 'Perspectiva ' . $n . ' (opcional)')) . '"><select multiple size="4" class="form-select form-select-sm comparar-fuentes" aria-label="Respuestas de la perspectiva ' . $n . '"></select></div>', [1, 2, 3]))
         . '</div><div class="form-text">Para cada perspectiva elige de qué respuestas sale (Ctrl o Cmd para elegir varias). Se necesitan al menos dos para comparar.</div>'
@@ -636,6 +638,7 @@ function wzCompararGuardar(box){
   box.querySelector('.comparar-detalle').classList.toggle('d-none', !activa);
   const datos = { activa: activa ? 1 : 0,
     campos: box.querySelector('.comparar-campos').value.split('\n').map(t => t.trim()).filter(Boolean),
+    esquema: box.querySelector('.comparar-esquema')?.checked ? 1 : 0,
     perspectivas: [] };
   const titulos = box.querySelectorAll('.comparar-titulo');
   box.querySelectorAll('.comparar-fuentes').forEach(function(sel, i){
@@ -650,6 +653,7 @@ function wzCompararMontar(box, fuentes){
   try { datos = JSON.parse(box.querySelector('.comparar-valor').value || '{}') || {}; } catch (e) { datos = {}; }
   box.querySelector('.comparar-check').checked = !!datos.activa;
   box.querySelector('.comparar-campos').value = (datos.campos || []).join('\n');
+  const esq = box.querySelector('.comparar-esquema'); if (esq) esq.checked = !!datos.esquema;
   const titulos = box.querySelectorAll('.comparar-titulo');
   (datos.perspectivas || []).forEach(function(per, i){ if (titulos[i]) titulos[i].value = per.titulo || ''; });
   box._fuentes = fuentes;

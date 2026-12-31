@@ -81,7 +81,11 @@ function wizard_tarjeta_armar(mysqli $conn, array $sesion, array $config): array
             . 'Construye una tarjeta comparativa: para CADA perspectiva (en el mismo orden) devuelve un valor por CADA aspecto de «aspectos» (en el mismo orden). '
             . 'Usa tipo «cita» solo si copias un fragmento breve EXACTO de las respuestas de esa perspectiva (sin comillas, sin cambiar palabras). '
             . 'Usa «interpretacion» cuando la persona lo expresó de forma implícita: una frase breve en primera persona, fiel a lo que dijo. '
-            . 'Usa «vacio» con texto vacío cuando no haya información: NUNCA inventes ni completes con suposiciones. No diagnostiques. Devuelve solo el esquema.';
+            . 'Usa «vacio» con texto vacío cuando no haya información: NUNCA inventes ni completes con suposiciones. '
+            . 'Distingue con cuidado (W06): sensación corporal (lo que nota en el cuerpo), emoción (lo que siente), autopercepción (cómo se ve a sí misma), '
+            . 'intención (lo que quiere, planea o le gustaría hacer), conducta (lo que hace o hizo de hecho) y apoyo (personas o recursos con los que cuenta). '
+            . 'No conviertas una intención en conducta («quiero hablar» no es «hablo») ni una emoción en sensación; si el aspecto pedido no se expresó, es «vacio». '
+            . 'Cada perspectiva usa solo sus propias respuestas. No diagnostiques. Devuelve solo el esquema.';
         try {
             $resultado = wizard_ia_solicitar_estructura(['aspectos' => $campos, 'perspectivas' => $perspectivas], $schema, 'wizard_tarjeta_comparativa', $sistema, 1200);
         } catch (Throwable $e) {

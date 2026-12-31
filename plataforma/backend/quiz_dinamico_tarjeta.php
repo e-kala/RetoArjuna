@@ -52,7 +52,7 @@ try {
     } elseif (!$tarjeta) {
         $tarjeta = wizard_tarjeta_armar($conn, $sesion, $config);
     } else {
-        echo json_encode(['success' => true, 'tarjeta' => $tarjeta]);
+        echo json_encode(['success' => true, 'tarjeta' => $tarjeta + ['esquema' => !empty($config['esquema'])]]);
         exit;
     }
 
@@ -62,7 +62,7 @@ try {
     $stmt->bind_param('sii', $json, $sesionId, $usuarioId);
     $stmt->execute();
     $stmt->close();
-    echo json_encode(['success' => true, 'tarjeta' => $tarjeta, 'message' => $operacion === 'corregir' ? 'Corrección guardada.' : null]);
+    echo json_encode(['success' => true, 'tarjeta' => $tarjeta + ['esquema' => !empty($config['esquema'])], 'message' => $operacion === 'corregir' ? 'Corrección guardada.' : null]);
 } catch (DomainException $e) {
     echo json_encode(['success' => false, 'message' => $e->getMessage()]);
 } catch (Throwable $e) {

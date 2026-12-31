@@ -131,6 +131,11 @@ if (!$omitir && wizard_respuesta_es_salir($textoNormalizado)) {
     echo json_encode(['success' => true, 'salir' => true]);
     exit;
 }
+if (!$omitir && wizard_respuesta_pide_terminar($textoNormalizado)) {
+    echo json_encode(['success' => true, 'terminar' => true,
+        'mensaje' => '¿Quieres terminar por hoy? Con «Salir y guardar» tu avance queda guardado y puedes retomarlo después. Si solo quieres saltar esta pregunta, escribe «paso». Si prefieres, sigue respondiendo.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
 $seguirPausa = (int) ($_POST['pausa_continuar'] ?? 0) === 1;
 if (!$omitir && $textoNormalizado && wizard_respuesta_pide_pausa($textoNormalizado)) {
     $hash = wizard_pausa_hash($textoNormalizado);

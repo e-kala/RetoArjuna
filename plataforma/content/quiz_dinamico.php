@@ -825,22 +825,50 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
       if (v.tipo === 'corregido') return '<span>' + escapeHtml(v.texto) + '</span> <span class="badge text-bg-success fw-normal">Corregido por ti</span>' + editar;
       return '<span class="text-muted">Sin información todavía</span>' + editar;
     };
+    // W06: en pantallas angostas se compara por aspecto (sin desplazamiento
+    // horizontal); se puede alternar a «por perspectiva». El esquema es opcional.
+    let vistaTarjeta = window.matchMedia('(max-width: 767.98px)').matches ? 'aspecto' : 'perspectiva';
+    let ultimaTarjeta = null;
     const pintar = t => {
-      const n = (t.perspectivas || []).length;
-      let h = '<div class="d-flex align-items-center gap-2 mb-2"><i class="bi bi-layout-split" aria-hidden="true"></i><strong>Tus perspectivas, lado a lado</strong></div>';
-      h += '<div class="row row-cols-1 ' + (n >= 3 ? 'row-cols-lg-3' : 'row-cols-md-2') + ' g-2">';
-      (t.perspectivas || []).forEach((per, p) => {
-        h += '<div class="col"><div class="border rounded p-2 h-100 bg-body"><div class="fw-semibold mb-2">' + escapeHtml(per.titulo) + '</div>';
-        (t.campos || []).forEach((campo, c) => {
-          const v = (per.valores || [])[c] || { tipo: 'vacio', texto: '' };
-          h += '<div class="mb-2 wz-tarjeta-valor" data-p="' + p + '" data-c="' + c + '"><div class="small text-muted">' + escapeHtml(campo) + '</div><div>' + valorHtml(v, p, c) + '</div></div>';
+      ultimaTarjeta = t;
+      const pers = t.perspectivas || [], campos = t.campos || [], n = pers.length;
+      const valor = (p, c) => (pers[p].valores || [])[c] || { tipo: 'vacio', texto: '' };
+      const celda = (p, c, etiqueta) => '<div class="mb-2 wz-tarjeta-valor" data-p="' + p + '" data-c="' + c + '" style="overflow-wrap:anywhere"><div class="small text-muted">' + escapeHtml(etiqueta) + '</div><div>' + valorHtml(valor(p, c), p, c) + '</div></div>';
+      let h = '<div class="d-flex flex-wrap align-items-center gap-2 mb-2"><i class="bi bi-layout-split" aria-hidden="true"></i><strong class="me-auto">Tus perspectivas, lado a lado</strong>'
+        + (campos.length > 1 || n > 1 ? '<button type="button" class="btn btn-sm btn-outline-secondary wz-tarjeta-vista" aria-pressed="' + (vistaTarjeta === 'aspecto') + '">' + (vistaTarjeta === 'aspecto' ? 'Ver por perspectiva' : 'Ver por aspecto') + '</button>' : '') + '</div>';
+      if (vistaTarjeta === 'aspecto') {
+        campos.forEach((campo, c) => {
+          h += '<div class="border rounded p-2 mb-2 bg-body"><div class="fw-semibold mb-2">' + escapeHtml(campo) + '</div>';
+          pers.forEach((per, p) => { h += celda(p, c, per.titulo); });
+          h += '</div>';
         });
-        h += '</div></div>';
-      });
-      h += '</div><div class="small text-muted mt-2">«Tus palabras» son citas de lo que escribiste. Lo marcado como interpretación lo resumió Arjuna: corrígelo si no es exacto.</div>';
+      } else {
+        h += '<div class="row row-cols-1 ' + (n >= 3 ? 'row-cols-lg-3' : 'row-cols-md-2') + ' g-2">';
+        pers.forEach((per, p) => {
+          h += '<div class="col"><div class="border rounded p-2 h-100 bg-body"><div class="fw-semibold mb-2">' + escapeHtml(per.titulo) + '</div>';
+          campos.forEach((campo, c) => { h += celda(p, c, campo); });
+          h += '</div></div>';
+        });
+        h += '</div>';
+      }
+      if (t.esquema && n > 1 && t.con_ia) {
+        // Esquema: cada aspecto como recorrido entre perspectivas; el texto equivalente va debajo.
+        const txt = v => v.tipo === 'vacio' ? 'sin información' : v.texto;
+        let figura = '', texto = '';
+        campos.forEach((campo, c) => {
+          figura += '<div class="mb-2"><div class="small fw-semibold mb-1">' + escapeHtml(campo) + '</div><div class="d-flex flex-wrap align-items-center gap-1">'
+            + pers.map((per, p) => '<span class="badge rounded-pill ' + (valor(p, c).tipo === 'vacio' ? 'text-bg-light border text-muted' : 'text-bg-light border') + ' text-wrap text-start fw-normal" style="max-width:100%">' + escapeHtml(per.titulo) + ': ' + escapeHtml(txt(valor(p, c))) + '</span>').join('<i class="bi bi-arrow-right text-muted" aria-hidden="true"></i>')
+            + '</div></div>';
+          texto += '<li>' + escapeHtml(campo) + ': ' + pers.map((per, p) => escapeHtml(per.titulo) + ', ' + escapeHtml(txt(valor(p, c)))).join('; luego ') + '.</li>';
+        });
+        h += '<div class="border-top mt-2 pt-2 wz-tarjeta-esquema"><div class="small text-muted mb-2"><i class="bi bi-diagram-3 me-1" aria-hidden="true"></i>Esquema</div><div aria-hidden="true">' + figura + '</div>'
+          + '<details class="small"><summary>Ver el esquema como texto</summary><ul class="mb-0 mt-1">' + texto + '</ul></details></div>';
+      }
+      h += '<div class="small text-muted mt-2">«Tus palabras» son citas de lo que escribiste. Lo marcado como interpretación lo resumió Arjuna: corrígelo si no es exacto. «Agregar» completa lo que falta.</div>';
       caja.innerHTML = h;
     };
     caja.addEventListener('click', ev => {
+      if (ev.target.closest('.wz-tarjeta-vista')) { vistaTarjeta = vistaTarjeta === 'aspecto' ? 'perspectiva' : 'aspecto'; if (ultimaTarjeta) pintar(ultimaTarjeta); return; }
       const btn = ev.target.closest('.wz-tarjeta-editar');
       if (!btn) return;
       const celda = caja.querySelector('.wz-tarjeta-valor[data-p="' + btn.dataset.p + '"][data-c="' + btn.dataset.c + '"] > div:last-child');
@@ -1383,14 +1411,14 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
     location.href = <?= json_encode(BASE_URL . '/panel/dashboard.php?action=mis_quizzes&wizard=guardado', JSON_HEX_TAG | JSON_HEX_AMP) ?> + (CAMBIO_ID ? '&cambio=' + CAMBIO_ID : '');
   }
 
-  function tarjetaPausa(mensaje, alContinuar) {
+  function tarjetaPausa(mensaje, alContinuar, etiquetaSeguir) {
     document.getElementById('wzPausa')?.remove();
     const card = document.createElement('div');
     card.id = 'wzPausa';
     card.className = 'card border-0 shadow-sm p-3 mt-3';
     card.innerHTML = '<div class="rounded-3 p-2 small mb-3" style="background:#f4f6f8"><div class="fw-semibold">Arjuna</div>' + escapeHtml(mensaje) + '</div>'
       + '<div class="d-flex flex-wrap gap-2"><button type="button" class="btn btn-outline-dark" id="btnPausaSalir">Salir y guardar</button>'
-      + '<button type="button" class="btn btn-primary" id="btnPausaSeguir" style="background:#f7931e;border-color:#f7931e;">Continuar explorando</button></div>';
+      + '<button type="button" class="btn btn-primary" id="btnPausaSeguir" style="background:#f7931e;border-color:#f7931e;">' + escapeHtml(etiquetaSeguir || 'Continuar explorando') + '</button></div>';
     contenedorEnCurso.appendChild(card);
     card.querySelector('#btnPausaSalir').onclick = () => marcarYSalir(contenedorEnCurso.dataset.sesionId);
     card.querySelector('#btnPausaSeguir').onclick = () => { card.remove(); alContinuar(); };
@@ -1498,6 +1526,8 @@ if ($sesionActiva && (int) ($sesionActiva['retoma_pendiente'] ?? 0) === 1) {
       }
       if (!datos.success) { alert(datos.message || 'No se pudo registrar tu respuesta.'); reabrir(); return; }
       if (datos.salir) { aviso.remove(); await marcarYSalir(sesionId); return; }
+      // W05: «quiero terminar» no cierra el recorrido; se aclara qué quiere la persona.
+      if (datos.terminar) { reabrir(); tarjetaPausa(datos.mensaje, () => document.getElementById('respuestaTexto')?.focus(), 'Seguir con esta pregunta'); return; }
       if (datos.pausa) {
         reabrir();
         tarjetaPausa(datos.mensaje || 'Si prefieres descansar, puedes guardar tu avance y continuar después. Si prefieres, podemos explorar lo que estás viviendo ahora mismo.', () => enviarRespuesta(sesionId, preguntaId, opcionId, texto, opcionIds, confirmado, omitir, true));
